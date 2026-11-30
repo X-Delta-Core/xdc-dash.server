@@ -1,0 +1,243 @@
+"""Panel settings: general preferences, branding (name, subtitle, logo), password change,
+GitHub credentials and repository verification, project Git status and the panel's own
+update channel (check → propose → accept/decline → apply with backup → rollback)."""
+import base64
+import hashlib
+import hmac
+import re
+import secrets
+import time
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from . import gitops, store, system
+
+router = APIRouter(prefix='/api')
+BRAND = {'name': 'XDC Control', 'subtitle': 'X-DELTA CORE'}
+LOGO_TYPES = {'image/png': 'png', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/jpeg': 'jpg'}
+
+
+def _core():
+    from . import app
+    return app
+
+
+# ---------------------------------------------------------------- general
+class General(BaseModel):
+    acme_email: str = Field('', max_length=200)
+    session_hours: int = Field(8, ge=1, le=72)
+
+
+@router.get('/settings/general')
+def general_get():
+    return {'acme_email': store.setting('acme_email', ''), 'session_hours': store.setting('session_hours', 8)}
+
+
+@router.post('/settings/general')
+def general_set(data: General):
+    if data.acme_email and not re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', data.acme_email):
+        raise HTTPException(400, 'Email inválido.')
+    store.set_setting('acme_email', data.acme_email)
+    store.set_setting('session_hours', data.session_hours)
+    store.audit('settings.general', f'email certificados, sessão {data.session_hours} h')
+    return general_get()
+
+
+# ---------------------------------------------------------------- branding (public read)
+def _logo_path():
+    for ext in LOGO_TYPES.values():
+        p = store.DATA / 'branding' / f'logo.{ext}'
+        if p.exists():
+            return p
+    return None
+
+
+@router.get('/branding')
+def branding():
+    b = {**BRAND, **(store.setting('branding', {}) or {})}
+    logo = _logo_path()
+    return {**b, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None}
+
+
+@router.get('/branding/logo')
+def branding_logo():
+    logo = _logo_path()
+    if not logo:
+        raise HTTPException(404, 'Sem logótipo.')
+    media = next(k for k, v in LOGO_TYPES.items() if v == logo.suffix[1:])
+    return FileResponse(logo, media_type=media, headers={'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': 'public, max-age=300'})
+
+
+class BrandIn(BaseModel):
+    name: str = Field(min_length=1, max_length=28)
+    subtitle: str = Field('', max_length=32)
+
+
+@router.post('/branding')
+def branding_set(data: BrandIn):
+    store.set_setting('branding', {'name': data.name.strip(), 'subtitle': data.subtitle.strip()})
+    store.audit('branding.updated', data.name)
+    return branding()
+
+
+class LogoIn(BaseModel):
+    data: str = Field(max_length=400_000)
+
+
+@router.post('/branding/logo')
+def branding_logo_set(data: LogoIn):
+    m = re.fullmatch(r'data:(image/(?:png|svg\+xml|webp|jpeg));base64,([A-Za-z0-9+/=]+)', data.data)
+    if not m:
+        raise HTTPException(400, 'Usa uma imagem PNG, SVG, WebP ou JPEG.')
+    raw = base64.b64decode(m[2])
+    if len(raw) > 256 * 1024:
+        raise HTTPException(413, 'O logótipo deve ter no máximo 256 KB.')
+    if m[1] == 'image/svg+xml':
+        text = raw.decode('utf8', errors='replace').lower()
+        if re.search(r'<script|\bon\w+\s*=|javascript:|<foreignobject|<iframe|<embed|xlink:href\s*=\s*["\']?(?!#)|href\s*=\s*["\']?(?:https?:|//)', text):
+            raise HTTPException(400, 'SVG recusado: contém scripts, eventos ou referências externas.')
+    elif not (raw[:8] == b'\x89PNG\r\n\x1a\n' or raw[:3] == b'\xff\xd8\xff' or (raw[:4] == b'RIFF' and raw[8:12] == b'WEBP')):
+        raise HTTPException(400, 'O conteúdo não corresponde ao tipo de imagem.')
+    folder = store.DATA / 'branding'
+    folder.mkdir(mode=0o700, exist_ok=True)
+    for ext in LOGO_TYPES.values():
+        (folder / f'logo.{ext}').unlink(missing_ok=True)
+    (folder / f'logo.{LOGO_TYPES[m[1]]}').write_bytes(raw)
+    store.audit('branding.logo', m[1])
+    return branding()
+
+
+@router.delete('/branding/logo')
+def branding_logo_delete():
+    for ext in LOGO_TYPES.values():
+        (store.DATA / 'branding' / f'logo.{ext}').unlink(missing_ok=True)
+    store.audit('branding.logo.removed')
+    return branding()
+
+
+# ---------------------------------------------------------------- password
+class PasswordIn(BaseModel):
+    current: str = Field(min_length=1, max_length=256)
+    new: str = Field(min_length=12, max_length=256)
+
+
+@router.post('/auth/password')
+def password_change(data: PasswordIn, request: Request):
+    _core().throttle(request)
+    token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+    users = store.query('SELECT * FROM users ORDER BY id LIMIT 1')
+    if not users or not hmac.compare_digest(store.password_hash(data.current, users[0]['salt']), users[0]['password']):
+        raise HTTPException(403, 'A palavra-passe atual está incorreta.')
+    if data.new == data.current:
+        raise HTTPException(400, 'A nova palavra-passe tem de ser diferente.')
+    salt = secrets.token_hex(16)
+    store.execute('UPDATE users SET salt=?, password=? WHERE id=?', (salt, store.password_hash(data.new, salt), users[0]['id']))
+    store.execute('DELETE FROM sessions WHERE token<>?', (token,))
+    store.audit('admin.password.changed', users[0]['username'])
+    return {'ok': True}
+
+
+# ---------------------------------------------------------------- GitHub
+@router.get('/git/credentials')
+def git_credentials():
+    return [{**c, 'used_by': gitops.credential_usage(c['id'])} for c in gitops.credentials()]
+
+
+class CredentialIn(BaseModel):
+    label: str = Field('', max_length=60)
+    token: str = Field(min_length=20, max_length=300)
+
+
+@router.post('/git/credentials')
+def git_credential_add(data: CredentialIn):
+    try:
+        return gitops.add_credential(data.label, data.token)
+    except gitops.GitError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.delete('/git/credentials/{cid}')
+def git_credential_delete(cid: str):
+    gitops.delete_credential(cid)
+    return {'ok': True}
+
+
+class VerifyIn(BaseModel):
+    repository: str
+    branch: str | None = None
+    credential: str | None = None
+
+
+@router.post('/git/verify')
+def git_verify(data: VerifyIn):
+    try:
+        return gitops.verify(data.repository, data.branch or None, data.credential or None)
+    except gitops.GitError as exc:
+        return {'ok': False, 'reason': 'error', 'message': str(exc)}
+
+
+@router.get('/sites/{site_id}/git')
+def site_git(site_id: str, force: bool = False):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    return gitops.project_status('site', site, force)
+
+
+# ---------------------------------------------------------------- panel updates
+@router.get('/panel')
+def panel_info(force: bool = False):
+    st = gitops.panel_status(force)
+    return {'version': _core().VERSION, 'channel': st['config']['branch'], 'data': str(store.DATA), 'update': st, 'capabilities': system.capabilities()}
+
+
+class PanelConfigIn(BaseModel):
+    repository: str
+    branch: str = 'main'
+    credential: str | None = None
+    auto_check: bool = True
+    interval: int = Field(30, ge=5, le=1440)
+
+
+@router.post('/panel/config')
+def panel_config_set(data: PanelConfigIn):
+    gitops.parse(data.repository)
+    if not gitops.BRANCH_RE.fullmatch(data.branch):
+        raise HTTPException(400, 'Branch inválida.')
+    gitops.token_for(data.credential)
+    store.set_setting('panel:update', data.model_dump())
+    store.set_setting('panel:status', None)
+    store.audit('panel.update.config', f'{data.repository}@{data.branch}')
+    return gitops.panel_status(force=True)
+
+
+class ShaIn(BaseModel):
+    sha: str = Field(pattern=r'^[0-9a-f]{40}$')
+
+
+@router.post('/panel/dismiss')
+def panel_dismiss(data: ShaIn):
+    store.set_setting('panel:dismissed', data.sha)
+    store.audit('panel.update.declined', data.sha[:12])
+    return {'ok': True}
+
+
+@router.post('/panel/update')
+def panel_update(data: ShaIn):
+    system.require_linux()
+    st = gitops.panel_status()
+    if not st.get('latest') or st['latest']['sha'] != data.sha:
+        raise HTTPException(409, 'Existe uma versão mais recente; revê a proposta de atualização.')
+    return _core().enqueue('panel.update', lambda log: gitops.panel_apply(log, data.sha))
+
+
+class BackupIn(BaseModel):
+    name: str = Field(pattern=r'^[0-9]{8}-[0-9]{6}-[A-Za-z0-9]{1,12}\.tar\.gz$')
+
+
+@router.post('/panel/rollback')
+def panel_rollback(data: BackupIn):
+    system.require_linux()
+    return _core().enqueue('panel.rollback', lambda log: gitops.panel_rollback(data.name, log))

@@ -1,0 +1,14 @@
+# Adapt the domain. Keep existing proxy configuration; do not bind a second server to occupied ports.
+# XDC_ORIGIN must equal the public HTTPS origin. Set XDC_SECURE_COOKIE=1 for HTTPS.
+server {
+    listen 80;
+    server_name panel.example.com;
+    client_max_body_size 2m;
+    location / {
+        proxy_pass http://127.0.0.1:8095;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 90s;
+    }
+}

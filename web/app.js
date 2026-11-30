@@ -1,0 +1,360 @@
+'use strict';
+/* Application shell: auth, routing with page lifecycle and DOM morphing, live SSE stream, theme circles,
+   notification centre (alerts + activity), panel update banner, command palette, shortcuts, global actions. */
+
+const NAV = [
+  ['Monitorização', [['overview', 'Visão geral', 'grid'], ['server', 'Servidor', 'server']]],
+  ['Aplicações', [['sites', 'Sites e aplicações', 'globe'], ['apis', 'APIs protegidas', 'plug'], ['databases', 'Bases de dados', 'database'], ['containers', 'Containers', 'box'], ['services', 'Serviços', 'layers']]],
+  ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield']]],
+  ['Sistema', [['settings', 'Definições', 'settings']]],
+];
+const NAV_FLAT = NAV.flatMap(([, items]) => items);
+const ALIASES = { deploys: 'settings', logs: 'settings', audit: 'settings', install: 'settings', axon: 'overview' };
+const ALIAS_ID = { deploys: 'tarefas', logs: 'logs', audit: 'auditoria', install: 'instalacao' };
+
+const App = {
+  live: null, history: [], sites: [], page: 'overview', paused: false, connected: false,
+  hours: [1, 6, 24, 168].includes(Number(localStorage.getItem('xdc-chart-hours'))) ? Number(localStorage.getItem('xdc-chart-hours')) : 6,
+  source: null, retry: null, renderId: 0, ctx: null, liveListeners: new Set(), setupRequired: false, jobs: [],
+
+  go(hash) { if (location.hash === '#' + hash) App.navigate(); else location.hash = hash; },
+  rerender() { App.navigate({ keepScroll: true, forced: true }); },
+  refreshSoon() { Net.cache.clear(); setTimeout(() => { if (!UI.stack.length) App.navigate({ keepScroll: true, forced: true }); }, 400); },
+
+  /* ---------- routing ---------- */
+  async navigate(opts = {}) {
+    const [raw, query = ''] = location.hash.slice(1).split('?');
+    const route = raw.split('/').map(decodeURIComponent), params = new URLSearchParams(query);
+    if (route[0] === 'new' || route[0] === 'new-api') { history.replaceState(null, '', route[0] === 'new' ? '#sites' : '#apis'); setTimeout(() => route[0] === 'new' ? SiteWizard.open() : ApiWizard.open(), 60); return App.navigate(opts); }
+    let page = ALIASES[route[0]] || route[0], id = route[1] || ALIAS_ID[route[0]] || null;
+    if (!Pages[page]) { page = 'overview'; id = null; }
+    const prev = App.ctx, samePage = prev && prev.page === page && prev.id === id;
+    if (prev) prev.leave();
+    App.page = page;
+    $$('#main-nav a').forEach(a => { const on = a.dataset.page === page; a.classList.toggle('active', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+    $('#breadcrumb').innerHTML = id ? `<a href="#${page}">${esc(Pages[page].title)}</a> <span class="slash">/</span> <strong>${esc(id.length > 24 ? id.slice(0, 12) + '…' : id.replace('~', ' · '))}</strong>` : `<strong>${esc(Pages[page].title)}</strong>`;
+    document.title = `${Pages[page].title} · ${Brand.data.name}`;
+    App.closeSidebar();
+    const ctx = App.makeContext(page, id, params, opts.forced); ctx.hash = raw + (query ? '?' + query : '');
+    App.ctx = ctx;
+    const renderId = ++App.renderId, content = $('#content');
+    if (!samePage) content.innerHTML = H.skeleton();
+    try {
+      const html = await Pages[page].render(ctx);
+      if (renderId !== App.renderId) return;
+      const scroll = window.scrollY;
+      if (samePage) patchInto(content, html); else { content.replaceChildren(); patchInto(content, html); }
+      if (samePage || opts.keepScroll) window.scrollTo(0, scroll); else window.scrollTo({ top: 0, behavior: 'instant' });
+      UI.forgetTables(); UI.mountTables(content);
+      Pages[page].mount?.(ctx, content);
+      setText('#last-update', 'Atualizado às ' + new Date().toLocaleTimeString(LOCALE));
+      if (!samePage && !opts.keepScroll) content.focus({ preventScroll: true });
+      Notify.banner();
+    } catch (error) {
+      if (renderId !== App.renderId) return;
+      if (samePage && content.querySelector('.page-head')) UI.toast(error.message, { type: 'error' });
+      else content.innerHTML = `<div class="page">${H.head(esc(Pages[page].title))}<div class="panel"><div class="error-state">${icon('warning')}<h2>Não foi possível carregar esta página</h2><p>${esc(error.message)}</p>${H.btn('Tentar novamente', 'retry', 'refresh', 'primary')}</div></div></div>`;
+    }
+  },
+  /** Re-render the current page in place (no skeleton, no scroll jump) and morph the DOM so values animate. */
+  async patch() {
+    const ctx = App.ctx; if (!ctx || UI.stack.length) return;
+    try { const html = await Pages[ctx.page].render(ctx); if (App.ctx !== ctx) return; patchInto($('#content'), html); UI.mountTables($('#content')); } catch { }
+  },
+  makeContext(page, id, params, forced) {
+    const cleanups = [];
+    return {
+      page, id, params, forced, state: {},
+      every(ms, fn) { const t = setInterval(() => { if (!document.hidden) fn(); }, ms); cleanups.push(() => clearInterval(t)); },
+      onLive(fn) { App.liveListeners.add(fn); cleanups.push(() => App.liveListeners.delete(fn)); },
+      onLeave(fn) { cleanups.push(fn); },
+      rerender: () => App.navigate({ keepScroll: true, forced: true }),
+      leave() { cleanups.splice(0).forEach(fn => { try { fn(); } catch { } }); },
+    };
+  },
+
+  /* ---------- auth ---------- */
+  showAuth(setup) {
+    App.stopLive(); UI.closeAll();
+    $('#shell').hidden = true; $('#auth').hidden = false; App.setupRequired = setup;
+    $('#mode-login').classList.toggle('active', !setup); $('#mode-setup').classList.toggle('active', setup);
+    $('#mode-login').setAttribute('aria-pressed', !setup); $('#mode-setup').setAttribute('aria-pressed', setup);
+    $('#setup-label').hidden = !setup; $('#setup-label input').required = setup;
+    setText('#auth-title', setup ? 'Vamos preparar o servidor.' : 'Bem-vindo de volta.');
+    setText('#auth-description', setup ? 'Cria a conta de administrador com o token gerado pelo instalador. Usa uma palavra-passe forte com pelo menos 12 caracteres.' : 'Entra para gerir a tua infraestrutura.');
+    setText('#auth-submit', setup ? 'Criar administrador' : 'Entrar no painel');
+    $('#auth-form [name=password]').autocomplete = setup ? 'new-password' : 'current-password';
+    setTimeout(() => $(setup ? '[name=setup_token]' : '[name=username]')?.focus(), 50);
+  },
+  async enter() {
+    $('#auth').hidden = true; $('#shell').hidden = false;
+    try { App.setLive(await api('/live')); } catch { }
+    try { App.history = await api('/metrics?hours=1'); } catch { }
+    await App.navigate(); App.startLive();
+    clearInterval(App.clock); App.clock = setInterval(App.updateFreshness, 1000);
+    clearInterval(App.jobTimer); App.jobTimer = setInterval(Jobs.poll, 5000); Jobs.poll();
+    Notify.start();
+    api('/sessions').then(s => { const me = s.find(x => x.current); if (me) App.sessionEnds = me.expires; App.updateSession(); }).catch(() => { });
+  },
+  updateSession() { if (App.sessionEnds) { const left = App.sessionEnds - Date.now() / 1000; setText('#session-left', left > 0 ? `Sessão termina em ${fmt.duration(left).replace(/ \d+ s$/, '')}` : 'Sessão expirada'); } },
+
+  /* ---------- live stream ---------- */
+  setLive(data) {
+    if (!data) return;
+    App.live = data; App.sites = data.sites || App.sites;
+    const m = data.metrics;
+    setText('#server-name', data.host.hostname);
+    setText('#crumb-server', data.host.hostname);
+    setText('#server-stats', `CPU ${fmt.pct(m.cpu, 0)} · RAM ${fmt.pct(m.memory.percent, 0)} · Disco ${fmt.pct(m.disk.percent, 0)}`);
+    const c = $('#nav-count-sites'); if (c) c.textContent = (data.sites || []).length;
+    if (data.version) setText('#app-version', 'v' + data.version);
+    if (!App.history.length || m.time > App.history.at(-1).time) { App.history.push(m); if (App.history.length > 720) App.history.shift(); }
+    App.liveListeners.forEach(fn => { try { fn(data); } catch (e) { console.error(e); } });
+  },
+  startLive() {
+    if (App.paused || document.hidden || $('#shell').hidden) return;
+    App.stopLive(); App.source = new EventSource('/api/stream');
+    App.source.addEventListener('metrics', e => { try { App.connected = true; App.setLive(JSON.parse(e.data)); App.updateFreshness(); } catch (err) { console.error('Snapshot inválido', err); } });
+    App.source.addEventListener('expired', () => { App.stopLive(); App.showAuth(false); UI.toast('A sessão expirou. Inicia sessão novamente.', { type: 'warning' }); });
+    App.source.onerror = () => {
+      App.connected = false; App.updateFreshness();
+      if (!App.retry) App.retry = setTimeout(async () => { App.retry = null; try { App.setLive(await api('/live')); } catch { } }, 6000);
+    };
+  },
+  stopLive() { App.source?.close(); App.source = null; clearTimeout(App.retry); App.retry = null; },
+  updateFreshness() {
+    const el = $('#connection'); if (!el || $('#shell').hidden) return;
+    const age = App.live ? Math.max(0, Math.floor(Date.now() / 1000 - App.live.metrics.time)) : null;
+    const state = App.paused ? 'paused' : !App.connected || age > 20 ? 'stale' : 'live';
+    el.className = 'connection ' + state;
+    const label = state === 'paused' ? 'Em pausa' : state === 'stale' ? 'A restabelecer' : 'Em direto';
+    if (el.dataset.state !== state) { el.innerHTML = `<span class="live-dot"></span><span>${label}</span>`; el.dataset.state = state; }
+    if (Date.now() % 30000 < 1000) App.updateSession();
+  },
+
+  /* ---------- sidebar / theme ---------- */
+  renderNav() {
+    $('#main-nav').innerHTML = NAV.map(([group, items]) => `<div class="nav-label">${group}</div>${items.map(([id, label, ico]) => `<a class="nav-a" href="#${id}" data-page="${id}">${icon(ico)}<span>${esc(label)}</span>${id === 'sites' ? '<span class="nav-count" id="nav-count-sites">0</span>' : id === 'overview' ? '<span class="nav-count warn" id="nav-count-overview" hidden title="Alertas">0</span>' : id === 'settings' ? '<span class="nav-count info" id="nav-count-settings" hidden title="Atualização disponível">1</span>' : ''}</a>`).join('')}`).join('');
+  },
+  renderThemeDots() {
+    const cur = Theme.current(), host = $('#theme-dots'); if (!host) return;
+    host.innerHTML = THEMES.map(([id, label, c]) => `<button class="tdot ${id === 'claro' ? 'claro' : ''} ${cur === id ? 'on' : ''}" data-action="theme" data-theme="${id}" data-sw="${c}" role="radio" aria-checked="${cur === id}" aria-label="Tema ${label}" title="${label}"></button>`).join('')
+      + `<span class="tdot-sep" aria-hidden="true"></span><button class="tdot ${cur === 'custom' ? 'custom-on on' : 'rainbow'}" data-action="theme-custom" role="radio" aria-checked="${cur === 'custom'}" aria-haspopup="dialog" aria-label="Cor personalizada" title="Personalizar cor">${icon('plus')}</button>`;
+    hydrate(host);
+  },
+  openSidebar() { $('#sidebar').classList.add('open'); $('#scrim').hidden = false; },
+  closeSidebar() { $('#sidebar').classList.remove('open'); $('#scrim').hidden = true; },
+  cycleTheme() { const order = THEMES.map(t => t[0]), i = order.indexOf(Theme.current()); Theme.set(order[(i + 1) % order.length]); },
+};
+
+/* ---------- notifications: alerts, project updates, panel update proposal ---------- */
+const Notify = {
+  items: [], panelUpdate: null, bannerHidden: sessionStorage.getItem('xdc-banner-hidden') || '',
+  start() { Notify.poll(); clearInterval(Notify.timer); Notify.timer = setInterval(() => Notify.poll(), 60000); },
+  async poll(force) {
+    if ($('#shell').hidden || (document.hidden && !force)) return;
+    try { Notify.items = await api('/notifications', { force: !!force }); } catch { return; }
+    Notify.panelUpdate = Notify.items.find(i => i.kind === 'panel-update') || null;
+    const alerts = Notify.items.filter(i => ['warning', 'danger'].includes(i.level)).length;
+    const n = $('#nav-count-overview'); if (n) { n.hidden = !alerts; n.textContent = alerts; }
+    const s = $('#nav-count-settings'); if (s) s.hidden = !Notify.panelUpdate;
+    const badgeEl = $('#notify-count'); if (badgeEl) { badgeEl.hidden = !Notify.items.length; badgeEl.textContent = Notify.items.length > 9 ? '9+' : Notify.items.length; }
+    Notify.banner();
+  },
+  banner() {
+    const host = $('#update-banner'); if (!host) return;
+    const u = Notify.panelUpdate;
+    if (!u || Notify.bannerHidden === u.sha) { host.hidden = true; host.innerHTML = ''; return; }
+    host.hidden = false;
+    host.innerHTML = `<div class="update-banner">${icon('download')}<div class="grow2"><strong>Nova versão do painel disponível</strong><small>${esc(u.detail)}</small></div><a class="button sm" href="#settings/atualizacoes">Ver alterações</a><button class="button sm primary" data-action="panel-update" data-sha="${esc(u.sha)}">Atualizar</button><button class="icon-button" data-action="banner-hide" aria-label="Esconder até à próxima sessão">${icon('close')}</button></div>`;
+  },
+  async center(tab = 'alertas') {
+    const h = UI.dialog({ drawer: true, title: 'Notificações', eyebrow: 'Centro de atividade', icon: 'bell', body: H.skeleton() });
+    let current = tab;
+    const render = async () => {
+      const [jobs] = await Promise.all([api('/jobs'), Notify.poll(true)]); App.jobs = jobs;
+      const running = jobs.filter(j => ['running', 'queued'].includes(j.status));
+      const tabs = `<div class="seg-tabs wide">${[['alertas', 'Alertas', Notify.items.length], ['atividade', 'Atividade', running.length || null]].map(([id, l, n]) => `<button type="button" class="${current === id ? 'active' : ''}" data-ntab="${id}">${l}${n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}</div>`;
+      const alerts = Notify.items.length ? Notify.items.map(i => `<div class="notif ${i.level}">${H.tile(i.level === 'update' ? 'download' : i.level === 'danger' ? 'x-circle' : 'warning', i.level === 'update' ? 'info' : i.level === 'danger' ? 'bad' : 'warn', 'sm')}<div class="grow2"><strong>${esc(i.title)}</strong><small>${esc(i.detail)}</small><div class="row wrap">${i.kind === 'panel-update' ? `<button class="button tiny primary" data-action="panel-update" data-sha="${esc(i.sha)}">Atualizar</button><button class="button tiny" data-action="panel-dismiss" data-sha="${esc(i.sha)}">Agora não</button>` : ''}${i.job ? `<button class="button tiny" data-action="job" data-id="${esc(i.job)}">Ver log</button>` : ''}${i.href ? `<a class="button tiny" href="${esc(i.href)}" data-close>Abrir</a>` : ''}</div></div></div>`).join('') : H.empty('Tudo em ordem', 'Sem alertas, falhas ou atualizações pendentes.', 'check-circle');
+      const activity = (running.length ? H.notice(`<strong>${running.length}</strong> operação(ões) em curso. Recebes uma notificação quando terminarem.`, '', 'activity') : '') + (jobs.length ? `<div>${jobs.slice(0, 30).map(j => { const [label, ico] = jobKind(j.kind); return `<div class="activity-item" data-action="job" data-id="${esc(j.id)}" role="button" tabindex="0">${H.tile(ico, j.status === 'failed' ? 'bad' : j.status === 'success' ? 'ok' : 'info', 'sm')}<div class="grow"><strong>${esc(label)}</strong><small>${fmt.ago(j.created)} · ${jobDuration(j)}</small></div>${badge(j.status)}</div>`; }).join('')}</div>` : H.empty('Sem atividade', 'Deploys, instalações e backups aparecem aqui.', 'bell'));
+      h.setBody(tabs + (current === 'alertas' ? alerts : activity));
+      h.setFooter(`<a class="button" href="#settings/tarefas" data-close>Histórico completo</a><button class="button primary" data-close>Fechar</button>`);
+    };
+    h.el.addEventListener('click', e => { const t = e.target.closest('[data-ntab]'); if (t) { current = t.dataset.ntab; render(); } });
+    render(); const t = setInterval(() => render().catch(() => { }), 5000); h.done.then(() => clearInterval(t));
+  },
+};
+
+/* ---------- job tracking ---------- */
+Object.assign(Jobs, {
+  watched: new Map(),
+  track(id, label) { Jobs.watched.set(id, label); Jobs.updateDot(); setTimeout(Jobs.poll, 1500); },
+  async poll() {
+    if ($('#shell').hidden || document.hidden) return;
+    try {
+      const jobs = await api('/jobs'); App.jobs = jobs;
+      for (const [id, label] of Jobs.watched) {
+        const j = jobs.find(x => x.id === id); if (!j || ['running', 'queued'].includes(j.status)) continue;
+        Jobs.watched.delete(id);
+        const ok = j.status === 'success';
+        UI.toast(ok ? 'Operação concluída com sucesso.' : 'A operação falhou. Consulta o log para detalhes.', { type: ok ? 'success' : 'error', title: label || jobKind(j.kind)[0], actions: [{ label: 'Ver log', onClick: () => Jobs.open(id) }] });
+        App.refreshSoon(); Notify.poll(true);
+      }
+      for (const j of jobs) if (['running', 'queued'].includes(j.status) && !Jobs.watched.has(j.id)) Jobs.watched.set(j.id, jobKind(j.kind)[0]);
+      Jobs.updateDot();
+    } catch { }
+  },
+  updateDot() {
+    const running = App.jobs.filter(j => ['running', 'queued'].includes(j.status)).length || Jobs.watched.size;
+    const dot = $('#activity-dot'); if (dot) { dot.hidden = !running; dot.className = 'dot' + (running ? ' running' : ''); }
+  },
+});
+
+/* ---------- command palette ---------- */
+function commandPalette() {
+  if (UI.top()?.el.classList.contains('palette')) return;
+  const commands = [
+    ...NAV_FLAT.map(([id, name, ico]) => ({ group: 'Navegar', name, ico, hint: 'Página', run: () => App.go(id) })),
+    ...SERVER_TABS.slice(1).map(([t, n]) => ({ group: 'Servidor', name: n, ico: 'server', hint: 'Servidor', run: () => App.go('server/' + t) })),
+    ...SETTINGS.map(([id, n, ico]) => ({ group: 'Definições', name: n, ico, hint: 'Definições', run: () => App.go('settings/' + id) })),
+    ...App.sites.map(s => ({ group: 'Sites', name: s.name, ico: 'globe', hint: s.domain, run: () => App.go('sites/' + s.id) })),
+    { group: 'Ações', name: 'Novo site ou aplicação', ico: 'plus', hint: 'N', run: () => SiteWizard.open() },
+    { group: 'Ações', name: 'Nova API protegida', ico: 'plug', hint: 'API', run: () => ApiWizard.open() },
+    { group: 'Ações', name: 'Criar subdomínio', ico: 'globe', hint: 'DNS', run: () => SubdomainWizard.open() },
+    { group: 'Ações', name: 'Ligar domínio externo', ico: 'link', hint: 'DNS', run: () => DomainWizard.open() },
+    { group: 'Ações', name: 'Recomendações da firewall', ico: 'shield-check', hint: 'Firewall', run: () => App.go('network/recomendado') },
+    { group: 'Ações', name: 'Verificar atualizações do painel', ico: 'download', hint: 'Git', run: () => App.go('settings/atualizacoes') },
+    { group: 'Ações', name: 'Notificações', ico: 'bell', hint: 'A', run: () => Notify.center() },
+    { group: 'Ações', name: 'Mudar tema', ico: 'sun', hint: 'T', run: () => App.cycleTheme() },
+    { group: 'Ações', name: 'Atualizar dados', ico: 'refresh', hint: 'R', run: () => { Net.cache.clear(); App.rerender(); } },
+    { group: 'Ações', name: App.paused ? 'Retomar atualizações em direto' : 'Pausar atualizações em direto', ico: App.paused ? 'play' : 'pause', hint: 'Live', run: () => togglePause() },
+    { group: 'Ações', name: 'Atalhos de teclado', ico: 'keyboard', hint: '?', run: () => shortcutsHelp() },
+    { group: 'Ações', name: 'Terminar sessão', ico: 'logout', hint: 'Sessão', run: () => logout() },
+  ];
+  const h = UI.dialog({ palette: true, body: `<div class="palette-input">${icon('search')}<input id="palette-q" placeholder="Procurar páginas, sites e ações…" autocomplete="off" aria-label="Pesquisar comandos"><kbd>Esc</kbd></div><div class="palette-list" id="palette-list" role="listbox"></div><div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navegar</span><span><kbd>Enter</kbd> abrir</span><span><kbd>Esc</kbd> fechar</span></div>` });
+  let active = 0, shown = [];
+  const render = raw => {
+    const q = raw.trim().toLowerCase();
+    shown = commands.filter(c => !q || (c.name + ' ' + c.hint + ' ' + c.group).toLowerCase().includes(q))
+      .sort((a, b) => q ? (a.name.toLowerCase().startsWith(q) ? -1 : 0) - (b.name.toLowerCase().startsWith(q) ? -1 : 0) : 0);
+    active = Math.min(active, Math.max(0, shown.length - 1)); let group = '';
+    $('#palette-list').innerHTML = shown.map((c, i) => `${c.group !== group ? `<div class="palette-group">${esc(group = c.group)}</div>` : ''}<button class="palette-item ${i === active ? 'active' : ''}" data-i="${i}" role="option" aria-selected="${i === active}">${H.tile(c.ico, '', 'sm')}<span>${highlight(c.name, q)}</span><small>${esc(c.hint)}</small></button>`).join('') || H.empty('Sem resultados', 'Experimenta outro termo.', 'search');
+    $('.palette-item.active', h.el)?.scrollIntoView({ block: 'nearest' });
+  };
+  const run = i => { const c = shown[i]; if (!c) return; h.close(); setTimeout(c.run, 60); };
+  const input = $('#palette-q'); input.focus(); render('');
+  input.oninput = () => { active = 0; render(input.value); };
+  input.onkeydown = e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(shown.length - 1, active + 1); render(input.value); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); render(input.value); }
+    if (e.key === 'Enter') { e.preventDefault(); run(active); }
+  };
+  $('#palette-list').onclick = e => { const b = e.target.closest('[data-i]'); if (b) run(Number(b.dataset.i)); };
+}
+function shortcutsHelp() {
+  const rows = [['Procurar', 'Ctrl K'], ['Novo site ou aplicação', 'N'], ['Notificações', 'A'], ['Mudar tema', 'T'], ['Atualizar dados', 'R'], ['Pesquisar na tabela', '/'], ['Visão geral', 'G depois O'], ['Sites', 'G depois S'], ['Servidor', 'G depois V'], ['APIs', 'G depois A'], ['Bases de dados', 'G depois B'], ['Domínios', 'G depois D'], ['Rede e firewall', 'G depois N'], ['Definições', 'G depois P'], ['Fechar janela', 'Esc'], ['Esta ajuda', '?']];
+  UI.dialog({ title: 'Atalhos de teclado', icon: 'keyboard', size: 'sm', body: `<div class="shortcuts">${rows.map(([l, k]) => `<span>${l}</span><span>${k.split(' ').map(x => x === 'depois' ? '<small class="muted">depois</small>' : `<kbd>${x}</kbd>`).join(' ')}</span>`).join('')}</div>` });
+}
+function togglePause() {
+  App.paused = !App.paused;
+  if (App.paused) App.stopLive(); else { App.connected = false; App.startLive(); }
+  $$('[data-action="pause-live"]').forEach(b => { if (b.classList.contains('switch-btn')) { b.classList.toggle('on', !App.paused); b.setAttribute('aria-checked', !App.paused); } else { b.setAttribute('aria-pressed', App.paused); b.innerHTML = `${icon(App.paused ? 'play' : 'pause')}<span>${App.paused ? 'Retomar' : 'Pausar'}</span>`; } });
+  App.updateFreshness();
+}
+async function logout() {
+  const ok = await UI.confirm({ title: 'Terminar sessão', message: 'Vais sair do painel neste navegador.', icon: 'logout', confirmLabel: 'Terminar sessão' });
+  if (!ok) return;
+  try { App.stopLive(); await post('/auth/logout'); } catch { }
+  Net.csrf = ''; Net.cache.clear(); App.showAuth(false);
+}
+
+/* ---------- global actions ---------- */
+Object.assign(ACTIONS, {
+  'new-site': () => SiteWizard.open(),
+  retry: () => { Net.cache.clear(); App.navigate({ forced: true }); },
+  job: el => Jobs.open(el.dataset.id),
+  process: el => Processes.open(el.dataset.pid),
+  'pause-live': () => togglePause(),
+  'banner-hide': () => { Notify.bannerHidden = Notify.panelUpdate?.sha || ''; sessionStorage.setItem('xdc-banner-hidden', Notify.bannerHidden); Notify.banner(); },
+  period: el => { App.hours = Number(el.dataset.hours); localStorage.setItem('xdc-chart-hours', App.hours); App.rerender(); },
+  deploy: el => operation({ title: 'Publicar atualização', icon: 'rocket', message: 'O repositório será obtido e preparado numa nova release.', details: ['O build corre com o utilizador isolado deste site, nunca como root.', 'A release anterior fica disponível para rollback.', 'Aplicações Node passam por um health check antes de concluir.'], confirmLabel: 'Publicar', request: () => post('/sites/' + el.dataset.id + '/deploy') }),
+  rollback: el => operation({ title: 'Restaurar release anterior', icon: 'refresh', danger: true, message: 'O site passará a usar a release anterior.', details: ['Migrações de base de dados <strong>não</strong> são revertidas.'], confirmLabel: 'Fazer rollback', request: () => post('/sites/' + el.dataset.id + '/rollback') }),
+  install: el => operation({ title: 'Instalar ' + (CATALOG[el.dataset.name]?.[0] || el.dataset.name), icon: 'download', message: 'O gestor de pacotes da distribuição instalará este componente e as suas dependências.', details: ['A instalação não substitui a configuração de produção específica do componente.'], confirmLabel: 'Instalar', request: () => post('/packages/' + el.dataset.name) }),
+  service: el => { const op = el.dataset.op, n = el.dataset.name, label = { start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar' }[op] || op; operation({ title: `${label} ${n}`, icon: op === 'stop' ? 'stop' : op === 'start' ? 'play' : 'refresh', danger: op === 'stop', message: `Executar <code>${esc(op)}</code> no serviço <strong>${esc(n)}</strong>.`, details: ['Aplicações que dependem deste serviço podem ser afetadas.', ...(n === 'nginx' ? ['A configuração do Nginx é testada antes do arranque.'] : [])], typeToConfirm: op === 'stop' ? n : undefined, confirmLabel: label, request: () => post(`/services/${n}/${op}`) }); },
+  'service-logs': async el => {
+    const name = el.dataset.name;
+    const h = UI.dialog({ drawer: true, size: 'lg', title: name, eyebrow: 'Journal do serviço', icon: 'terminal', body: H.skeleton() });
+    try { const r = await api(`/services/${encodeURIComponent(name)}/journal?lines=200`, { force: true }); h.setBody(`<pre class="log">${esc(r.log || 'Sem entradas.')}</pre>`); h.setFooter(`<button class="button" data-copy-j>${icon('copy')}Copiar</button><button class="button primary" data-close>Fechar</button>`); $('[data-copy-j]', h.el).onclick = () => copyText(r.log || ''); const pre = $('pre', h.el); pre.scrollTop = pre.scrollHeight; }
+    catch (e) { h.setBody(H.notice(esc(e.message), 'danger')); }
+  },
+  backup: el => operation({ title: 'Criar backup', icon: 'database', message: `Será criado um dump SQL da base de dados <strong>${esc(el.dataset.name)}</strong> (${esc(el.dataset.engine)}).`, details: ['O ficheiro fica guardado no servidor com permissões restritas.', 'Mantém também uma cópia externa cifrada.'], confirmLabel: 'Criar backup', request: () => post('/backups', { name: el.dataset.name, engine: el.dataset.engine, container: el.dataset.container || null }) }),
+  'container-action': el => { const op = el.dataset.op, label = { start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar' }[op]; operation({ title: `${label} container`, icon: 'box', danger: op === 'stop', message: `Executar <code>${op}</code> no container <strong>${esc(el.dataset.name || el.dataset.id)}</strong>.`, details: ['Aplicações dependentes podem ser afetadas.'], confirmLabel: label, request: () => post('/containers/' + el.dataset.id + '/' + op) }); },
+  tls: el => Forms.tls(el.dataset.id, el.dataset.domain),
+  webhook: el => Forms.webhook(el.dataset.id),
+  'edit-site': el => Forms.editSite(el.dataset.id),
+  environment: el => Forms.environment(el.dataset.id),
+  'browse-files': el => Forms.browseFiles(el.dataset.id, el.dataset.path || ''),
+  cloudflare: () => Forms.cloudflare(),
+  'dns-record': () => Forms.dnsRecord(),
+  'export-system': async () => { const data = await api('/system'); downloadFile(JSON.stringify(data, null, 2), `xdc-inventario-${data.host.hostname}-${new Date().toISOString().slice(0, 10)}.json`, 'application/json'); UI.toast('Inventário exportado.', { type: 'success' }); },
+});
+document.addEventListener('click', async e => {
+  const copy = e.target.closest('[data-copy]'); if (copy && !copy.closest('form.ui-form') && !copy.closest('.ui-dialog')) { copyText(copy.dataset.copy); return; }
+  const el = e.target.closest('[data-action]'); if (!el || el.disabled) return;
+  const fn = ACTIONS[el.dataset.action]; if (!fn) return;
+  e.preventDefault();
+  try { await fn(el); } catch (error) { UI.toast(error.message, { type: 'error' }); }
+});
+document.addEventListener('keydown', e => {
+  const el = e.target.closest?.('.activity-item[data-action]'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); }
+});
+
+/* ---------- keyboard shortcuts ---------- */
+let gPending = 0;
+document.addEventListener('keydown', e => {
+  if ($('#shell').hidden) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); commandPalette(); return; }
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || UI.stack.length) return;
+  const k = e.key.toLowerCase();
+  if (gPending && Date.now() - gPending < 1200) {
+    gPending = 0; const map = { o: 'overview', s: 'sites', v: 'server', b: 'databases', c: 'containers', e: 'services', d: 'domains', n: 'network', a: 'apis', p: 'settings' };
+    if (map[k]) { e.preventDefault(); App.go(map[k]); } return;
+  }
+  if (k === 'g') { gPending = Date.now(); return; }
+  const map = { n: () => SiteWizard.open(), t: () => App.cycleTheme(), r: () => { Net.cache.clear(); App.rerender(); }, a: () => Notify.center(), '?': () => shortcutsHelp(), '/': () => $('[data-dt-search], #log-filter')?.focus() };
+  if (map[e.key] || map[k]) { e.preventDefault(); (map[e.key] || map[k])(); }
+});
+
+/* ---------- boot ---------- */
+Net.onUnauthorized = () => App.showAuth(false);
+$('#auth-form').addEventListener('submit', async e => {
+  e.preventDefault(); const form = e.target, btn = $('#auth-submit'), err = $('#auth-error');
+  if (!form.checkValidity()) { const bad = form.querySelector(':invalid'); err.textContent = bad.name === 'password' ? 'A palavra-passe deve ter pelo menos 12 caracteres.' : bad.name === 'username' ? 'O utilizador deve ter pelo menos 3 caracteres.' : 'Preenche o token de instalação.'; bad.focus(); return; }
+  btn.classList.add('is-busy'); btn.disabled = true; err.textContent = '';
+  try { const data = Object.fromEntries(new FormData(form)); if (!App.setupRequired) delete data.setup_token; const auth = await post(App.setupRequired ? '/auth/setup' : '/auth/login', data); Net.csrf = auth.csrf; form.reset(); await App.enter(); }
+  catch (error) { err.textContent = error.message; }
+  finally { btn.classList.remove('is-busy'); btn.disabled = false; }
+});
+$('#mode-login').onclick = () => { $('#auth-error').textContent = ''; App.showAuth(false); };
+$('#mode-setup').onclick = () => { $('#auth-error').textContent = ''; App.showAuth(true); };
+$('#toggle-password').onclick = () => { const i = $('#auth-form [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#toggle-password').innerHTML = icon(i.type === 'password' ? 'eye' : 'eye-off'); };
+$('#logout').onclick = logout;
+$('#menu-toggle').onclick = () => App.openSidebar();
+$('#scrim').onclick = () => App.closeSidebar();
+$('#command-search').onclick = commandPalette;
+$('#activity').onclick = () => Notify.center();
+window.addEventListener('hashchange', () => { if (!$('#shell').hidden) App.navigate(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) App.stopLive(); else if (!$('#shell').hidden) { App.startLive(); Jobs.poll(); } });
+window.addEventListener('online', () => { if (!$('#shell').hidden) App.startLive(); });
+window.addEventListener('offline', () => { App.connected = false; App.updateFreshness(); });
+
+(async function bootstrap() {
+  App.renderNav(); App.renderThemeDots(); hydrate();
+  Brand.load();
+  try {
+    const auth = await api('/auth/status');
+    if (!auth.authenticated) { App.showAuth(auth.setup_required); return; }
+    Net.csrf = auth.csrf; await App.enter();
+  } catch (e) { App.showAuth(false); $('#auth-error').textContent = 'Não foi possível ligar ao backend: ' + e.message; }
+})();

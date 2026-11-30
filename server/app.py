@@ -1,0 +1,670 @@
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import deploy, store, system
+
+WEB = Path(__file__).resolve().parents[1] / 'web'
+VERSION = '3.1'
+pool = ThreadPoolExecutor(max_workers=2)
+operation_lock = threading.Lock()
+latest = {}
+attempts = {}
+cached_processes = []
+processes_updated = 0
+history_cache = {}
+telemetry_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='xdc-telemetry')
+process_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='xdc-processes')
+
+
+async def collector():
+    global latest
+    while True:
+        try:
+            latest = await asyncio.get_running_loop().run_in_executor(telemetry_pool, system.sample)
+            m = latest
+            store.execute('INSERT OR REPLACE INTO metric_points VALUES (?,?,?,?,?,?,?,?)',
+                          (m['time'], m['cpu'], m['memory']['percent'], m['disk']['percent'], m['network']['rx'], m['network']['tx'], m['io']['read'], m['io']['write']))
+            store.execute('DELETE FROM metric_points WHERE time<?', (time.time() - 7 * 86400,))
+        except Exception:
+            import logging
+            logging.exception('Falha na recolha de métricas')
+        await asyncio.sleep(5)
+
+
+async def git_watcher():
+    from . import gitops
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await asyncio.get_running_loop().run_in_executor(telemetry_pool, gitops.watch_once, enqueue)
+        except Exception:
+            import logging
+            logging.exception('Falha na verificação de atualizações Git')
+        await asyncio.sleep(60)
+
+
+async def usage_flusher():
+    from . import apis
+    while True:
+        await asyncio.sleep(5)
+        try:
+            await asyncio.to_thread(apis.flush_usage)
+        except Exception:
+            import logging
+            logging.exception('Falha a gravar contadores do gateway')
+
+
+async def process_collector():
+    global cached_processes, processes_updated
+    while True:
+        try:
+            cached_processes = await asyncio.get_running_loop().run_in_executor(process_pool, system.processes)
+            processes_updated = time.time()
+        except Exception:
+            import logging
+            logging.exception('Falha na recolha de processos')
+        await asyncio.sleep(15)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    store.init()
+    store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
+    task = asyncio.create_task(collector())
+    process_task = asyncio.create_task(process_collector())
+    background = [asyncio.create_task(usage_flusher())]
+    if os.environ.get('XDC_DISABLE_WATCHER') != '1':
+        background.append(asyncio.create_task(git_watcher()))
+    await asyncio.to_thread(system.host)
+    yield
+    task.cancel()
+    process_task.cancel()
+    for t in background:
+        t.cancel()
+    from . import apis
+    apis.flush_usage()
+
+
+app = FastAPI(title='XDC Server API', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+
+@app.middleware('http')
+async def security(request: Request, call_next):
+    path = request.url.path
+    public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo'} or path.startswith('/api/hooks/')
+    if path.startswith('/api/') and not public:
+        token = request.cookies.get('xdc_session', '')
+        sessions = store.query('SELECT * FROM sessions WHERE token=? AND expires>?', (hashlib.sha256(token.encode()).hexdigest(), time.time()))
+        if not sessions:
+            return JSONResponse({'detail': 'Inicia sessão para continuar.'}, status_code=401)
+        if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
+            if not hmac.compare_digest(request.headers.get('x-csrf-token', ''), sessions[0]['csrf']):
+                return JSONResponse({'detail': 'Sessão inválida. Atualiza a página.'}, status_code=403)
+    if path.startswith('/api/') and request.method not in {'GET', 'HEAD', 'OPTIONS'} and not path.startswith('/api/hooks/'):
+        origin = request.headers.get('origin')
+        configured = os.environ.get('XDC_ORIGIN')
+        allowed = configured or str(request.base_url).rstrip('/')
+        if origin and origin != allowed:
+            return JSONResponse({'detail': 'Origem não autorizada.'}, status_code=403)
+    response = await call_next(request)
+    response.headers.update({'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin'})
+    response.headers.setdefault('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    if path.startswith('/api/') and 'cache-control' not in response.headers:
+        response.headers['Cache-Control'] = 'no-store'
+    elif path == '/' or path.startswith('/assets/'):
+        # Revalidate with the ETag so a panel update never runs new HTML against stale scripts.
+        response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
+@app.exception_handler(ValueError)
+async def value_error(request, exc):
+    return JSONResponse({'detail': str(exc)}, status_code=400)
+
+
+@app.exception_handler(RuntimeError)
+async def runtime_error(request, exc):
+    return JSONResponse({'detail': str(exc)}, status_code=409)
+
+
+class Credentials(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=12, max_length=256)
+    setup_token: str = ''
+
+
+def session_response(request=None):
+    token, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
+    store.execute('DELETE FROM sessions WHERE expires<?', (time.time(),))
+    ip = request.client.host if request and request.client else 'local'
+    agent = (request.headers.get('user-agent', '') if request else '')[:200]
+    hours = int(store.setting('session_hours', 8) or 8)
+    store.execute('INSERT INTO sessions(token,csrf,expires,created,ip,agent) VALUES (?,?,?,?,?,?)',
+                  (hashlib.sha256(token.encode()).hexdigest(), csrf, time.time() + hours * 3600, time.time(), ip, agent))
+    response = JSONResponse({'ok': True, 'csrf': csrf})
+    response.set_cookie('xdc_session', token, httponly=True, secure=os.environ.get('XDC_SECURE_COOKIE', '0') == '1', samesite='strict', max_age=hours * 3600)
+    return response
+
+
+def throttle(request):
+    ip = request.client.host if request.client else 'local'
+    now = time.time()
+    if len(attempts) > 10000:
+        attempts.clear()
+    attempts[ip] = [t for t in attempts.get(ip, []) if now - t < 900]
+    if len(attempts[ip]) >= 10:
+        raise HTTPException(429, 'Demasiadas tentativas. Aguarda 15 minutos.')
+    attempts[ip].append(now)
+
+
+@app.get('/api/health')
+def health():
+    return {'status': 'ok'}
+
+
+@app.get('/api/auth/status')
+def auth_status(request: Request):
+    token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+    sessions = store.query('SELECT csrf FROM sessions WHERE token=? AND expires>?', (token, time.time()))
+    return {'setup_required': not bool(store.query('SELECT id FROM users')), 'authenticated': bool(sessions), 'csrf': sessions[0]['csrf'] if sessions else None}
+
+
+@app.post('/api/auth/setup')
+def setup(data: Credentials, request: Request):
+    throttle(request)
+    with operation_lock:
+        if store.query('SELECT id FROM users'):
+            raise HTTPException(409, 'O administrador já foi criado.')
+        path = store.DATA / 'setup-token'
+        if not path.exists() or not hmac.compare_digest(data.setup_token, path.read_text().strip()):
+            raise HTTPException(403, 'Token de instalação inválido. Consulta o ficheiro setup-token no servidor.')
+        salt = secrets.token_hex(16)
+        store.execute('INSERT INTO users(username,salt,password) VALUES (?,?,?)', (data.username, salt, store.password_hash(data.password, salt)))
+        path.unlink(missing_ok=True)
+    store.audit('admin.created', data.username)
+    return session_response(request)
+
+
+@app.post('/api/auth/login')
+def login(data: Credentials, request: Request):
+    throttle(request)
+    users = store.query('SELECT * FROM users WHERE username=?', (data.username,))
+    salt = users[0]['salt'] if users else '00' * 16
+    calculated = store.password_hash(data.password, salt)
+    if not users or not hmac.compare_digest(calculated, users[0]['password']):
+        raise HTTPException(401, 'Utilizador ou palavra-passe incorretos.')
+    store.audit('session.login', request.client.host if request.client else 'local')
+    return session_response(request)
+
+
+@app.post('/api/auth/logout')
+def logout(request: Request):
+    store.execute('DELETE FROM sessions WHERE token=?', (hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest(),))
+    response = JSONResponse({'ok': True})
+    response.delete_cookie('xdc_session')
+    return response
+
+
+def enqueue(kind, callback):
+    pending = store.query("SELECT id FROM jobs WHERE status IN ('queued','running')")
+    if len(pending) >= 8:
+        raise HTTPException(429, 'A fila de operações está cheia.')
+    job_id = secrets.token_hex(8)
+    store.execute('INSERT INTO jobs VALUES (?,?,?,?,?,?)', (job_id, kind, 'queued', time.time(), None, ''))
+    store.audit(kind, job_id)
+
+    def worker():
+        def log(message):
+            store.execute('UPDATE jobs SET log=substr(log || ?, -120000) WHERE id=?', (str(message) + '\n', job_id))
+        with operation_lock:
+            store.execute("UPDATE jobs SET status='running' WHERE id=?", (job_id,))
+            try:
+                output = callback(log)
+                if output:
+                    log(output)
+                status = 'success'
+            except Exception as exc:
+                log(str(exc))
+                status = 'failed'
+            store.execute('UPDATE jobs SET status=?,finished=? WHERE id=?', (status, time.time(), job_id))
+            store.audit(kind + '.' + status, job_id)
+    pool.submit(worker)
+    return {'job_id': job_id}
+
+
+@app.get('/api/overview')
+def overview():
+    metric = latest or system.sample()
+    return {'metrics': metric, 'host': system.host(), 'recommendations': system.recommendations(metric),
+            'sites_count': len(store.sites()), 'jobs': store.query('SELECT * FROM jobs ORDER BY created DESC LIMIT 5')}
+
+
+@app.get('/api/live')
+def live():
+    data = overview()
+    data.update(processes=cached_processes[:10], processes_updated=processes_updated, sites=store.sites(), version=VERSION)
+    return data
+
+
+@app.get('/api/stream')
+async def stream(request: Request):
+    async def events():
+        while not await request.is_disconnected():
+            # Revalidate during long lived connections, including logout and expiry.
+            token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+            if not store.query('SELECT token FROM sessions WHERE token=? AND expires>?', (token, time.time())):
+                yield 'event: expired\ndata: {}\n\n'
+                return
+            snapshot = await asyncio.to_thread(live)
+            yield 'event: metrics\ndata: ' + json.dumps(snapshot, separators=(',', ':')) + '\n\n'
+            await asyncio.sleep(5)
+    return StreamingResponse(events(), media_type='text/event-stream', headers={'X-Accel-Buffering': 'no', 'Cache-Control': 'no-cache'})
+
+
+@app.get('/api/metrics')
+def metrics(hours: int = 1):
+    hours = max(1, min(hours, 168))
+    cached = history_cache.get(hours)
+    if cached and time.monotonic() - cached[0] < 20:
+        return cached[1]
+    start = time.time() - hours * 3600
+    # Preserve CPU troughs/peaks, memory and traffic peaks plus bucket endpoints.
+    # Unlike stride sampling, this retains brief spikes over long windows.
+    rows = store.query('''WITH window AS (
+        SELECT *, CAST((time-?)/? AS INTEGER) AS bucket FROM metric_points WHERE time>=?
+    ), chosen AS (
+        SELECT MIN(time) AS time FROM window GROUP BY bucket
+        UNION SELECT MAX(time) FROM window GROUP BY bucket
+        UNION SELECT time FROM (SELECT time, MAX(cpu) FROM window GROUP BY bucket)
+        UNION SELECT time FROM (SELECT time, MIN(cpu) FROM window GROUP BY bucket)
+        UNION SELECT time FROM (SELECT time, MAX(memory) FROM window GROUP BY bucket)
+        UNION SELECT time FROM (SELECT time, MAX(rx+tx) FROM window GROUP BY bucket)
+        UNION SELECT time FROM (SELECT time, MAX(read+write) FROM window GROUP BY bucket)
+    ) SELECT time,cpu,memory,disk,rx,tx,read,write FROM metric_points WHERE time IN (SELECT time FROM chosen) ORDER BY time''',
+        (start, max(hours * 3600 / 120, 5), start))
+    result = [{'time': r['time'], 'cpu': r['cpu'], 'memory': {'percent': r['memory']}, 'disk': {'percent': r['disk']},
+               'network': {'rx': r['rx'], 'tx': r['tx']}, 'io': {'read': r['read'], 'write': r['write']}} for r in rows]
+    history_cache[hours] = (time.monotonic(), result)
+    return result
+
+
+@app.get('/api/processes')
+def processes():
+    return cached_processes
+
+
+@app.get('/api/processes/{pid}')
+def process_detail(pid: int):
+    return system.process_detail(pid)
+
+
+@app.get('/api/system')
+def system_details():
+    data = system.details()
+    if latest.get('per_cpu'):
+        # Reuse the collector's 5 s window: a second percpu caller would measure a near-zero interval.
+        data = {**data, 'cpu': {**data['cpu'], 'per_cpu': latest['per_cpu']}}
+    return {**data, 'host': system.host(), 'version': VERSION}
+
+
+@app.get('/api/services')
+def services():
+    return {'services': system.services(), 'catalog': list(system.PACKAGES), 'capabilities': system.capabilities()}
+
+
+@app.post('/api/services/{name}/{action}')
+def service_action(name: str, action: str):
+    return enqueue(f'service.{name}.{action}', lambda log: system.service_action(name, action))
+
+
+@app.post('/api/packages/{name}')
+def install(name: str):
+    if name not in system.PACKAGES:
+        raise HTTPException(400, 'Pacote não suportado.')
+    return enqueue(f'package.install.{name}', lambda log: system.install(name))
+
+
+class SiteConfig(BaseModel):
+    id: str
+    name: str = Field(min_length=1, max_length=80)
+    domain: str
+    repository: str
+    branch: str = 'main'
+    runtime: str = 'static'
+    port: int = 3000
+    public_dir: str = '.'
+    build: str = 'none'
+    php_socket: str = '/run/php/php8.3-fpm.sock'
+    credential: str | None = None
+    auto_deploy: bool = False
+
+
+@app.get('/api/sites')
+def sites():
+    rows = [{**s, 'git': store.setting(f"git:status:site:{s['id']}")} for s in store.sites()]
+    return {'sites': rows, 'nginx': system.nginx_inventory(), 'root': str(deploy.ROOT)}
+
+
+@app.post('/api/sites')
+def create_site(data: SiteConfig):
+    config = deploy.validate(data.model_dump())
+    with operation_lock:
+        for site in store.sites():
+            if site['id'] == config['id'] or site['domain'] == config['domain']:
+                raise HTTPException(409, 'Já existe um site com esta pasta ou domínio.')
+            if config['runtime'] == 'node' and site['runtime'] == 'node' and site['port'] == config['port']:
+                raise HTTPException(409, 'Esta porta já está reservada para outro site.')
+        config.update(status='pending', created_at=time.time())
+        store.save_site(config)
+    store.audit('site.created', config['id'])
+    return config
+
+
+@app.get('/api/sites/{site_id}')
+def site_detail(site_id: str):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    return {'site': site, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site),
+            'webhook_enabled': bool(store.setting('hook:' + site_id)), 'git': store.setting(f'git:status:site:{site_id}'),
+            'jobs': store.query('SELECT * FROM jobs WHERE kind LIKE ? ORDER BY created DESC LIMIT 15', ('site.' + site_id + '.%',))}
+
+
+@app.post('/api/sites/{site_id}/deploy')
+def deploy_site(site_id: str):
+    if not store.site(site_id):
+        raise HTTPException(404, 'Site não encontrado.')
+    return enqueue(f'site.{site_id}.deploy', lambda log: deploy.deploy(site_id, log))
+
+
+@app.post('/api/sites/{site_id}/rollback')
+def rollback_site(site_id: str):
+    return enqueue(f'site.{site_id}.rollback', lambda log: deploy.rollback(site_id, log))
+
+
+class TLSConfig(BaseModel):
+    email: str
+
+
+@app.post('/api/sites/{site_id}/tls')
+def tls(site_id: str, data: TLSConfig):
+    return enqueue(f'site.{site_id}.tls', lambda log: deploy.tls(site_id, data.email))
+
+
+@app.post('/api/sites/{site_id}/webhook')
+def webhook_setup(site_id: str):
+    if not store.site(site_id):
+        raise HTTPException(404, 'Site não encontrado.')
+    secret = secrets.token_urlsafe(40)
+    store.set_setting('hook:' + site_id, secret)
+    store.audit('webhook.rotated', site_id)
+    return {'secret': secret, 'path': '/api/hooks/' + site_id}
+
+
+@app.post('/api/hooks/{site_id}')
+async def webhook(site_id: str, request: Request):
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 1024 * 1024:
+            raise HTTPException(413, 'Payload demasiado grande.')
+    secret = store.setting('hook:' + site_id)
+    expected = 'sha256=' + hmac.new((secret or '').encode(), bytes(body), hashlib.sha256).hexdigest()
+    if not secret or not hmac.compare_digest(expected, request.headers.get('x-hub-signature-256', '')):
+        raise HTTPException(403, 'Assinatura inválida.')
+    if request.headers.get('x-github-event') == 'ping':
+        return {'ok': True}
+    if request.headers.get('x-github-event') != 'push':
+        return {'ignored': True}
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        raise HTTPException(400, 'JSON inválido.')
+    site = store.site(site_id)
+    if not site or payload.get('ref') != 'refs/heads/' + site['branch'] or payload.get('deleted'):
+        return {'ignored': True}
+    delivery = request.headers.get('x-github-delivery', '')
+    if not re.fullmatch(r'[A-Za-z0-9-]{1,100}', delivery):
+        raise HTTPException(400, 'Delivery ID inválido.')
+    with store.connect() as db:
+        key = 'delivery:' + delivery
+        try:
+            db.execute('INSERT INTO settings VALUES (?,?)', (key, json.dumps(time.time())))
+        except Exception:
+            raise HTTPException(409, 'Evento já recebido.')
+    return enqueue(f'site.{site_id}.deploy', lambda log: deploy.deploy(site_id, log))
+
+
+@app.get('/api/databases')
+def databases():
+    return {'databases': system.databases(), 'backups': backup_list()}
+
+
+def backup_list():
+    root = store.DATA / 'backups'
+    return [{'name': p.name, 'size': p.stat().st_size, 'created': p.stat().st_mtime} for p in sorted(root.glob('*.sql'), reverse=True)] if root.exists() else []
+
+
+class BackupRequest(BaseModel):
+    engine: str
+    name: str
+    container: str | None = None
+
+
+@app.post('/api/backups')
+def backup(data: BackupRequest):
+    system.require_linux()
+    if not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}', data.name):
+        raise HTTPException(400, 'Nome de base de dados não suportado para backup.')
+    database = next((d for d in system.databases() if d.get('name') == data.name and d['engine'] == data.engine and d.get('container') == data.container), None)
+    if not database:
+        raise HTTPException(404, 'Base de dados não encontrada.')
+
+    def perform(log):
+        import subprocess
+        root = store.DATA / 'backups'
+        root.mkdir(mode=0o700, exist_ok=True)
+        filename = root / (data.name + '-' + time.strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3) + '.sql')
+        command = ['runuser', '-u', 'postgres', '--', 'pg_dump', '--', data.name] if data.engine == 'PostgreSQL' else [shutil.which('mariadb-dump') or 'mysqldump', '--single-transaction', '--', data.name]
+        if data.container:
+            command = ['docker', 'exec', data.container, 'pg_dump', '-U', database['user'], '--', data.name]
+        partial = filename.with_suffix('.partial')
+        try:
+            with partial.open('wb') as file:
+                result = subprocess.run(command, stdout=file, stderr=subprocess.PIPE, timeout=1800)
+            if result.returncode:
+                raise RuntimeError(result.stderr.decode(errors='replace')[-4000:])
+            partial.chmod(0o600)
+            partial.replace(filename)
+        finally:
+            partial.unlink(missing_ok=True)
+        log('Backup concluído: ' + filename.name)
+    return enqueue('database.backup.' + data.name, perform)
+
+
+@app.get('/api/backups/{name}')
+def download_backup(name: str):
+    if name not in {b['name'] for b in backup_list()}:
+        raise HTTPException(404, 'Backup não encontrado.')
+    return FileResponse(store.DATA / 'backups' / name, filename=name, media_type='application/sql')
+
+
+@app.get('/api/network')
+def network():
+    firewall = None
+    if system.LINUX and shutil.which('ufw'):
+        firewall = system.run(['ufw', 'status', 'verbose'], check=False)
+    elif system.LINUX and shutil.which('firewall-cmd'):
+        firewall = system.run(['firewall-cmd', '--list-all'], check=False)
+    return {'addresses': system.host()['addresses'], 'nginx': system.nginx_inventory(), 'firewall': firewall,
+            'cloudflare_configured': bool(store.setting('cloudflare_token')), 'zone_id': store.setting('cloudflare_zone', '')}
+
+
+class CloudflareConfig(BaseModel):
+    token: str = Field(min_length=20, max_length=300)
+    zone_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+
+@app.post('/api/cloudflare/config')
+async def cloudflare_config(data: CloudflareConfig):
+    async with httpx.AsyncClient(timeout=20) as client:
+        response = await client.get(f'https://api.cloudflare.com/client/v4/zones/{data.zone_id}', headers={'Authorization': 'Bearer ' + data.token})
+        payload = response.json()
+        if not response.is_success or not payload.get('success'):
+            raise HTTPException(400, 'Não foi possível validar o token e a zona Cloudflare.')
+    store.set_setting('cloudflare_token', data.token)
+    store.set_setting('cloudflare_zone', data.zone_id)
+    store.audit('cloudflare.configured', data.zone_id)
+    return {'ok': True}
+
+
+class DNSRecord(BaseModel):
+    name: str
+    content: str
+    type: str = 'A'
+    proxied: bool = False
+
+
+@app.api_route('/api/cloudflare/records', methods=['GET', 'POST'])
+async def cloudflare_records(request: Request):
+    token, zone = store.setting('cloudflare_token'), store.setting('cloudflare_zone')
+    if not token or not zone:
+        raise HTTPException(409, 'Configura primeiro a integração Cloudflare.')
+    url = f'https://api.cloudflare.com/client/v4/zones/{zone}/dns_records'
+    async with httpx.AsyncClient(timeout=20) as client:
+        headers = {'Authorization': 'Bearer ' + token}
+        if request.method == 'GET':
+            response = await client.get(url, headers=headers, params={'per_page': 100})
+        else:
+            import ipaddress
+            data = DNSRecord.model_validate(await request.json())
+            if data.type not in {'A', 'AAAA', 'CNAME'} or not deploy.DOMAIN.fullmatch(data.name):
+                raise HTTPException(400, 'Só são permitidos registos A, AAAA e CNAME com domínio válido.')
+            if data.type in {'A', 'AAAA'}:
+                ip = ipaddress.ip_address(data.content)
+                if ip.version != (4 if data.type == 'A' else 6):
+                    raise HTTPException(400, 'Endereço incompatível com o tipo de registo.')
+            elif not deploy.DOMAIN.fullmatch(data.content):
+                raise HTTPException(400, 'Destino CNAME inválido.')
+            response = await client.post(url, headers=headers, json={**data.model_dump(), 'ttl': 1})
+            store.audit('dns.created', data.name)
+        payload = response.json()
+        if not response.is_success or not payload.get('success'):
+            raise HTTPException(400, 'A Cloudflare recusou a operação. Verifica a zona, os registos existentes e as permissões do token.')
+        return payload['result']
+
+
+@app.get('/api/containers')
+def containers():
+    return {'installed': bool(shutil.which('docker')), 'containers': system.containers()}
+
+
+@app.get('/api/containers/{container_id}')
+def container_detail(container_id: str):
+    return system.container_detail(container_id)
+
+
+@app.post('/api/containers/{container_id}/{action}')
+def container_action(container_id: str, action: str):
+    return enqueue(f'container.{container_id}.{action}', lambda log: system.container_action(container_id, action))
+
+
+class SiteUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    repository: str
+    branch: str
+    build: str
+    credential: str | None = None
+    auto_deploy: bool | None = None
+
+
+@app.patch('/api/sites/{site_id}')
+def update_site(site_id: str, data: SiteUpdate):
+    with operation_lock:
+        site = store.site(site_id)
+        if not site:
+            raise HTTPException(404, 'Site não encontrado.')
+        site.update({k: v for k, v in data.model_dump().items() if v is not None or k == 'credential'})
+        deploy.validate(site)
+        store.save_site(site)
+    store.audit('site.updated', site_id)
+    return site
+
+
+class SiteEnvironment(BaseModel):
+    values: dict[str, str]
+
+
+@app.get('/api/sites/{site_id}/environment')
+def environment(site_id: str):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    return {'keys': deploy.environment_keys(site)}
+
+
+@app.post('/api/sites/{site_id}/environment')
+def environment_save(site_id: str, data: SiteEnvironment):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    with operation_lock:
+        deploy.save_environment(site, data.values)
+    store.audit('site.environment.updated', site_id)
+    return {'ok': True}
+
+
+@app.get('/api/sites/{site_id}/files')
+def site_files(site_id: str, path: str = ''):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    return deploy.browse(site, path)
+
+
+@app.get('/api/jobs')
+def jobs():
+    return store.query('SELECT * FROM jobs ORDER BY created DESC LIMIT 100')
+
+
+@app.get('/api/audit')
+def audit():
+    return store.query('SELECT * FROM audit ORDER BY id DESC LIMIT 200')
+
+
+@app.get('/api/logs')
+def logs(service: str = 'nginx'):
+    if service not in system.SERVICES and not re.fullmatch(r'xdc-site-[a-z0-9-]+', service):
+        raise HTTPException(400, 'Serviço não permitido.')
+    if not system.capabilities()['systemd']:
+        return {'log': 'O journal fica disponível num servidor Linux com systemd.'}
+    return {'log': system.run(['journalctl', '-u', service, '-n', '150', '--no-pager', '-o', 'short-iso'], check=False)}
+
+
+from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
+for module in (features, apis, zones, panel):
+    app.include_router(module.router)
+
+app.mount('/assets', StaticFiles(directory=WEB), name='assets')
+
+
+@app.get('/')
+def index():
+    return FileResponse(WEB / 'index.html')

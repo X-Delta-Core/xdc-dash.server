@@ -1,0 +1,429 @@
+"""GitHub integration: stored credentials, repository verification, remote commits,
+update detection for sites/APIs and the panel's own update channel.
+
+Tokens never leave the server: they are stored in the settings table (DATA is 0700),
+are never returned by the API and reach git only through GIT_CONFIG_* environment
+variables, so they never appear in argv, remotes or logs."""
+import base64
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import tarfile
+import threading
+import time
+from pathlib import Path
+
+import httpx
+
+from . import store, system
+
+GITHUB = 'https://api.github.com'
+REPO_RE = re.compile(r'https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?')
+BRANCH_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,100}')
+PANEL_ROOT = Path(__file__).resolve().parents[1]
+PANEL_DEFAULT = {'repository': 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'branch': 'main', 'credential': None,
+                 'auto_check': True, 'interval': 30}
+PANEL_FILES = ['server', 'web', 'scripts', 'docs', 'requirements.txt', 'README.md']
+_lock = threading.Lock()
+
+
+class GitError(RuntimeError):
+    pass
+
+
+def parse(url):
+    m = REPO_RE.fullmatch((url or '').strip())
+    if not m:
+        raise ValueError('Usa o URL HTTPS de um repositório GitHub (https://github.com/dono/repositório), sem credenciais.')
+    return m[1], m[2]
+
+
+# ---------------------------------------------------------------- credentials
+def credentials():
+    return store.setting('git:credentials', [])
+
+
+def token_for(credential):
+    if not credential:
+        return None
+    if not any(c['id'] == credential for c in credentials()):
+        raise ValueError('Credencial GitHub não encontrada. Volta a ligar a conta em Definições → GitHub.')
+    return store.setting('git:token:' + credential)
+
+
+def _headers(token=None):
+    h = {'Accept': 'application/vnd.github+json', 'User-Agent': 'xdc-control', 'X-GitHub-Api-Version': '2022-11-28'}
+    if token:
+        h['Authorization'] = 'Bearer ' + token
+    return h
+
+
+def gh(path, token=None, params=None, timeout=12):
+    try:
+        r = httpx.get(GITHUB + path, headers=_headers(token), params=params, timeout=timeout)
+    except httpx.HTTPError as exc:
+        raise GitError('Sem ligação ao GitHub: ' + exc.__class__.__name__) from exc
+    if r.status_code == 401:
+        raise GitError('O token GitHub é inválido, foi revogado ou expirou.')
+    if r.status_code == 403 and r.headers.get('x-ratelimit-remaining') == '0':
+        reset = int(r.headers.get('x-ratelimit-reset', time.time() + 3600))
+        raise GitError(f'Limite da API GitHub atingido. Liga uma conta GitHub para aumentar o limite (renova às {time.strftime("%H:%M", time.localtime(reset))}).')
+    return r
+
+
+def add_credential(label, token):
+    token = (token or '').strip()
+    if not re.fullmatch(r'(gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{40,255})', token):
+        raise ValueError('Token GitHub inválido: usa um fine-grained token (github_pat_…) ou um token clássico (ghp_…).')
+    r = gh('/user', token)
+    if r.status_code != 200:
+        raise ValueError('O GitHub recusou o token.')
+    user = r.json()
+    cid = secrets.token_hex(6)
+    with _lock:
+        rows = credentials()
+        rows.append({'id': cid, 'label': (label or user.get('login') or 'GitHub')[:60], 'login': user.get('login'), 'avatar': user.get('avatar_url'),
+                     'scopes': r.headers.get('x-oauth-scopes', ''), 'kind': 'fine-grained' if token.startswith('github_pat_') else 'classic',
+                     'expires': r.headers.get('github-authentication-token-expiration'), 'created': time.time()})
+        store.set_setting('git:token:' + cid, token)
+        store.set_setting('git:credentials', rows)
+    store.audit('git.credential.added', f"{user.get('login')} · {cid}")
+    return next(c for c in credentials() if c['id'] == cid)
+
+
+def credential_usage(cid):
+    from . import apis
+    used = [('site', s['id']) for s in store.sites() if s.get('credential') == cid]
+    used += [('api', a['id']) for a in apis.all_apis() if a.get('credential') == cid]
+    if panel_config().get('credential') == cid:
+        used.append(('panel', 'xdc-panel'))
+    return used
+
+
+def delete_credential(cid):
+    used = credential_usage(cid)
+    if used:
+        raise ValueError('Credencial em uso por: ' + ', '.join(f'{k} {i}' for k, i in used))
+    with _lock:
+        store.set_setting('git:credentials', [c for c in credentials() if c['id'] != cid])
+        store.execute('DELETE FROM settings WHERE key=?', ('git:token:' + cid,))
+    store.audit('git.credential.removed', cid)
+
+
+def git_env(token):
+    """Authenticate git over HTTPS without putting the token in argv, the remote URL or .git/config."""
+    if not token:
+        return {}
+    basic = base64.b64encode(f'x-access-token:{token}'.encode()).decode()
+    return {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'http.https://github.com/.extraheader', 'GIT_CONFIG_VALUE_0': 'AUTHORIZATION: basic ' + basic}
+
+
+# ---------------------------------------------------------------- repositories
+def _commit(c):
+    commit = c.get('commit', {})
+    return {'sha': c.get('sha'), 'message': (commit.get('message') or '').split('\n')[0][:200],
+            'author': (commit.get('author') or {}).get('name') or (c.get('author') or {}).get('login'),
+            'date': (commit.get('author') or {}).get('date'), 'url': c.get('html_url')}
+
+
+def head(repository, branch, token=None):
+    owner, repo = parse(repository)
+    r = gh(f'/repos/{owner}/{repo}/commits/{branch}', token)
+    if r.status_code == 404 or r.status_code == 422:
+        raise GitError(f'Branch "{branch}" não encontrada ou repositório sem acesso.')
+    if r.status_code != 200:
+        raise GitError(f'GitHub respondeu {r.status_code}.')
+    return _commit(r.json())
+
+
+def compare(repository, base, head_sha, token=None):
+    owner, repo = parse(repository)
+    r = gh(f'/repos/{owner}/{repo}/compare/{base}...{head_sha}', token)
+    if r.status_code != 200:
+        return None
+    data = r.json()
+    return {'ahead_by': data.get('ahead_by', 0), 'behind_by': data.get('behind_by', 0), 'status': data.get('status'),
+            'files': len(data.get('files') or []), 'commits': [_commit(c) for c in (data.get('commits') or [])][-25:][::-1]}
+
+
+def verify(repository, branch=None, credential=None):
+    """Check that the repository is reachable with the given credential and describe it."""
+    owner, repo = parse(repository)
+    token = token_for(credential)
+    r = gh(f'/repos/{owner}/{repo}', token)
+    if r.status_code == 404:
+        return {'ok': False, 'reason': 'needs_auth' if not token else 'not_found',
+                'message': ('Repositório não encontrado ou privado. Liga uma conta GitHub com acesso a este repositório.' if not token
+                            else 'A conta ligada não tem acesso a este repositório (ou o nome está errado).')}
+    if r.status_code != 200:
+        return {'ok': False, 'reason': 'error', 'message': f'GitHub respondeu {r.status_code}.'}
+    info = r.json()
+    branches = [b['name'] for b in gh(f'/repos/{owner}/{repo}/branches', token, {'per_page': 100}).json() or [] if isinstance(b, dict)]
+    requested = branch
+    branch = branch if branch and (branch in branches or not branches) else info.get('default_branch')
+    commit = None
+    if branch in branches or not branches:
+        try:
+            commit = head(repository, branch, token)
+        except GitError:
+            commit = None
+    files = []
+    try:
+        tree = gh(f'/repos/{owner}/{repo}/contents/', token, {'ref': branch})
+        files = [f['name'] for f in tree.json()] if tree.status_code == 200 and isinstance(tree.json(), list) else []
+    except GitError:
+        pass
+    return {'ok': True, 'full_name': info.get('full_name'), 'private': info.get('private'), 'description': info.get('description'),
+            'default_branch': info.get('default_branch'), 'branches': branches, 'branch': branch, 'branch_ok': branch in branches,
+            'branch_fallback': bool(requested) and requested != branch, 'requested_branch': requested,
+            'language': info.get('language'), 'pushed_at': info.get('pushed_at'), 'commit': commit, 'auth': bool(token),
+            'archived': info.get('archived'), 'detected': detect_files(files)}
+
+
+def detect_files(names):
+    """Suggest runtime/build from the repository root listing."""
+    n = set(names)
+    if 'package.json' in n:
+        framework = 'Next.js' if {'next.config.js', 'next.config.mjs', 'next.config.ts'} & n else 'Vite' if {'vite.config.js', 'vite.config.ts'} & n else 'Node.js'
+        return {'runtime': 'static' if framework == 'Vite' else 'node', 'build': 'npm', 'framework': framework,
+                'public_dir': 'dist' if framework == 'Vite' else '.'}
+    if 'composer.json' in n or 'index.php' in n or 'artisan' in n:
+        return {'runtime': 'php', 'build': 'none', 'framework': 'Laravel' if 'artisan' in n else 'PHP', 'public_dir': 'public' if 'artisan' in n else '.'}
+    if {'requirements.txt', 'pyproject.toml'} & n:
+        return {'runtime': 'python', 'build': 'none', 'framework': 'Python'}
+    if 'index.html' in n:
+        return {'runtime': 'static', 'build': 'none', 'framework': 'HTML', 'public_dir': '.'}
+    if {'Dockerfile', 'docker-compose.yml', 'compose.yaml'} & n:
+        return {'runtime': 'docker', 'framework': 'Docker'}
+    return None
+
+
+# ---------------------------------------------------------------- project update status
+def status_key(kind, pid):
+    return f'git:status:{kind}:{pid}'
+
+
+def project_status(kind, cfg, force=False):
+    key = status_key(kind, cfg['id'])
+    cached = store.setting(key)
+    if cached and not force and time.time() - cached.get('checked', 0) < 600:
+        return cached
+    out = {'checked': time.time(), 'current': cfg.get('commit'), 'remote': None, 'behind': False, 'error': None, 'compare': None}
+    try:
+        token = token_for(cfg.get('credential'))
+        out['remote'] = head(cfg['repository'], cfg.get('branch', 'main'), token)
+        out['behind'] = bool(cfg.get('commit')) and out['remote']['sha'] != cfg.get('commit')
+        if out['behind']:
+            out['compare'] = compare(cfg['repository'], cfg['commit'], out['remote']['sha'], token)
+    except (GitError, ValueError) as exc:
+        out['error'] = str(exc)
+    store.set_setting(key, out)
+    return out
+
+
+# ---------------------------------------------------------------- panel self-update
+def panel_config():
+    return {**PANEL_DEFAULT, **(store.setting('panel:update', {}) or {})}
+
+
+def panel_current():
+    marker = PANEL_ROOT / '.xdc-commit'
+    if marker.is_file():
+        value = marker.read_text().strip()
+        if re.fullmatch(r'[0-9a-f]{40}', value):
+            return value
+    if (PANEL_ROOT / '.git').exists() and shutil.which('git'):
+        value = system.run(['git', '-C', str(PANEL_ROOT), 'rev-parse', 'HEAD'], check=False).strip()
+        if re.fullmatch(r'[0-9a-f]{40}', value):
+            return value
+    return None
+
+
+def panel_status(force=False):
+    cfg = panel_config()
+    cached = store.setting('panel:status')
+    current = panel_current()
+    fresh = cached and time.time() - cached.get('checked', 0) < max(5, cfg['interval']) * 60 and cached.get('current') == current
+    if fresh and not force:
+        out = cached
+    else:
+        out = {'checked': time.time(), 'current': current, 'latest': None, 'available': False, 'compare': None, 'error': None}
+        try:
+            token = token_for(cfg.get('credential'))
+            out['latest'] = head(cfg['repository'], cfg['branch'], token)
+            out['available'] = out['latest']['sha'] != current
+            if current and out['available']:
+                out['compare'] = compare(cfg['repository'], current, out['latest']['sha'], token)
+                if out['compare'] and out['compare']['ahead_by'] == 0:
+                    out['available'] = False
+        except (GitError, ValueError) as exc:
+            out['error'] = str(exc)
+        store.set_setting('panel:status', out)
+    caps = system.capabilities()
+    dismissed = store.setting('panel:dismissed')
+    return {**out, 'config': {k: cfg[k] for k in ['repository', 'branch', 'credential', 'auto_check', 'interval']},
+            'dismissed': bool(out.get('latest')) and dismissed == out['latest']['sha'],
+            'can_apply': bool(caps['privileged'] and caps['systemd']), 'root': str(PANEL_ROOT), 'backups': panel_backups()}
+
+
+def panel_backups():
+    root = store.DATA / 'panel-backups'
+    if not root.exists():
+        return []
+    return [{'name': p.name, 'size': p.stat().st_size, 'created': p.stat().st_mtime} for p in sorted(root.glob('*.tar.gz'), key=lambda p: p.stat().st_mtime, reverse=True)][:10]
+
+
+def _safe_extract(data, target):
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
+        members = []
+        for m in tar.getmembers():
+            p = Path(m.name)
+            if p.is_absolute() or '..' in p.parts or m.issym() or m.islnk() or m.isdev():
+                continue
+            members.append(m)
+        tar.extractall(target, members=members)
+    tops = [p for p in Path(target).iterdir() if p.is_dir()]
+    if len(tops) != 1:
+        raise GitError('Arquivo da atualização com estrutura inesperada.')
+    return tops[0]
+
+
+def _backup(label):
+    root = store.DATA / 'panel-backups'
+    root.mkdir(mode=0o700, exist_ok=True)
+    path = root / f"{time.strftime('%Y%m%d-%H%M%S')}-{label[:12] or 'local'}.tar.gz"
+    with tarfile.open(path, 'w:gz') as tar:
+        for name in PANEL_FILES + ['.xdc-commit']:
+            if (PANEL_ROOT / name).exists():
+                tar.add(PANEL_ROOT / name, arcname=name)
+    path.chmod(0o600)
+    for old in sorted(root.glob('*.tar.gz'), key=lambda p: p.stat().st_mtime)[:-5]:
+        old.unlink(missing_ok=True)
+    return path
+
+
+def _install_tree(source, log):
+    for name in PANEL_FILES:
+        src = source / name
+        if not src.exists():
+            continue
+        dst = PANEL_ROOT / name
+        if src.is_dir():
+            staging = PANEL_ROOT / f'.{name}.next'
+            shutil.rmtree(staging, ignore_errors=True)
+            shutil.copytree(src, staging)
+            old = PANEL_ROOT / f'.{name}.old'
+            shutil.rmtree(old, ignore_errors=True)
+            if dst.exists():
+                dst.rename(old)
+            staging.rename(dst)
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            shutil.copy2(src, dst)
+        log(f'  ✓ {name}')
+
+
+def _python():
+    for candidate in [PANEL_ROOT / '.venv' / 'bin' / 'python', PANEL_ROOT / '.venv' / 'Scripts' / 'python.exe']:
+        if candidate.exists():
+            return str(candidate)
+    return shutil.which('python3') or 'python3'
+
+
+def _restart(log):
+    if shutil.which('systemd-run'):
+        system.run(['systemd-run', '--on-active=3', '--unit', f'xdc-panel-restart-{int(time.time())}', 'systemctl', 'restart', 'xdc-panel'], check=False)
+        log('Reinício do serviço xdc-panel agendado para daqui a 3 s. A página volta a ligar automaticamente.')
+
+
+def panel_apply(log, sha=None):
+    system.require_linux()
+    cfg = panel_config()
+    token = token_for(cfg.get('credential'))
+    target = head(cfg['repository'], cfg['branch'], token) if not sha else {'sha': sha, 'message': ''}
+    owner, repo = parse(cfg['repository'])
+    log(f"A descarregar {owner}/{repo}@{target['sha'][:12]}…")
+    try:
+        r = httpx.get(f"{GITHUB}/repos/{owner}/{repo}/tarball/{target['sha']}", headers=_headers(token), timeout=120, follow_redirects=True)
+    except httpx.HTTPError as exc:
+        raise GitError('Falha ao descarregar a atualização: ' + str(exc)) from exc
+    if r.status_code != 200 or len(r.content) > 80 * 1024 * 1024:
+        raise GitError(f'Falha ao descarregar a atualização (HTTP {r.status_code}).')
+    staging = store.DATA / 'panel-staging'
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(mode=0o700)
+    try:
+        source = _safe_extract(r.content, staging)
+        if not (source / 'server' / 'app.py').is_file() or not (source / 'web' / 'index.html').is_file():
+            raise GitError('A versão descarregada não parece ser o XDC Control (faltam server/app.py ou web/index.html).')
+        old_req = (PANEL_ROOT / 'requirements.txt').read_text() if (PANEL_ROOT / 'requirements.txt').exists() else ''
+        backup = _backup(panel_current() or 'local')
+        log(f'Cópia de segurança: {backup.name}')
+        _install_tree(source, log)
+        try:
+            if (PANEL_ROOT / 'requirements.txt').read_text() != old_req:
+                log('Dependências alteradas: pip install -r requirements.txt…')
+                log(system.run([_python(), '-m', 'pip', 'install', '-q', '-r', str(PANEL_ROOT / 'requirements.txt')], timeout=900))
+            system.run([_python(), '-c', 'import server.app'], cwd=str(PANEL_ROOT), timeout=60)
+        except Exception as exc:
+            log('A nova versão falhou a verificação; a repor a cópia de segurança…')
+            _restore(backup, log)
+            raise GitError('Atualização revertida: ' + str(exc)[-800:]) from exc
+        (PANEL_ROOT / '.xdc-commit').write_text(target['sha'])
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    store.set_setting('panel:status', None)
+    store.audit('panel.updated', target['sha'][:12])
+    log(f"Atualizado para {target['sha'][:12]}.")
+    _restart(log)
+
+
+def _restore(path, log):
+    staging = store.DATA / 'panel-restore'
+    shutil.rmtree(staging, ignore_errors=True)
+    (staging / 'x').mkdir(parents=True)
+    with tarfile.open(path, 'r:gz') as tar:
+        tar.extractall(staging / 'x', members=[m for m in tar.getmembers() if not Path(m.name).is_absolute() and '..' not in Path(m.name).parts and not m.issym()])
+    _install_tree(staging / 'x', log)
+    if (staging / 'x' / '.xdc-commit').exists():
+        shutil.copy2(staging / 'x' / '.xdc-commit', PANEL_ROOT / '.xdc-commit')
+    shutil.rmtree(staging, ignore_errors=True)
+
+
+def panel_rollback(name, log):
+    system.require_linux()
+    if name not in {b['name'] for b in panel_backups()}:
+        raise ValueError('Cópia de segurança não encontrada.')
+    _restore(store.DATA / 'panel-backups' / name, log)
+    store.set_setting('panel:status', None)
+    store.audit('panel.rollback', name)
+    log('Versão anterior reposta.')
+    _restart(log)
+
+
+# ---------------------------------------------------------------- background watcher
+def watch_once(enqueue):
+    """Called every minute from the app: refresh due checks and trigger auto deploys."""
+    cfg = panel_config()
+    if cfg.get('auto_check'):
+        try:
+            panel_status()
+        except Exception:
+            pass
+    from . import apis, deploy
+    projects = [('site', s) for s in store.sites()] + [('api', a) for a in apis.all_apis() if a.get('source') == 'git']
+    for kind, p in projects:
+        if not p.get('repository') or not p.get('deployed_at'):
+            continue
+        st = project_status(kind, p)
+        if st.get('behind') and p.get('auto_deploy') and st.get('remote', {}).get('sha') != p.get('auto_deployed_sha'):
+            p['auto_deployed_sha'] = st['remote']['sha']
+            if kind == 'site':
+                store.save_site(p)
+                enqueue(f"site.{p['id']}.deploy", lambda log, i=p['id']: deploy.deploy(i, log))
+            else:
+                apis.save(p)
+                enqueue(f"api.{p['id']}.deploy", lambda log, i=p['id']: apis.deploy_api(i, log))

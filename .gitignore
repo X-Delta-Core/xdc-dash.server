@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data/
+.env
+*.sqlite*
+*.log
+graphify-out/
+*.pyc
+setup-token
