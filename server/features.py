@@ -1,0 +1,1051 @@
+"""Second-generation panel features: services detail, updates, configuration editing, timers,
+ports, firewall (with recommendations), database explorer, site analytics and logs, external domains
+and certificates, Docker resources, sessions and the server notification feed.
+
+Every command uses an argument list (never a shell) and every write goes through the
+serialized job queue or the operation lock and is written to the audit log."""
+import collections
+import glob
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import psutil
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from . import deploy, store, system
+
+router = APIRouter(prefix='/api')
+NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}')
+UNIT = re.compile(r'[A-Za-z0-9@._-]{1,120}')
+PKG = re.compile(r'[a-z0-9][a-z0-9+.:-]{0,100}')
+_cache = {}
+_cache_lock = threading.Lock()
+
+
+def _core():
+    from . import app
+    return app
+
+
+def cached(key, ttl, fn):
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit[0] < ttl:
+            return hit[1]
+    value = fn()
+    with _cache_lock:
+        _cache[key] = (time.monotonic(), value)
+    return value
+
+
+def linux_tools(*tools):
+    return system.LINUX and all(shutil.which(t) for t in tools)
+
+
+# ---------------------------------------------------------------- services
+def _show(units, props):
+    if not units:
+        return {}
+    raw = system.run(['systemctl', 'show', *[f'-p{p}' for p in props], '--', *units], check=False)
+    out, cur = {}, {}
+    for line in raw.splitlines() + ['']:
+        if not line.strip():
+            if cur.get('Id'):
+                out[cur['Id']] = cur
+            cur = {}
+            continue
+        if '=' in line:
+            k, v = line.split('=', 1)
+            cur[k] = v
+    return out
+
+
+def services_detail():
+    rows = system.services()
+    if not rows:
+        return rows
+    info = _show([r['name'] + '.service' for r in rows if r['manageable'] or r['active'] in {'active', 'failed'}][:80],
+                 ['Id', 'MainPID', 'MemoryCurrent', 'ActiveEnterTimestamp', 'UnitFileState', 'NRestarts', 'FragmentPath'])
+    for r in rows:
+        d = info.get(r['name'] + '.service', {})
+        mem = d.get('MemoryCurrent', '')
+        r.update(pid=int(d['MainPID']) if d.get('MainPID', '0').isdigit() and d.get('MainPID') != '0' else None,
+                 memory=int(mem) if mem.isdigit() and int(mem) < 2 ** 62 else None,
+                 since=d.get('ActiveEnterTimestamp') or None, enabled=d.get('UnitFileState'),
+                 restarts=int(d['NRestarts']) if d.get('NRestarts', '').isdigit() else 0, unit_file=d.get('FragmentPath'))
+    return rows
+
+
+@router.get('/services/detail')
+def services_with_detail():
+    return {'services': cached('services', 5, services_detail), 'catalog': list(system.PACKAGES), 'capabilities': system.capabilities()}
+
+
+@router.get('/services/{name}/journal')
+def service_journal(name: str, lines: int = 80):
+    if not UNIT.fullmatch(name):
+        raise HTTPException(400, 'Serviço inválido.')
+    if not system.capabilities()['systemd']:
+        return {'log': ''}
+    return {'log': system.run(['journalctl', '-u', name, '-n', str(max(10, min(lines, 500))), '--no-pager', '-o', 'short-iso'], check=False)}
+
+
+# ---------------------------------------------------------------- configuration files
+def _php_pool():
+    pools = sorted(glob.glob('/etc/php/*/fpm/pool.d/www.conf'))
+    if not pools:
+        return None
+    version = pools[-1].split('/')[3]
+    return pools[-1], [f'php-fpm{version}', '-t'], f'php{version}-fpm'
+
+
+CONFIGS = {
+    'nginx': lambda: ('/etc/nginx/nginx.conf', ['nginx', '-t'], 'nginx'),
+    'php-fpm': _php_pool,
+    'redis-server': lambda: ('/etc/redis/redis.conf', None, 'redis-server'),
+}
+
+
+def _config(name):
+    if name not in CONFIGS:
+        raise HTTPException(404, 'Configuração não editável pelo painel.')
+    found = CONFIGS[name]()
+    if not found or not Path(found[0]).is_file():
+        raise HTTPException(404, 'Ficheiro de configuração não encontrado neste servidor.')
+    return found
+
+
+@router.get('/config/{name}')
+def config_read(name: str):
+    path, check, service = _config(name)
+    text = Path(path).read_text(errors='replace')
+    if len(text) > 200_000:
+        raise HTTPException(413, 'Ficheiro demasiado grande para editar no painel.')
+    return {'path': path, 'content': text, 'validated_by': ' '.join(check) if check else None, 'service': service}
+
+
+class ConfigWrite(BaseModel):
+    content: str = Field(max_length=200_000)
+
+
+@router.post('/config/{name}')
+def config_write(name: str, data: ConfigWrite):
+    system.require_linux()
+    path, check, service = _config(name)
+    target = Path(path)
+    backups = store.DATA / 'config-backups'
+    backups.mkdir(mode=0o700, exist_ok=True)
+    backup = backups / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.conf"
+    with _core().operation_lock:
+        original = target.read_bytes()
+        backup.write_bytes(original)
+        backup.chmod(0o600)
+        target.write_text(data.content)
+        try:
+            if check:
+                system.run(check)
+            system.run(['systemctl', 'reload-or-restart', service])
+        except Exception as exc:
+            target.write_bytes(original)
+            raise HTTPException(400, f'A validação falhou e a configuração anterior foi reposta: {str(exc)[-600:]}')
+    store.audit('config.updated', f'{name} · cópia {backup.name}')
+    return {'ok': True, 'backup': backup.name}
+
+
+# ---------------------------------------------------------------- package updates
+def list_updates():
+    manager = system.package_manager()
+    rows = []
+    if manager == 'apt-get' and shutil.which('apt'):
+        for line in system.run(['apt', 'list', '--upgradable'], check=False, timeout=60).splitlines():
+            m = re.match(r'^([^/\s]+)/(\S+)\s+(\S+)\s+\S+\s+\[upgradable from: ([^\]]+)\]', line)
+            if m:
+                rows.append({'package': m[1], 'new': m[3], 'current': m[4], 'security': '-security' in m[2]})
+    elif manager == 'dnf':
+        for line in system.run(['dnf', '-q', 'check-update'], check=False, timeout=120).splitlines():
+            parts = line.split()
+            if len(parts) == 3 and '.' in parts[0]:
+                rows.append({'package': parts[0].rsplit('.', 1)[0], 'new': parts[1], 'current': None, 'security': 'security' in parts[2]})
+    return rows
+
+
+@router.get('/updates')
+def updates():
+    return {'manager': system.package_manager(), 'updates': cached('updates', 600, list_updates) if system.LINUX else []}
+
+
+class UpgradeRequest(BaseModel):
+    packages: list[str] = []
+    security_only: bool = False
+
+
+@router.post('/updates')
+def upgrade(data: UpgradeRequest):
+    system.require_linux()
+    current = cached('updates', 600, list_updates)
+    allowed = {u['package'] for u in current if not data.security_only or u['security']}
+    packages = [p for p in (data.packages or sorted(allowed)) if PKG.fullmatch(p) and p in allowed]
+    if not packages:
+        raise HTTPException(400, 'Nenhum pacote para atualizar.')
+    manager = system.package_manager()
+    command = [manager, 'install', '-y', '--only-upgrade', *packages] if manager == 'apt-get' else [manager, 'upgrade', '-y', *packages]
+    _cache.pop('updates', None)
+    return _core().enqueue('package.upgrade', lambda log: system.run(command, timeout=1800))
+
+
+# ---------------------------------------------------------------- timers (scheduled tasks)
+@router.get('/timers')
+def timers():
+    if not system.capabilities()['systemd']:
+        return []
+    names = [l.split()[0] for l in system.run(['systemctl', 'list-units', '--type=timer', '--all', '--no-legend', '--plain'], check=False).splitlines() if l.split() and l.split()[0].endswith('.timer')]
+    info = _show(names[:60], ['Id', 'Description', 'NextElapseUSecRealtime', 'LastTriggerUSec', 'ActiveState', 'UnitFileState', 'Unit'])
+    return [{'name': n, 'description': d.get('Description'), 'next': d.get('NextElapseUSecRealtime') or None, 'last': d.get('LastTriggerUSec') or None,
+             'active': d.get('ActiveState') == 'active', 'enabled': d.get('UnitFileState'), 'unit': d.get('Unit')} for n, d in info.items()]
+
+
+@router.post('/timers/{name}/{action}')
+def timer_action(name: str, action: str):
+    system.require_linux()
+    if action not in {'enable', 'disable'} or not name.endswith('.timer') or not UNIT.fullmatch(name) or name not in {t['name'] for t in timers()}:
+        raise HTTPException(400, 'Tarefa ou ação inválida.')
+    return _core().enqueue(f'timer.{name}.{action}', lambda log: system.run(['systemctl', action, '--now', name]))
+
+
+# ---------------------------------------------------------------- ports and firewall
+def _public(ip):
+    try:
+        a = ipaddress.ip_address(ip.split('%')[0])
+        return not (a.is_loopback or a.is_private or a.is_link_local)
+    except ValueError:
+        return False
+
+
+@router.get('/ports')
+def ports():
+    rows = {}
+    try:
+        conns = psutil.net_connections(kind='inet')
+    except (psutil.AccessDenied, OSError):
+        conns = []
+    names = {}
+    for c in conns:
+        listening = c.status == psutil.CONN_LISTEN or (c.type == socket.SOCK_DGRAM and not c.raddr)
+        if not listening or not c.laddr:
+            continue
+        proto = 'TCP' if c.type == socket.SOCK_STREAM else 'UDP'
+        key = (c.laddr.port, proto)
+        if c.pid and c.pid not in names:
+            try:
+                names[c.pid] = psutil.Process(c.pid).name()
+            except (psutil.Error, OSError):
+                names[c.pid] = '—'
+        proc = names.get(c.pid, '—')
+        ip = c.laddr.ip
+        exposure = 'local' if ip in {'127.0.0.1', '::1'} else 'docker' if proc == 'docker-proxy' else 'public'
+        prev = rows.get(key)
+        if not prev or prev['exposure'] == 'local':
+            rows[key] = {'port': c.laddr.port, 'proto': proto, 'process': proc, 'address': ip, 'exposure': exposure}
+    return sorted(rows.values(), key=lambda r: (r['exposure'] == 'local', r['port']))[:200]
+
+
+@router.get('/firewall')
+def firewall():
+    result = {'engine': None, 'active': False, 'rules': [], 'jails': [], 'defaults': {}, 'logging': None,
+              'installable': system.LINUX and not shutil.which('ufw') and not shutil.which('firewall-cmd'), 'ssh_port': ssh_port()}
+    if linux_tools('ufw'):
+        raw = system.run(['ufw', 'status', 'numbered'], check=False)
+        verbose = system.run(['ufw', 'status', 'verbose'], check=False)
+        d = re.search(r'Default:\s*(\w+) \(incoming\),\s*(\w+) \(outgoing\)(?:,\s*(\w+) \(routed\))?', verbose)
+        if d:
+            result['defaults'] = {'incoming': d[1], 'outgoing': d[2], 'routed': d[3]}
+        lg = re.search(r'Logging:\s*(.+)', verbose)
+        result['logging'] = lg[1].strip() if lg else None
+        result.update(engine='ufw', active='Status: active' in raw)
+        for line in raw.splitlines():
+            m = re.match(r'^\[\s*(\d+)\]\s+(.+?)\s{2,}(ALLOW|DENY|REJECT|LIMIT)(?: IN| OUT|)\s+(.+?)(?:\s+#\s*(.*))?$', line)
+            if m:
+                result['rules'].append({'n': int(m[1]), 'to': m[2].strip(), 'action': m[3], 'from': m[4].strip(), 'comment': m[5] or ''})
+    elif linux_tools('firewall-cmd'):
+        result.update(engine='firewalld', active=True, raw=system.run(['firewall-cmd', '--list-all'], check=False))
+    if linux_tools('fail2ban-client'):
+        status = system.run(['fail2ban-client', 'status'], check=False)
+        m = re.search(r'Jail list:\s*(.+)', status)
+        for jail in [j.strip() for j in (m[1].split(',') if m else []) if j.strip()][:12]:
+            detail = system.run(['fail2ban-client', 'status', jail], check=False)
+            banned = re.search(r'Currently banned:\s*(\d+)', detail)
+            total = re.search(r'Total banned:\s*(\d+)', detail)
+            result['jails'].append({'jail': jail, 'banned': int(banned[1]) if banned else 0, 'total': int(total[1]) if total else 0})
+    return result
+
+
+class FirewallRule(BaseModel):
+    action: str
+    port: str
+    source: str = 'any'
+    comment: str = ''
+
+
+@router.post('/firewall/rules')
+def firewall_add(data: FirewallRule):
+    system.require_linux()
+    if not shutil.which('ufw'):
+        raise HTTPException(409, 'UFW não está instalado.')
+    if data.action not in {'allow', 'deny', 'limit', 'reject'} or not re.fullmatch(r'\d{1,5}(?::\d{1,5})?/(tcp|udp)', data.port):
+        raise HTTPException(400, 'Indica a porta como 8443/tcp e a ação permitir, negar, rejeitar ou limitar.')
+    if data.source != 'any':
+        try:
+            ipaddress.ip_network(data.source, strict=False)
+        except ValueError:
+            raise HTTPException(400, 'Origem inválida: usa "any" ou um IP/rede.')
+    if data.action in {'deny', 'reject'} and data.port.split('/')[0] in {'22', str(ssh_port())}:
+        raise HTTPException(400, 'Recusado: esta regra podia cortar o teu acesso SSH.')
+    comment = re.sub(r'[^\w .,:-]', '', data.comment)[:60]
+    port, proto = data.port.split('/')
+    command = ['ufw', data.action, 'from', data.source, 'to', 'any', 'port', port, 'proto', proto] + (['comment', comment] if comment else [])
+    return _core().enqueue(f'firewall.{data.action}.{data.port}', lambda log: system.run(command))
+
+
+@router.delete('/firewall/rules/{number}')
+def firewall_delete(number: int):
+    system.require_linux()
+    rule = next((r for r in firewall()['rules'] if r['n'] == number), None)
+    if not rule:
+        raise HTTPException(404, 'Regra não encontrada.')
+    if rule['to'].startswith('22') and rule['action'] == 'ALLOW':
+        raise HTTPException(400, 'Recusado: esta é uma regra de acesso SSH.')
+    return _core().enqueue(f'firewall.delete.{number}', lambda log: system.run(['ufw', '--force', 'delete', str(number)]))
+
+
+# ---------------------------------------------------------------- database explorer
+def _db_target(engine, db):
+    found = next((d for d in system.databases() if d.get('name') == db and d.get('engine', '').lower().startswith(engine) and not d.get('container')), None)
+    if not found:
+        raise HTTPException(404, 'Base de dados não encontrada neste servidor.')
+    return found
+
+
+def _psql(db, sql, read_only=True):
+    args = ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-d', db, '-A', '-F', '\x1f', '-P', 'footer=off',
+            '-c', "SET statement_timeout = '30s'"]
+    if read_only:
+        args += ['-c', 'SET default_transaction_read_only = on']
+    return system.run(args + ['-c', sql], timeout=40)
+
+
+def _mysql(db, sql, read_only=True):
+    client = shutil.which('mariadb') or shutil.which('mysql')
+    prefix = 'SET SESSION max_statement_time=30; ' + ('SET SESSION TRANSACTION READ ONLY; ' if read_only else '')
+    return system.run([client, '--batch', '-D', db, '-e', prefix + sql], timeout=40)
+
+
+def _table(raw, sep='\x1f'):
+    lines = [l for l in raw.splitlines() if l.strip() and not l.startswith('SET')]
+    if not lines:
+        return [], []
+    head = lines[0].split(sep)
+    return head, [l.split(sep) for l in lines[1:1001]]
+
+
+def _engine(engine):
+    if engine not in {'postgresql', 'mariadb'}:
+        raise HTTPException(400, 'Motor sem explorador: usa postgresql ou mariadb.')
+    system.require_linux()
+    return engine
+
+
+@router.get('/db/{engine}/{db}/tables')
+def db_tables(engine: str, db: str):
+    _engine(engine)
+    _db_target(engine, db)
+    if engine == 'postgresql':
+        head, rows = _table(_psql(db, "SELECT c.relname AS name, GREATEST(c.reltuples,0)::bigint AS rows, pg_total_relation_size(c.oid) AS size, "
+                                      "(SELECT count(*) FROM pg_index i WHERE i.indrelid=c.oid) AS indexes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                                      "WHERE c.relkind='r' AND n.nspname='public' ORDER BY 3 DESC"))
+    else:
+        head, rows = _table(_mysql(db, f"SELECT table_name AS name, table_rows AS `rows`, data_length+index_length AS size, "
+                                       f"(SELECT count(DISTINCT index_name) FROM information_schema.statistics s WHERE s.table_schema=t.table_schema AND s.table_name=t.table_name) AS indexes "
+                                       f"FROM information_schema.tables t WHERE table_schema='{db}' ORDER BY 3 DESC"), '\t')
+    return [{'name': r[0], 'rows': int(r[1] or 0), 'size': int(r[2] or 0), 'indexes': int(r[3] or 0)} for r in rows if len(r) >= 4]
+
+
+@router.get('/db/{engine}/{db}/tables/{table}/columns')
+def db_columns(engine: str, db: str, table: str):
+    _engine(engine)
+    _db_target(engine, db)
+    if not NAME.fullmatch(table):
+        raise HTTPException(400, 'Tabela inválida.')
+    sql = ("SELECT c.column_name, c.data_type, c.is_nullable, coalesce(c.column_default,''), "
+           "coalesce((SELECT string_agg(tc.constraint_type, ',') FROM information_schema.key_column_usage k JOIN information_schema.table_constraints tc "
+           "ON tc.constraint_name=k.constraint_name AND tc.table_name=k.table_name WHERE k.table_name=c.table_name AND k.column_name=c.column_name),'') "
+           f"FROM information_schema.columns c WHERE c.table_name='{table}' ORDER BY c.ordinal_position")
+    head, rows = _table(_psql(db, sql)) if engine == 'postgresql' else _table(_mysql(db, sql.replace('string_agg(tc.constraint_type, \',\')', 'group_concat(tc.constraint_type)')), '\t')
+    return [{'name': r[0], 'type': r[1], 'nullable': r[2] == 'YES', 'default': r[3], 'keys': r[4]} for r in rows if len(r) >= 5]
+
+
+@router.get('/db/{engine}/{db}/tables/{table}/rows')
+def db_rows(engine: str, db: str, table: str, page: int = 0):
+    _engine(engine)
+    _db_target(engine, db)
+    if not NAME.fullmatch(table):
+        raise HTTPException(400, 'Tabela inválida.')
+    offset = max(0, page) * 50
+    if engine == 'postgresql':
+        head, rows = _table(_psql(db, f'SELECT * FROM "{table}" LIMIT 50 OFFSET {offset}'))
+    else:
+        head, rows = _table(_mysql(db, f'SELECT * FROM `{table}` LIMIT 50 OFFSET {offset}'), '\t')
+    return {'columns': head, 'rows': rows, 'page': page}
+
+
+class Query(BaseModel):
+    sql: str = Field(min_length=1, max_length=20_000)
+    write: bool = False
+
+
+@router.post('/db/{engine}/{db}/query')
+def db_query(engine: str, db: str, data: Query):
+    _engine(engine)
+    _db_target(engine, db)
+    started = time.monotonic()
+    with _core().operation_lock if data.write else _NullLock():
+        raw = _psql(db, data.sql, not data.write) if engine == 'postgresql' else _mysql(db, data.sql, not data.write)
+    head, rows = _table(raw) if engine == 'postgresql' else _table(raw, '\t')
+    store.audit('db.query.write' if data.write else 'db.query', f'{engine}/{db}: {data.sql[:160]}')
+    return {'columns': head, 'rows': rows, 'ms': round((time.monotonic() - started) * 1000), 'truncated': len(rows) >= 1000}
+
+
+class _NullLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class DropTable(BaseModel):
+    confirm: str
+
+
+@router.delete('/db/{engine}/{db}/tables/{table}')
+def db_drop(engine: str, db: str, table: str, data: DropTable):
+    _engine(engine)
+    _db_target(engine, db)
+    if not NAME.fullmatch(table) or data.confirm != table:
+        raise HTTPException(400, 'Escreve o nome exato da tabela para confirmar.')
+
+    def perform(log):
+        root = store.DATA / 'backups'
+        root.mkdir(mode=0o700, exist_ok=True)
+        dump = root / f'{db}-{table}-before-drop-{time.strftime("%Y%m%d-%H%M%S")}.sql'
+        if engine == 'postgresql':
+            out = system.run(['runuser', '-u', 'postgres', '--', 'pg_dump', '-t', table, '--', db], timeout=900)
+            dump.write_text(out)
+            _psql(db, f'DROP TABLE "{table}"', read_only=False)
+        else:
+            dumper = shutil.which('mariadb-dump') or 'mysqldump'
+            dump.write_text(system.run([dumper, '--', db, table], timeout=900))
+            _mysql(db, f'DROP TABLE `{table}`', read_only=False)
+        dump.chmod(0o600)
+        log(f'Backup {dump.name} criado e tabela eliminada.')
+    return _core().enqueue(f'database.drop.{db}.{table}', perform)
+
+
+class DbCreate(BaseModel):
+    engine: str
+    name: str = Field(pattern=r'^[a-z][a-z0-9_]{1,62}$')
+    user: str = Field(pattern=r'^[a-z][a-z0-9_]{1,30}$')
+
+
+@router.post('/db/create')
+def db_create(data: DbCreate):
+    """Create a database plus a dedicated login that can only reach it. SQL goes through stdin so the
+    generated password never appears in the process list."""
+    import subprocess
+    _engine(data.engine)
+    if any(d.get('name') == data.name for d in system.databases()):
+        raise HTTPException(409, 'Já existe uma base de dados com este nome.')
+    password = secrets.token_urlsafe(24)
+    if data.engine == 'postgresql':
+        args = ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1']
+        steps = [f'CREATE ROLE "{data.user}" LOGIN PASSWORD \'{password}\';', f'CREATE DATABASE "{data.name}" OWNER "{data.user}";',
+                 f'REVOKE ALL ON DATABASE "{data.name}" FROM PUBLIC;']
+        url = f'postgresql://{data.user}:{password}@127.0.0.1:5432/{data.name}'
+    else:
+        args = [shutil.which('mariadb') or shutil.which('mysql') or 'mysql']
+        steps = [f"CREATE DATABASE `{data.name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER '{data.user}'@'localhost' IDENTIFIED BY '{password}'; "
+                 f"GRANT ALL PRIVILEGES ON `{data.name}`.* TO '{data.user}'@'localhost'; FLUSH PRIVILEGES;"]
+        url = f'mysql://{data.user}:{password}@127.0.0.1:3306/{data.name}'
+    with _core().operation_lock:
+        for sql in steps:
+            result = subprocess.run(args, input=sql, capture_output=True, text=True, timeout=60)
+            if result.returncode:
+                raise HTTPException(400, (result.stderr or result.stdout)[-600:].replace(password, '••••'))
+    store.audit('db.created', f'{data.engine}/{data.name} · utilizador {data.user}')
+    return {'url': url, 'password': password}
+
+
+@router.get('/db/{engine}/{db}/links')
+def db_links(engine: str, db: str):
+    """Which sites reference this database in their protected .env (values never returned)."""
+    links = []
+    for site in store.sites():
+        env = deploy.ROOT / site['id'] / 'shared' / '.env'
+        try:
+            text = env.read_text(errors='replace') if env.is_file() and not env.is_symlink() else ''
+        except OSError:
+            text = ''
+        keys = [l.split('=', 1)[0] for l in text.splitlines() if '=' in l and re.search(r'[/:@]' + re.escape(db) + r'(\?|"|$|\b)', l)]
+        if keys:
+            links.append({'site': site['id'], 'name': site['name'], 'variables': keys})
+    from .apis import all_apis
+    for api in all_apis():
+        if api.get('database') == db:
+            links.append({'api': api['id'], 'name': api['name'], 'variables': ['DATABASE_URL']})
+    return links
+
+
+@router.get('/db/{engine}/{db}/users')
+def db_users(engine: str, db: str):
+    _engine(engine)
+    _db_target(engine, db)
+    if engine == 'postgresql':
+        head, rows = _table(_psql(db, "SELECT rolname, rolsuper, rolcanlogin, rolvaliduntil FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY 1"))
+        return [{'name': r[0], 'super': r[1] == 't', 'login': r[2] == 't', 'valid_until': r[3] or None} for r in rows]
+    head, rows = _table(_mysql(db, 'SELECT user, host FROM mysql.user ORDER BY 1'), '\t')
+    return [{'name': r[0], 'host': r[1]} for r in rows]
+
+
+# ---------------------------------------------------------------- site analytics and logs
+LOG_LINE = re.compile(r'^(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) (\d+|-) "([^"]*)" "([^"]*)"')
+ASSET = re.compile(r'\.(?:js|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|map|avif|mp4)(?:\?|$)', re.I)
+BOT = re.compile(r'bot|crawl|spider|slurp|curl|wget|python|monitor|uptime|headless', re.I)
+
+
+def _tail(path, max_bytes=40_000_000):
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - max_bytes))
+            return f.read().decode(errors='replace').splitlines()
+    except OSError:
+        return []
+
+
+def _site(site_id):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    return site
+
+
+def analytics(site_id, hours):
+    lines = _tail(f'/var/log/nginx/xdc-{site_id}.access.log.1', 15_000_000) + _tail(f'/var/log/nginx/xdc-{site_id}.access.log')
+    since = time.time() - hours * 3600
+    buckets = 24
+    step = hours * 3600 / buckets
+    series = [{'views': 0, 'visitors': set()} for _ in range(buckets)]
+    visitors, pages, refs, status, devices, browsers = set(), collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
+    requests = errors = 0
+    for line in lines:
+        m = LOG_LINE.match(line)
+        if not m:
+            continue
+        try:
+            ts = time.mktime(time.strptime(m[2].split()[0], '%d/%b/%Y:%H:%M:%S'))
+        except ValueError:
+            continue
+        if ts < since:
+            continue
+        requests += 1
+        code = int(m[5])
+        status[f'{code // 100}xx'] += 1
+        errors += code >= 500
+        ua = m[8]
+        if BOT.search(ua) or m[3] != 'GET' or code >= 400 or ASSET.search(m[4]):
+            continue
+        ip = m[1]
+        try:
+            net = str(ipaddress.ip_network(ip + ('/24' if '.' in ip else '/48'), strict=False))
+        except ValueError:
+            net = ip
+        visitor = hashlib.sha256((net + ua + time.strftime('%Y%m%d', time.localtime(ts))).encode()).hexdigest()[:16]
+        visitors.add(visitor)
+        b = min(buckets - 1, int((ts - since) / step))
+        series[b]['views'] += 1
+        series[b]['visitors'].add(visitor)
+        pages[m[4].split('?')[0][:120]] += 1
+        ref = m[7]
+        refs[re.sub(r'^https?://([^/]+).*', r'\1', ref) if ref not in {'-', ''} else 'Direto'] += 1
+        devices['Telemóvel' if re.search(r'Mobi|Android|iPhone', ua) else 'Tablet' if re.search(r'iPad|Tablet', ua) else 'Computador'] += 1
+        browsers[next((n for n, p in [('Edge', 'Edg/'), ('Chrome', 'Chrome/'), ('Firefox', 'Firefox/'), ('Safari', 'Safari/')] if p in ua), 'Outro')] += 1
+    views = sum(s['views'] for s in series)
+    return {'available': bool(lines), 'range_hours': hours, 'requests': requests, 'views': views, 'visitors': len(visitors),
+            'error_rate': round(errors / requests * 100, 2) if requests else 0,
+            'series': [{'t': since + i * step, 'views': s['views'], 'visitors': len(s['visitors'])} for i, s in enumerate(series)],
+            'pages': pages.most_common(8), 'referrers': refs.most_common(6), 'status': dict(status), 'devices': devices.most_common(), 'browsers': browsers.most_common(5),
+            'source': f'/var/log/nginx/xdc-{site_id}.access.log', 'privacy': 'Sem cookies; visitantes contados por rede /24 + navegador, por dia.'}
+
+
+@router.get('/sites/{site_id}/analytics')
+def site_analytics(site_id: str, hours: int = 168):
+    _site(site_id)
+    hours = max(1, min(hours, 24 * 90))
+    return cached(f'analytics:{site_id}:{hours}', 60, lambda: analytics(site_id, hours))
+
+
+@router.get('/sites/{site_id}/logs')
+def site_logs(site_id: str, kind: str = 'access', lines: int = 150):
+    site = _site(site_id)
+    lines = max(10, min(lines, 1000))
+    if kind in {'access', 'error'}:
+        return {'log': '\n'.join(_tail(f'/var/log/nginx/xdc-{site_id}.{kind}.log', 2_000_000)[-lines:])}
+    if kind == 'app' and site['runtime'] == 'node' and system.capabilities()['systemd']:
+        return {'log': system.run(['journalctl', '-u', f'xdc-site-{site_id}', '-n', str(lines), '--no-pager', '-o', 'short-iso'], check=False)}
+    return {'log': ''}
+
+
+# ---------------------------------------------------------------- domains and certificates
+RESOLVERS = [('Cloudflare', '1.1.1.1', 'https://cloudflare-dns.com/dns-query'), ('Google', '8.8.8.8', 'https://dns.google/resolve'),
+             ('Quad9', '9.9.9.9', 'https://dns.quad9.net:5053/dns-query')]
+PROVIDERS = [('squarespace', 'Squarespace Domains', r'googledomains\.com|squarespace'), ('cloudflare', 'Cloudflare', r'cloudflare\.com'),
+             ('godaddy', 'GoDaddy', r'domaincontrol\.com'), ('ptisp', 'PTisp', r'ptisp'), ('ovh', 'OVHcloud', r'ovh\.(net|com)'),
+             ('namecheap', 'Namecheap', r'registrar-servers\.com'), ('route53', 'Amazon Route 53', r'awsdns'), ('ionos', 'IONOS', r'ui-dns'),
+             ('hostinger', 'Hostinger', r'dns-parking|hostinger'), ('dnspt', 'DNS.pt / Amen', r'amen\.pt|dominios\.pt')]
+GUIDES = {'squarespace': 'Squarespace: Domínios → o teu domínio → Definições DNS → Registos personalizados. Remove os registos A e CNAME predefinidos do Squarespace.',
+          'godaddy': 'GoDaddy: Os meus produtos → DNS → Gerir zonas. Edita o registo A @ e o CNAME www.',
+          'cloudflare': 'Cloudflare: liga o token da zona em Domínios → Zonas DNS e o painel cria os registos automaticamente.'}
+
+
+def _doh(url, name, rtype):
+    try:
+        r = httpx.get(url, params={'name': name, 'type': rtype}, headers={'accept': 'application/dns-json'}, timeout=6)
+        code = {'A': 1, 'NS': 2, 'CNAME': 5, 'AAAA': 28, 'MX': 15}[rtype]
+        return [a['data'].rstrip('.') for a in r.json().get('Answer', []) if a.get('type') == code]
+    except Exception:
+        return None
+
+
+def server_ips():
+    configured = [ip.strip() for ip in os.environ.get('XDC_PUBLIC_IPS', '').split(',') if ip.strip()]
+    if configured:
+        return configured
+    return sorted({a['address'].split('%')[0] for a in system.host()['addresses'] if _public(a['address'])})
+
+
+DOMAIN_RE = deploy.DOMAIN
+
+
+@router.get('/domains/inspect')
+def domain_inspect(domain: str):
+    domain = domain.strip().lower().rstrip('.')
+    if not DOMAIN_RE.fullmatch(domain):
+        raise HTTPException(400, 'Domínio inválido.')
+    ns = _doh(RESOLVERS[0][2], domain, 'NS') or []
+    provider = next(({'id': p[0], 'name': p[1]} for p in PROVIDERS if any(re.search(p[2], n) for n in ns)), {'id': 'other', 'name': 'Outro fornecedor'} if ns else None)
+    ips = server_ips()
+    records = [{'type': 'A', 'host': '@', 'value': ip} for ip in ips if ':' not in ip] + [{'type': 'AAAA', 'host': '@', 'value': ip} for ip in ips if ':' in ip]
+    records.append({'type': 'CNAME', 'host': 'www', 'value': domain + '.'})
+    return {'domain': domain, 'nameservers': ns, 'provider': provider, 'guide': GUIDES.get(provider['id'] if provider else '', 'No painel DNS do fornecedor, cria os registos abaixo e remove registos A/AAAA/CNAME antigos para o mesmo nome. Mantém os registos MX (email).'),
+            'current': {'A': _doh(RESOLVERS[0][2], domain, 'A') or [], 'AAAA': _doh(RESOLVERS[0][2], domain, 'AAAA') or [], 'www': _doh(RESOLVERS[0][2], 'www.' + domain, 'CNAME') or _doh(RESOLVERS[0][2], 'www.' + domain, 'A') or [], 'MX': _doh(RESOLVERS[0][2], domain, 'MX') or []},
+            'server_ips': ips, 'records': records}
+
+
+@router.get('/domains/propagation')
+def domain_propagation(domain: str):
+    domain = domain.strip().lower()
+    if not DOMAIN_RE.fullmatch(domain):
+        raise HTTPException(400, 'Domínio inválido.')
+    ips = set(server_ips())
+    out = []
+    for name, ip, url in RESOLVERS:
+        answer = _doh(url, domain, 'A')
+        out.append({'resolver': name, 'ip': ip, 'answer': answer or [], 'ok': bool(answer) and bool(ips) and set(answer) <= ips, 'error': answer is None})
+    http_ok = False
+    try:
+        r = httpx.get(f'http://{domain}/.well-known/xdc-check', timeout=6, follow_redirects=False)
+        http_ok = r.status_code == 200 and r.text.strip() == hashlib.sha256(domain.encode()).hexdigest()[:16]
+    except Exception:
+        pass
+    return {'resolvers': out, 'all_ok': all(r['ok'] for r in out), 'http_ok': http_ok, 'server_ips': sorted(ips)}
+
+
+def domains_all():
+    rows = [json.loads(r['config']) for r in store.query('SELECT config FROM domains ORDER BY name')]
+    names = {r['name'] for r in rows}
+    for site in store.sites():
+        if site['domain'] not in names:
+            rows.append({'name': site['domain'], 'site': site['id'], 'target': 'site', 'external': False, 'www': False, 'created': site.get('created_at')})
+    return rows
+
+
+@router.get('/domains')
+def domains():
+    sites = {s['id']: s for s in store.sites()}
+    certs = {c['name']: c for c in certificates()}
+    out = []
+    for d in domains_all():
+        site = sites.get(d.get('site'))
+        cert = next((c for c in certs.values() if d['name'] in c['domains']), None)
+        out.append({**d, 'site_name': site['name'] if site else None, 'runtime': site['runtime'] if site else None,
+                    'path': f"{deploy.ROOT}/{d['site']}/current/{site['public_dir']}" if site and site['runtime'] != 'node' else (f"proxy → 127.0.0.1:{site['port']}" if site else None),
+                    'certificate': {'expires': cert['expires'], 'days': cert['days']} if cert else None})
+    return {'domains': out, 'server_ips': server_ips()}
+
+
+class DomainConnect(BaseModel):
+    domain: str
+    site: str
+    www: bool = True
+    https: bool = True
+    email: str = ''
+
+
+def _vhost(site, names):
+    text = deploy.nginx_text(site)
+    challenge = '\n    location = /.well-known/xdc-check { default_type text/plain; return 200 "' + hashlib.sha256(names[0].encode()).hexdigest()[:16] + '"; }'
+    return text.replace(f"server_name {site['domain']};", 'server_name ' + ' '.join(names) + ';' + challenge, 1)
+
+
+@router.post('/domains/connect')
+def domain_connect(data: DomainConnect):
+    system.require_linux()
+    domain = data.domain.strip().lower()
+    site = store.site(data.site)
+    if not DOMAIN_RE.fullmatch(domain) or not site:
+        raise HTTPException(400, 'Domínio ou site inválido.')
+    if any(d['name'] == domain for d in domains_all()):
+        raise HTTPException(409, 'Este domínio já está ligado.')
+    if data.https and not re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', data.email):
+        raise HTTPException(400, 'Indica um email válido para o certificado.')
+    names = [domain] + (['www.' + domain] if data.www else [])
+    config = {'name': domain, 'site': site['id'], 'target': 'site', 'external': True, 'www': data.www, 'https': data.https, 'created': time.time(), 'status': 'pending'}
+    store.execute('INSERT INTO domains VALUES (?,?)', (domain, json.dumps(config)))
+    store.audit('domain.connect', f'{domain} → {site["id"]}')
+
+    def perform(log):
+        path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}--{domain}.conf"
+        path.write_text(_vhost(site, names))
+        try:
+            system.run(['nginx', '-t'])
+            system.run(['systemctl', 'reload', 'nginx'])
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+        log('Virtual host ativo: ' + ' '.join(names))
+        if data.https:
+            for _ in range(40):
+                if domain_propagation(domain)['all_ok']:
+                    break
+                log('A aguardar propagação do DNS…')
+                time.sleep(30)
+            else:
+                raise RuntimeError('O DNS ainda não aponta para este servidor. Volta a tentar o certificado depois da propagação.')
+            log(system.run(['certbot', '--nginx', '--non-interactive', '--agree-tos', '--redirect', '-m', data.email, *sum([['-d', n] for n in names], [])], timeout=300))
+        config['status'] = 'active'
+        store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (domain, json.dumps(config)))
+    return _core().enqueue(f'domain.{domain}.connect', perform)
+
+
+def certificates():
+    if not system.LINUX or not shutil.which('openssl'):
+        return []
+
+    def read():
+        out = []
+        for cert in sorted(glob.glob('/etc/letsencrypt/live/*/cert.pem')):
+            raw = system.run(['openssl', 'x509', '-noout', '-enddate', '-issuer', '-ext', 'subjectAltName', '-in', cert], check=False)
+            end = re.search(r'notAfter=(.+)', raw)
+            try:
+                expires = time.mktime(time.strptime(end[1].strip().replace(' GMT', ''), '%b %d %H:%M:%S %Y')) if end else None
+            except ValueError:
+                expires = None
+            issuer = re.search(r'O\s*=\s*([^,\n]+)', raw)
+            cn = re.search(r'CN\s*=\s*([^,\n]+)', raw.split('issuer', 1)[-1])
+            out.append({'name': Path(cert).parent.name, 'domains': re.findall(r'DNS:([^,\s]+)', raw), 'expires': expires,
+                        'days': int((expires - time.time()) // 86400) if expires else None, 'issuer': ((issuer[1] if issuer else '') + ' ' + (cn[1] if cn else '')).strip()})
+        return out
+    return cached('certs', 300, read)
+
+
+@router.get('/certificates')
+def certificates_list():
+    return certificates()
+
+
+@router.post('/certificates/{name}/renew')
+def certificate_renew(name: str):
+    system.require_linux()
+    if name not in {c['name'] for c in certificates()}:
+        raise HTTPException(404, 'Certificado não encontrado.')
+    _cache.pop('certs', None)
+    return _core().enqueue(f'certificate.{name}.renew', lambda log: system.run(['certbot', 'renew', '--cert-name', name, '--force-renewal', '--non-interactive'], timeout=300))
+
+
+# ---------------------------------------------------------------- docker resources
+@router.get('/docker/resources')
+def docker_resources():
+    if not shutil.which('docker'):
+        return {'installed': False, 'images': [], 'volumes': [], 'networks': [], 'stacks': []}
+
+    def lines(args):
+        return [json.loads(l) for l in system.run(args, check=False, timeout=30).splitlines() if l.startswith('{')]
+    containers = system.containers()
+    stacks = collections.defaultdict(list)
+    for c in containers:
+        m = re.search(r'com\.docker\.compose\.project=([^,]+)', c.get('Labels', ''))
+        if m:
+            stacks[m[1]].append({'name': c['Names'], 'state': c['State']})
+    return {'installed': True, 'images': lines(['docker', 'image', 'ls', '--format', '{{json .}}']), 'volumes': lines(['docker', 'volume', 'ls', '--format', '{{json .}}']),
+            'networks': lines(['docker', 'network', 'ls', '--format', '{{json .}}']), 'stacks': [{'name': k, 'services': v} for k, v in stacks.items()]}
+
+
+@router.get('/docker/stats')
+def docker_stats():
+    if not shutil.which('docker'):
+        return []
+    return cached('docker-stats', 10, lambda: [json.loads(l) for l in system.run(['docker', 'stats', '--no-stream', '--format', '{{json .}}'], check=False, timeout=30).splitlines() if l.startswith('{')])
+
+
+# ---------------------------------------------------------------- sessions and panel info
+@router.get('/sessions')
+def sessions(request: Request):
+    current = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+    return [{'id': r['token'][:12], 'created': r['created'], 'ip': r['ip'], 'agent': r['agent'], 'expires': r['expires'], 'current': r['token'] == current}
+            for r in store.query('SELECT * FROM sessions WHERE expires>? ORDER BY created DESC', (time.time(),))]
+
+
+@router.delete('/sessions/{session_id}')
+def session_end(session_id: str, request: Request):
+    current = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+    if current.startswith(session_id):
+        raise HTTPException(400, 'Usa "Terminar sessão" para a sessão atual.')
+    if not re.fullmatch(r'[0-9a-f]{12}', session_id):
+        raise HTTPException(400, 'Sessão inválida.')
+    store.execute("DELETE FROM sessions WHERE substr(token,1,12)=?", (session_id,))
+    store.audit('session.revoked', session_id)
+    return {'ok': True}
+
+
+
+# ---------------------------------------------------------------- firewall management and recommendations
+DANGEROUS = {3306: 'MySQL/MariaDB', 5432: 'PostgreSQL', 6379: 'Redis', 27017: 'MongoDB', 9200: 'Elasticsearch', 11211: 'Memcached',
+             2375: 'Docker API (sem TLS)', 5984: 'CouchDB', 8086: 'InfluxDB', 9000: 'PHP-FPM / admin', 15672: 'RabbitMQ admin'}
+KNOWN = {80: 'HTTP', 443: 'HTTPS', 25: 'SMTP', 465: 'SMTPS', 587: 'Submission', 993: 'IMAPS', 995: 'POP3S', 53: 'DNS', 51820: 'WireGuard', 1194: 'OpenVPN'}
+
+
+def ssh_port():
+    try:
+        text = Path('/etc/ssh/sshd_config').read_text(errors='replace') if system.LINUX else ''
+    except OSError:
+        text = ''
+    m = re.search(r'(?mi)^\s*Port\s+(\d{1,5})', text)
+    return int(m[1]) if m else 22
+
+
+def _covered(rules, port, proto='tcp'):
+    for r in rules:
+        to = r['to'].split(' ')[0]
+        if to in {str(port), f'{port}/{proto}'} or to.lower() in {'openssh', 'ssh'} and port == ssh_port() or ('nginx' in to.lower() and port in {80, 443}):
+            return r
+    return None
+
+
+@router.get('/firewall/recommendations')
+def firewall_recommendations(request: Request):
+    fw = firewall()
+    rules, recs = fw['rules'], []
+    sp = ssh_port()
+    add = lambda **r: recs.append({'applied': False, **r})
+    if not fw['engine']:
+        add(id='install-ufw', level='critical', title='Instalar a firewall UFW', detail='Nenhuma firewall ativa foi detetada. O UFW é simples, auditável e gerido por este painel.', op='install', package='ufw')
+    public = [p for p in ports() if p['exposure'] == 'public']
+    ssh_rule = _covered(rules, sp)
+    if not ssh_rule or ssh_rule['action'] == 'ALLOW':
+        add(id='ssh', level='critical' if not ssh_rule else 'info', title=f'SSH na porta {sp}: permitir com limite de tentativas',
+            detail='Garante o teu acesso antes de ativar a firewall e trava ataques de força bruta (6 ligações em 30 s).',
+            rule={'action': 'limit', 'port': f'{sp}/tcp', 'source': 'any', 'comment': 'SSH limitado'}, applied=bool(ssh_rule and ssh_rule['action'] == 'LIMIT'))
+    web = shutil.which('nginx') or any(p['port'] in {80, 443} for p in public)
+    if web:
+        for port, label in [(80, 'HTTP'), (443, 'HTTPS')]:
+            add(id=f'web-{port}', level='warning', title=f'Permitir {label} ({port}/tcp)', detail='Necessário para os sites, APIs e emissão de certificados Let’s Encrypt.',
+                rule={'action': 'allow', 'port': f'{port}/tcp', 'source': 'any', 'comment': label}, applied=bool(_covered(rules, port)))
+    panel_port = int(os.environ.get('XDC_PORT', '8095'))
+    me = request.client.host if request.client else ''
+    if any(p['port'] == panel_port for p in public):
+        if _public(me):
+            add(id='panel', level='critical', title=f'Painel exposto na porta {panel_port}: permitir só o teu IP ({me})',
+                detail='O painel deve ficar atrás do Nginx com HTTPS ou de um túnel SSH. Esta regra limita o acesso direto ao teu IP atual.',
+                rule={'action': 'allow', 'port': f'{panel_port}/tcp', 'source': me, 'comment': 'Painel XDC (admin)'}, applied=bool(_covered(rules, panel_port)))
+        else:
+            add(id='panel', level='critical', title=f'Painel exposto publicamente na porta {panel_port}', detail='Bloqueia o acesso direto e usa o Nginx com HTTPS ou um túnel SSH.',
+                rule={'action': 'deny', 'port': f'{panel_port}/tcp', 'source': 'any', 'comment': 'Painel XDC'}, applied=bool(_covered(rules, panel_port)))
+    for p in public:
+        if p['port'] in DANGEROUS and p['proto'] == 'TCP':
+            add(id=f'deny-{p["port"]}', level='critical', title=f'{DANGEROUS[p["port"]]} acessível da Internet ({p["port"]}/tcp)',
+                detail=f'O processo {p["process"]} escuta em {p["address"]}. Serviços de dados devem escutar apenas em 127.0.0.1; bloqueia a porta já.',
+                rule={'action': 'deny', 'port': f'{p["port"]}/tcp', 'source': 'any', 'comment': DANGEROUS[p['port']]}, applied=bool(_covered(rules, p['port'])))
+        elif p['port'] not in {80, 443, sp, panel_port} and p['port'] not in DANGEROUS and not _covered(rules, p['port'], p['proto'].lower()):
+            known = KNOWN.get(p['port'])
+            add(id=f'review-{p["port"]}-{p["proto"]}', level='info', title=f'Porta {p["port"]}/{p["proto"].lower()} aberta por {p["process"]}' + (f' ({known})' if known else ''),
+                detail='Com a política "negar entradas" fica bloqueada. Permite-a só se for um serviço público intencional.',
+                rule={'action': 'allow', 'port': f'{p["port"]}/{p["proto"].lower()}', 'source': 'any', 'comment': known or p['process'][:40]}, optional=True)
+    docker_public = [p for p in ports() if p['exposure'] == 'docker']
+    if docker_public:
+        add(id='docker', level='warning', title=f'{len(docker_public)} portas publicadas pelo Docker contornam o UFW',
+            detail='O Docker escreve regras iptables próprias. Publica as portas como 127.0.0.1:PORTA:PORTA e expõe-nas através do Nginx.', op='info')
+    if fw['engine'] == 'ufw' and fw['defaults'].get('incoming') not in {'deny', 'reject'}:
+        add(id='default-deny', level='critical', title='Política padrão: negar ligações de entrada', detail='Tudo o que não tiver uma regra explícita fica bloqueado.', op='default')
+    if fw['engine'] == 'ufw' and not fw['active']:
+        add(id='enable', level='critical', title='Ativar a firewall', detail=f'É ativada depois de garantir a regra SSH na porta {sp}.', op='enable')
+    if not shutil.which('fail2ban-client'):
+        add(id='fail2ban', level='warning', title='Instalar o Fail2ban', detail='Bloqueia automaticamente IPs com tentativas repetidas de login (SSH, Nginx).', op='install', package='fail2ban')
+    order = {'critical': 0, 'warning': 1, 'info': 2}
+    recs.sort(key=lambda r: (r['applied'], order[r['level']]))
+    pending = [r for r in recs if not r['applied'] and r.get('op') != 'info' and not r.get('optional')]
+    score = max(0, 100 - sum({'critical': 25, 'warning': 10, 'info': 0}[r['level']] for r in pending))
+    return {'recommendations': recs, 'score': score, 'ssh_port': sp, 'engine': fw['engine'], 'active': fw['active'], 'your_ip': me}
+
+
+class ApplyRecs(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post('/firewall/apply')
+def firewall_apply(data: ApplyRecs, request: Request):
+    system.require_linux()
+    recs = {r['id']: r for r in firewall_recommendations(request)['recommendations']}
+    chosen = [recs[i] for i in data.ids if i in recs and not recs[i]['applied']]
+    if not chosen:
+        raise HTTPException(400, 'Nada para aplicar.')
+    sp = ssh_port()
+
+    def perform(log):
+        rank = lambda r: 0 if r.get('op') == 'install' else 1 if r['id'] == 'ssh' else 2 if r.get('rule') else 3 if r.get('op') == 'default' else 4
+        if any(r.get('op') in {'enable', 'default'} for r in chosen) and not _covered(firewall()['rules'], sp):
+            log(system.run(['ufw', 'limit', f'{sp}/tcp', 'comment', 'SSH limitado']))
+            log(f'Regra SSH {sp}/tcp garantida antes de alterar a política.')
+        for r in sorted(chosen, key=rank):
+            if r.get('op') == 'install':
+                log(f"A instalar {r['package']}…")
+                log(system.install(r['package']))
+                if r['package'] == 'fail2ban':
+                    system.run(['systemctl', 'enable', '--now', 'fail2ban'], check=False)
+            elif r.get('rule'):
+                rule = r['rule']
+                port, proto = rule['port'].split('/')
+                log(system.run(['ufw', rule['action'], 'from', rule['source'], 'to', 'any', 'port', port, 'proto', proto, 'comment', re.sub(r'[^\w .,:-]', '', rule['comment'])[:60]]))
+            elif r.get('op') == 'default':
+                log(system.run(['ufw', 'default', 'deny', 'incoming']))
+                log(system.run(['ufw', 'default', 'allow', 'outgoing']))
+            elif r.get('op') == 'enable':
+                log(system.run(['ufw', '--force', 'enable']))
+        _cache.pop('ports', None)
+    store.audit('firewall.recommendations', ', '.join(r['id'] for r in chosen))
+    return _core().enqueue('firewall.apply', perform)
+
+
+class FirewallState(BaseModel):
+    enabled: bool
+
+
+@router.post('/firewall/state')
+def firewall_state(data: FirewallState):
+    system.require_linux()
+    if not shutil.which('ufw'):
+        raise HTTPException(409, 'UFW não está instalado.')
+    sp = ssh_port()
+
+    def perform(log):
+        if data.enabled:
+            if not _covered(firewall()['rules'], sp):
+                log(system.run(['ufw', 'limit', f'{sp}/tcp', 'comment', 'SSH limitado']))
+            log(system.run(['ufw', '--force', 'enable']))
+        else:
+            log(system.run(['ufw', 'disable']))
+    return _core().enqueue('firewall.' + ('enable' if data.enabled else 'disable'), perform)
+
+
+class FirewallDefault(BaseModel):
+    incoming: str
+
+
+@router.post('/firewall/default')
+def firewall_default(data: FirewallDefault):
+    system.require_linux()
+    if data.incoming not in {'deny', 'reject', 'allow'}:
+        raise HTTPException(400, 'Política inválida.')
+    sp = ssh_port()
+
+    def perform(log):
+        if data.incoming != 'allow' and not _covered(firewall()['rules'], sp):
+            log(system.run(['ufw', 'limit', f'{sp}/tcp', 'comment', 'SSH limitado']))
+        log(system.run(['ufw', 'default', data.incoming, 'incoming']))
+    return _core().enqueue('firewall.default.' + data.incoming, perform)
+
+
+# ---------------------------------------------------------------- notifications (server alerts, updates, failures)
+def _disk_trend():
+    rows = store.query('SELECT time, disk FROM metric_points WHERE time>? ORDER BY time', (time.time() - 7 * 86400,))
+    if len(rows) < 20:
+        return None
+    n = len(rows)
+    xs, ys = [r['time'] for r in rows], [r['disk'] for r in rows]
+    mx, my = sum(xs) / n, sum(ys) / n
+    den = sum((x - mx) ** 2 for x in xs)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den if den else 0
+    per_day = slope * 86400
+    days = (90 - ys[-1]) / per_day if per_day > 0.01 else None
+    return {'per_day': round(per_day, 3), 'current': ys[-1], 'days_to_90': round(days) if days else None}
+
+
+def notifications():
+    from . import apis, gitops
+    core = _core()
+    metric = core.latest or system.sample()
+    out = []
+    add = lambda level, title, detail, href='', kind='alert', **extra: out.append({'id': hashlib.sha1((kind + title).encode()).hexdigest()[:10], 'level': level, 'title': title, 'detail': detail, 'href': href, 'kind': kind, **extra})
+    panel = store.setting('panel:status') or {}
+    if panel.get('available') and panel.get('latest') and store.setting('panel:dismissed') != panel['latest']['sha']:
+        n = (panel.get('compare') or {}).get('ahead_by')
+        add('update', 'Atualização do painel disponível', f"{n} commit(s) novos · {panel['latest']['message']}" if n else panel['latest']['message'], '#settings/atualizacoes', 'panel-update', sha=panel['latest']['sha'])
+    for kind, rows, label in [('site', store.sites(), 'sites'), ('api', apis.all_apis(), 'apis')]:
+        for p in rows:
+            st = store.setting(gitops.status_key(kind, p['id']))
+            if st and st.get('behind'):
+                ahead = (st.get('compare') or {}).get('ahead_by')
+                add('update', f"{p['name']}: nova versão no GitHub", f"{ahead or 'Novos'} commit(s) em {p.get('branch')} · {st['remote']['message']}", f"#{label}/{p['id']}?tab=git", 'project-update')
+    for r in system.recommendations(metric):
+        if r['level'] == 'warning':
+            add('warning', r['title'], r['detail'], '#server', 'metrics')
+    trend = _disk_trend()
+    if trend and trend['days_to_90'] and trend['days_to_90'] < 60:
+        add('warning', f"O disco chega a 90% em ~{trend['days_to_90']} dias", f"Cresce {trend['per_day']} pontos percentuais por dia.", '#server/armazenamento', 'disk')
+    if system.capabilities()['systemd']:
+        for unit in [l.split()[0] for l in system.run(['systemctl', '--failed', '--no-legend', '--plain'], check=False).splitlines() if l.split()][:5]:
+            add('danger', f'{unit} falhou', 'Consulta o journal do serviço antes de o reiniciar.', '#services', 'service')
+    for c in certificates():
+        if c['days'] is not None and c['days'] < 21:
+            add('warning', f"Certificado {c['name']} expira em {c['days']} dias", 'Confirma que o DNS aponta para este servidor e renova.', '#domains/certificados', 'cert')
+    for j in store.query("SELECT kind, finished, id FROM jobs WHERE status='failed' AND finished>? ORDER BY finished DESC LIMIT 3", (time.time() - 86400,)):
+        add('danger', f"Operação falhada: {j['kind']}", 'Abre o log da operação para ver o erro.', '', 'job', job=j['id'], time=j['finished'])
+    if system.LINUX and system.host_extra().get('reboot_required'):
+        add('warning', 'Reinício do servidor pendente', 'Foram instaladas atualizações que exigem reiniciar o sistema.', '#server/sistema', 'reboot')
+    return out
+
+
+@router.get('/notifications')
+def notifications_list():
+    return cached('notifications', 15, notifications)

@@ -1,0 +1,270 @@
+'use strict';
+/* System: themes and colour picker, branding, settings (general, appearance, panel updates, GitHub,
+   security, logs, audit, scheduled tasks, installation) and the panel update proposal. */
+
+/* ---------------- themes ---------------- */
+const THEMES = [['azul', 'Azul', '#3d7bff'], ['indigo', 'Índigo', '#7c6cff'], ['esmeralda', 'Esmeralda', '#10b981'], ['ambar', 'Âmbar', '#f5a524'], ['rubi', 'Rubi', '#f43f5e'], ['claro', 'Claro', '#3b55d9']];
+/** Curated honeycomb from the canvas prototype (rows 3-4-5-4-3). */
+const HEX_ROWS = [['#d9dce3', '#f5f5f2', '#9aa0aa'], ['#4a4f58', '#2f6bff', '#233a66', '#167e86'], ['#1f5e3b', '#e0313b', '#0b0c0f', '#7a1f35', '#6a35c9'], ['#f2762e', '#f4c430', '#6f9b2e', '#c9b79c'], ['#8a5a3c', '#9fd3f2', '#ff4fa3']];
+const hslHex = (h, s, l) => { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))).toString(16).padStart(2, '0'); return '#' + f(0) + f(8) + f(4); };
+const Theme = {
+  current() { return localStorage.getItem('xdc-theme') || 'azul'; },
+  accent() { return localStorage.getItem('xdc-accent') || '#ff4fa3'; },
+  recent() { try { return JSON.parse(localStorage.getItem('xdc-recent-colors') || '[]').filter(c => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 8); } catch { return []; } },
+  set(theme, accent) {
+    const root = document.documentElement;
+    root.classList.remove(...[...root.classList].filter(c => c.startsWith('t-')));
+    root.classList.add('t-' + theme);
+    if (theme === 'custom') {
+      accent = (accent || Theme.accent()).toLowerCase(); localStorage.setItem('xdc-accent', accent);
+      localStorage.setItem('xdc-recent-colors', JSON.stringify([accent, ...Theme.recent().filter(c => c !== accent)].slice(0, 8)));
+      const n = parseInt(accent.slice(1), 16), light = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255 > 0.6;
+      root.style.setProperty('--acc', accent); root.style.setProperty('--acc-ink', light ? '#0b0c0f' : '#ffffff');
+    } else { root.style.removeProperty('--acc'); root.style.removeProperty('--acc-ink'); }
+    localStorage.setItem('xdc-theme', theme);
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'claro' ? '#f2f4f7' : '#0b0c0f');
+    App.renderThemeDots?.();
+    $$('[data-action="theme"]').forEach(b => b.classList.toggle('on', b.dataset.theme === theme));
+    $$('.hex').forEach(b => b.classList.toggle('on', theme === 'custom' && b.dataset.hex === Theme.accent()));
+  },
+  picker(anchor) {
+    if ($('#theme-pop')) { $('#theme-pop').remove(); return; }
+    const pop = document.createElement('div'); pop.className = 'popover color-pop'; pop.id = 'theme-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Cor personalizada');
+    const cur = Theme.current() === 'custom' ? Theme.accent() : '';
+    const render = tab => {
+      const recent = Theme.recent();
+      pop.innerHTML = `<div class="popover-head"><span class="hud-label">Cor personalizada</span><span class="swatch-preview" data-sw="${esc(Theme.accent())}"></span></div>`
+        + `<div class="seg-tabs" role="tablist"><button type="button" class="${tab === 'paleta' ? 'active' : ''}" data-ptab="paleta">Paleta</button><button type="button" class="${tab === 'espectro' ? 'active' : ''}" data-ptab="espectro">Espectro</button></div>`
+        + (tab === 'paleta'
+          ? `<div class="hex-grid">${HEX_ROWS.map(row => `<div class="hex-row">${row.map(c => `<button type="button" class="hex ${c === cur ? 'on' : ''}" data-sw="${c}" data-hex="${c}" aria-label="Cor ${c}" title="${c}"></button>`).join('')}</div>`).join('')}</div>`
+          : `<div class="spectrum"><label class="field">Tom<input type="range" min="0" max="359" value="${Math.round(Theme.hue(Theme.accent()))}" data-hue class="hue-range"></label><div class="tone-row">${[[90, 70], [85, 62], [80, 55], [75, 48], [70, 40]].map(([s, l]) => `<button type="button" class="tone" data-tone="${s},${l}" aria-label="Variação"></button>`).join('')}</div><label class="field">Seletor do sistema<input type="color" value="${esc(Theme.accent())}" data-native></label></div>`)
+        + (recent.length ? `<div class="recent"><span class="hud-label">Recentes</span><div class="row">${recent.map(c => `<button type="button" class="tdot sm" data-sw="${c}" data-hex="${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>` : '')
+        + `<label class="hex-input">Hex<input id="hex-input" class="mono" maxlength="7" value="${esc((cur || Theme.accent()).toUpperCase())}" aria-label="Código hexadecimal"></label><div class="row end"><button type="button" class="button sm primary" data-pdone>Concluído</button></div>`;
+      hydrate(pop);
+      if (tab === 'espectro') paintTones();
+    };
+    const paintTones = () => { const hue = Number($('[data-hue]', pop)?.value || 0); $$('[data-tone]', pop).forEach(b => { const [s, l] = b.dataset.tone.split(',').map(Number); const c = hslHex(hue, s, l); b.dataset.hex = c; b.style.setProperty('--sw', c); }); };
+    const pick = c => { Theme.set('custom', c); const i = $('#hex-input', pop); if (i) i.value = c.toUpperCase(); const p = $('.swatch-preview', pop); if (p) p.style.setProperty('--sw', c); $$('.hex', pop).forEach(x => x.classList.toggle('on', x.dataset.hex === c)); };
+    render('paleta');
+    (anchor.closest('.top-actions') || anchor.closest('.panel') || document.body).append(pop);
+    pop.addEventListener('click', e => {
+      const t = e.target.closest('[data-ptab]'); if (t) { render(t.dataset.ptab); return; }
+      const b = e.target.closest('[data-hex]'); if (b) { pick(b.dataset.hex); return; }
+      if (e.target.closest('[data-pdone]')) pop.remove();
+    });
+    pop.addEventListener('input', e => {
+      if (e.target.matches('[data-hue]')) { paintTones(); pick(hslHex(Number(e.target.value), 85, 62)); }
+      if (e.target.matches('[data-native]')) pick(e.target.value);
+      if (e.target.id === 'hex-input') { const h = e.target.value.trim().replace('#', ''); if (/^[0-9a-f]{6}$/i.test(h)) { Theme.set('custom', '#' + h.toLowerCase()); const p = $('.swatch-preview', pop); if (p) p.style.setProperty('--sw', '#' + h.toLowerCase()); } }
+    });
+    setTimeout(() => { const close = e => { if (!pop.isConnected) { document.removeEventListener('pointerdown', close); return; } if (!pop.contains(e.target) && !e.target.closest('[data-action="theme-custom"]')) { pop.remove(); document.removeEventListener('pointerdown', close); } }; document.addEventListener('pointerdown', close); }, 0);
+    document.addEventListener('keydown', function onEsc(e) { if (e.key === 'Escape') { pop.remove(); document.removeEventListener('keydown', onEsc); } });
+  },
+  hue(hex) { const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; },
+};
+
+/* ---------------- branding ---------------- */
+const Brand = {
+  data: { name: 'XDC Control', subtitle: 'X-DELTA CORE', logo: null },
+  async load() { try { Brand.data = await api('/branding', { force: true }); } catch { } Brand.apply(); },
+  markup(name) { const [first, ...rest] = String(name).split(' '); return `${esc(first)}${rest.length ? ` <span>${esc(rest.join(' '))}</span>` : ''}`; },
+  apply() {
+    const d = Brand.data;
+    $$('[data-brand-name]').forEach(el => el.innerHTML = Brand.markup(d.name));
+    $$('[data-brand-sub]').forEach(el => { el.textContent = d.subtitle || ''; el.hidden = !d.subtitle; });
+    $$('[data-brand-logo]').forEach(el => { el.innerHTML = d.logo ? `<img src="${esc(d.logo)}" alt="">` : XMARK; el.classList.toggle('has-img', !!d.logo); });
+    if (App.page && Pages[App.page]) document.title = `${Pages[App.page].title} · ${d.name}`;
+  },
+};
+
+/* ---------------- settings ---------------- */
+const SETTINGS = [['geral', 'Geral', 'settings'], ['aparencia', 'Aparência e marca', 'palette'], ['atualizacoes', 'Atualizações do painel', 'download'], ['github', 'GitHub', 'github'], ['seguranca', 'Segurança e sessões', 'lock'], ['logs', 'Logs do sistema', 'terminal'], ['auditoria', 'Auditoria', 'shield'], ['tarefas', 'Tarefas e operações', 'clock'], ['instalacao', 'Instalação', 'server']];
+const LOG_SERVICES = ['nginx', 'postgresql', 'mariadb', 'redis-server', 'docker', 'ssh', 'fail2ban', 'cron', 'xdc-panel'];
+Pages.settings = {
+  title: 'Definições',
+  async render(ctx) {
+    const sec = SETTINGS.some(s => s[0] === ctx.id) ? ctx.id : 'geral';
+    ctx.state = { sec };
+    let body;
+    try { body = await SettingsTabs[sec](ctx); } catch (e) { body = H.notice(esc(e.message), 'danger'); }
+    return `<div class="page-head"><div><span class="eyebrow">Sistema</span><h1>Definições</h1><p>Preferências, marca, atualizações do painel, contas GitHub, segurança, registos e instalação.</p></div></div>`
+      + `<div class="settings-layout"><nav class="panel vlist settings-nav" aria-label="Secções">${SETTINGS.map(([id, l, i]) => `<a class="vtab ${id === sec ? 'active' : ''}" href="#settings/${id}">${icon(i)}<span>${l}</span>${id === 'atualizacoes' && Notify.panelUpdate ? '<span class="nav-count info">1</span>' : ''}</a>`).join('')}</nav><div class="stack settings-body" id="settings-body">${body}</div></div>`;
+  },
+  mount(ctx) { SettingsTabs[ctx.state.sec + 'Mount']?.(ctx); },
+};
+const kvRows = rows => `<div class="kv-list">${rows.filter(Boolean).map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div>`;
+const SettingsTabs = {
+  async geral() {
+    const g = await api('/settings/general', { force: true });
+    return `<section class="panel pad stack"><div><h2>Preferências gerais</h2><p class="muted">Aplicam-se a todo o painel.</p></div><form class="form-grid" id="general-form">`
+      + `<label class="field">Email para certificados HTTPS<input name="acme_email" type="email" value="${esc(g.acme_email)}" placeholder="admin@xdeltacore.com"><span class="help">Usado pelo Let’s Encrypt em subdomínios, APIs e domínios ligados.</span></label>`
+      + `<label class="field">Duração da sessão<select name="session_hours">${[2, 4, 8, 12, 24].map(h => `<option value="${h}" ${g.session_hours === h ? 'selected' : ''}>${h} horas</option>`).join('')}</select><span class="help">Aplica-se a novos inícios de sessão.</span></label>`
+      + `<div class="wide row end">${H.btn('Guardar', 'general-save', 'check', 'primary')}</div></form></section>`
+      + `<section class="panel pad stack"><h2>Monitorização</h2>${kvRows([['Atualização em direto (5 s)', switchBtn(!App.paused, 'pause-live')], ['Período padrão dos gráficos', seg(PERIODS, App.hours, 'period', 'hours')], ['Retenção de métricas', '7 dias · SQLite com amostragem que preserva picos'], ['Recolha', 'métricas 5 s · processos 15 s · Git 1 min (em segundo plano)']])}</section>`;
+  },
+  aparencia() {
+    const cur = Theme.current(), b = Brand.data;
+    return `<section class="panel pad stack"><div><h2>Tema de cor</h2><p class="muted">Base grafite partilhada; o tema muda o acento e os gráficos. Também disponível nos círculos do topo.</p></div><div class="theme-grid">${THEMES.map(([id, l, c]) => `<button class="theme-card ${id === cur ? 'on' : ''}" data-action="theme" data-theme="${id}"><span class="prev ${id === 'claro' ? 'light' : ''}" data-sw="${c}"><i></i><b></b></span>${l}</button>`).join('')}<button class="theme-card ${cur === 'custom' ? 'on' : ''}" data-action="theme-custom"><span class="prev" data-sw="${esc(Theme.accent())}"><i></i><b></b></span>Personalizado…</button></div></section>`
+      + `<section class="panel pad stack"><div><h2>Marca do painel</h2><p class="muted">Nome, subtítulo e logótipo mostrados na barra lateral, no ecrã de entrada e no título da página.</p></div>`
+      + `<div class="brand-editor"><div class="brand-preview"><span class="brand-x ${b.logo ? 'has-img' : ''}">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : XMARK}</span><span class="brand-name"><b>${Brand.markup(b.name)}</b><small>${esc(b.subtitle || '')}</small></span></div>`
+      + `<form class="form-grid grow2" id="brand-form"><label class="field">Nome (barra lateral)<input name="name" maxlength="28" required value="${esc(b.name)}"><span class="help">A primeira palavra fica a negrito, o resto na cor de acento.</span></label><label class="field">Subtítulo<input name="subtitle" maxlength="32" value="${esc(b.subtitle || '')}"></label>`
+      + `<div class="field wide"><span class="field-label"><span>Logótipo</span></span><div class="row wrap"><label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo-file" hidden></label>${b.logo ? H.btn('Repor o símbolo original', 'logo-remove', 'refresh') : ''}<small class="muted">PNG, SVG, WebP ou JPEG até 256 KB · quadrado, fundo transparente.</small></div></div>`
+      + `<div class="wide row end">${H.btn('Repor predefinições', 'brand-reset', 'refresh')}${H.btn('Guardar marca', 'brand-save', 'check', 'primary')}</div></form></div></section>`
+      + `<section class="panel pad stack"><h2>Movimento</h2>${kvRows([['Animações de gráficos e transições', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Reduzidas (definição do sistema)' : 'Ativas'], ['Gráficos', 'entrada animada · atualização suave em tempo real · tooltip ao passar o rato']])}</section>`;
+  },
+  aparenciaMount() {
+    $('#logo-file')?.addEventListener('change', async e => {
+      const file = e.target.files[0]; if (!file) return;
+      if (file.size > 256 * 1024) { UI.toast('O logótipo deve ter no máximo 256 KB.', { type: 'warning' }); return; }
+      const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
+      try { Brand.data = await post('/branding/logo', { data }); Brand.apply(); UI.toast('Logótipo atualizado.', { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); }
+    });
+  },
+  async atualizacoes() {
+    const [p, creds] = await Promise.all([api('/panel', { force: true }), GitCheck.load(true)]);
+    const u = p.update, c = u.config, cmp = u.compare;
+    const status = u.error ? H.notice(`<strong>Não foi possível verificar o repositório.</strong> ${esc(u.error)}`, 'danger', 'github')
+      : u.available ? `<div class="update-card"><div class="row">${H.tile('download', 'info', 'lg')}<div class="grow2"><span class="eyebrow">Nova versão disponível</span><h2>${cmp ? `${cmp.ahead_by} ${cmp.ahead_by === 1 ? 'commit novo' : 'commits novos'}` : 'Commit mais recente diferente do instalado'}</h2><p class="muted"><code>${esc(u.latest.sha.slice(0, 7))}</code> · ${esc(u.latest.message)} · ${esc(u.latest.author || '')} ${u.latest.date ? '· ' + fmt.ago(Date.parse(u.latest.date) / 1000) : ''}</p></div><div class="row wrap">${u.dismissed ? badge('mute', 'Recusada') : ''}${H.btn('Agora não', 'panel-dismiss', '', '', `data-sha="${u.latest.sha}"`)}${H.btn('Atualizar o painel', 'panel-update', 'download', 'primary', `data-sha="${u.latest.sha}" ${u.can_apply ? '' : 'disabled title="Disponível no servidor Linux com o serviço instalado"'}`)}</div></div>${cmp?.commits?.length ? `<div class="changelog">${cmp.commits.map(x => `<div class="commit-row">${icon('commit')}<code>${esc(x.sha.slice(0, 7))}</code><span class="grow2 truncate">${esc(x.message)}</span><small class="muted">${esc(x.author || '')} · ${x.date ? fmt.ago(Date.parse(x.date) / 1000) : ''}</small></div>`).join('')}</div>` : ''}${u.can_apply ? '' : H.notice('A instalação automática só corre no servidor Linux com o painel instalado como serviço (systemd). Aqui vês a proposta, mas não é aplicada.', 'warning')}</div>`
+      : `<div class="row">${H.tile('check-circle', 'ok', 'lg')}<div><h2>O painel está atualizado</h2><p class="muted">${u.latest ? `Último commit <code>${esc(u.latest.sha.slice(0, 7))}</code> · ${esc(u.latest.message)}` : 'Sem informação do repositório.'}</p></div></div>`;
+    return `<section class="panel pad stack"><div class="row"><div class="grow2"><span class="eyebrow">XDC Control v${esc(p.version)}</span><h2>Estado da instalação</h2></div>${H.btn('Verificar agora', 'panel-check', 'refresh', 'sm')}</div>${kvRows([['Versão instalada', u.current ? `<code>${esc(u.current.slice(0, 12))}</code>` : '<span class="faint">sem registo de commit (instalação manual)</span>'], ['Repositório', `<a class="section-link" href="${esc(c.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener">${esc(c.repository.replace('https://github.com/', ''))} ${icon('external')}</a> · <code>${esc(c.branch)}</code>`], ['Última verificação', u.checked ? fmt.ago(u.checked) : '—'], ['Pasta do painel', `<code>${esc(u.root)}</code>`]])}</section>`
+      + `<section class="panel pad stack">${status}</section>`
+      + `<section class="panel pad stack"><div><h2>Canal de atualização</h2><p class="muted">O painel consulta o GitHub em segundo plano e propõe a atualização; nada é instalado sem a tua aprovação. Antes de instalar é feita uma cópia de segurança e, se a nova versão falhar a verificação, é reposta automaticamente.</p></div><form class="form-grid" id="update-form"><label class="field wide">Repositório<input name="repository" value="${esc(c.repository)}" spellcheck="false"></label><label class="field">Branch<input name="branch" value="${esc(c.branch)}" spellcheck="false"></label><label class="field">Conta GitHub<select name="credential"><option value="">Repositório público</option>${creds.map(x => `<option value="${esc(x.id)}" ${x.id === c.credential ? 'selected' : ''}>${esc(x.label)} · @${esc(x.login)}</option>`).join('')}</select></label><label class="field">Verificar a cada<select name="interval">${[[15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [360, '6 horas'], [1440, '1 dia']].map(([v, l]) => `<option value="${v}" ${c.interval === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="check field"><span class="switch"><input type="checkbox" name="auto_check" ${c.auto_check ? 'checked' : ''}><span></span></span><span>Verificar automaticamente e notificar</span></label><div class="wide row end">${H.btn('Guardar canal', 'update-config', 'check', 'primary')}</div></form></section>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Cópias de segurança do painel</h2><p>Criadas antes de cada atualização (mantém as 5 mais recentes).</p></div></div>${UI.table({ id: 'panel-backups', rows: u.backups, search: false, footer: false, columns: [{ key: 'name', label: 'Cópia', render: b => `<code>${esc(b.name)}</code>` }, { key: 'size', label: 'Tamanho', align: 'right', render: b => fmt.bytes(b.size) }, { key: 'created', label: 'Criada', render: b => fmt.ago(b.created) }, { label: '', sort: false, align: 'right', render: b => `<button class="button tiny" data-action="panel-rollback" data-name="${esc(b.name)}" ${u.can_apply ? '' : 'disabled'}>${icon('refresh')}Repor</button>` }], empty: H.empty('Sem cópias', 'A primeira cópia é criada na próxima atualização.', 'download') })}</section>`;
+  },
+  async github() {
+    const creds = await GitCheck.load(true);
+    return `<section class="panel"><div class="panel-head"><div><h2>Contas GitHub ligadas</h2><p>Usadas para repositórios privados, verificação de commits e atualizações automáticas. Os tokens ficam só no servidor.</p></div>${H.btn('Ligar conta', 'git-connect', 'plus', 'primary sm')}</div>${UI.table({ id: 'git-creds', rows: creds, search: false, footer: false, columns: [
+      { key: 'label', label: 'Conta', render: c => `<span class="table-name">${H.tile('github', 'info', 'sm')}<span><strong>${esc(c.label)}</strong><small>@${esc(c.login)} · ${esc(c.kind)}</small></span></span>` },
+      { key: 'expires', label: 'Validade', render: c => c.expires ? esc(c.expires) : '<span class="faint">sem data</span>' },
+      { key: 'used_by', label: 'Em uso por', sort: false, render: c => c.used_by.length ? c.used_by.map(([k, i]) => `<span class="badge plain">${esc(k)} · ${esc(i)}</span>`).join(' ') : '<span class="faint">nada</span>' },
+      { key: 'created', label: 'Ligada', render: c => fmt.ago(c.created) },
+      { label: '', sort: false, align: 'right', render: c => `<button class="button tiny danger" data-action="git-remove" data-id="${esc(c.id)}" data-label="${esc(c.label)}" ${c.used_by.length ? 'disabled title="Em uso"' : ''}>${icon('trash')}Remover</button>` },
+    ], empty: H.empty('Nenhuma conta ligada', 'Repositórios públicos funcionam sem conta. Para privados, liga uma conta com um token de leitura.', 'github') })}</section>`
+      + `<section class="panel pad stack"><h2>Como criar o token</h2><div class="plan-list">${[['GitHub → Settings → Developer settings → Fine-grained tokens', 'Gera um token novo com validade definida.'], ['Repository access', 'Escolhe apenas os repositórios que o painel deve ler.'], ['Permissions', '<code>Contents: Read-only</code> e <code>Metadata: Read-only</code>.'], ['Cola o token aqui', 'O painel valida-o no GitHub e guarda-o cifrado pelo sistema de ficheiros (pasta de dados 0700).']].map(([t, d], i) => `<div class="plan-step done"><b>${i + 1}</b><div><strong>${t}</strong><small>${d}</small></div></div>`).join('')}</div></section>`;
+  },
+  logs(ctx) {
+    const service = ctx.params.get('service') || 'nginx';
+    const sites = App.sites.filter(s => s.runtime === 'node').map(s => 'xdc-site-' + s.id);
+    return `<section class="panel"><div class="panel-head wrap"><div class="row wrap"><select id="log-service" aria-label="Serviço">${[...LOG_SERVICES, ...sites].map(s => `<option ${s === service ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select><div class="search">${icon('search')}<input type="search" id="log-filter" placeholder="Filtrar linhas…" aria-label="Filtrar linhas"></div><div class="chips"><button class="chip" data-level="error">Erros</button><button class="chip" data-level="warn">Avisos</button></div></div><div class="row"><label class="check"><span class="switch"><input type="checkbox" id="log-auto"><span></span></span><small>Auto 10 s</small></label><button class="icon-button" data-action="load-logs" aria-label="Atualizar">${icon('refresh')}</button><button class="icon-button" data-action="copy-log" aria-label="Copiar">${icon('copy')}</button><button class="icon-button" data-action="download-log" aria-label="Descarregar">${icon('download')}</button></div></div><div class="log-wrap"><pre class="log" id="system-log">A carregar…</pre><small class="faint" id="log-meta"></small></div></section>`;
+  },
+  logsMount(ctx) {
+    let raw = '', levelFilter = '';
+    const show = () => {
+      const q = ($('#log-filter')?.value || '').toLowerCase(), pre = $('#system-log'); if (!pre) return;
+      const lines = raw.split('\n').filter(l => (!q || l.toLowerCase().includes(q)) && (!levelFilter || (levelFilter === 'error' ? /error|erro|fail|crit|fatal/i.test(l) : /warn|aviso/i.test(l))));
+      pre.innerHTML = lines.map(l => { const m = l.match(/^(\S+T\S+|\w{3} \d+ [\d:]+)(.*)$/); const b = m ? `<span class="l-time">${esc(m[1])}</span>${esc(m[2])}` : esc(l); return /error|erro|fail|crit|fatal/i.test(l) ? `<span class="l-err">${b}</span>` : /warn|aviso/i.test(l) ? `<span class="l-warn">${b}</span>` : b; }).join('\n') || '<span class="faint">Sem linhas.</span>';
+      setText('#log-meta', `${lines.length} de ${raw ? raw.split('\n').length : 0} linhas · ${$('#log-service').value} · ${new Date().toLocaleTimeString(LOCALE)}`);
+    };
+    const load = async () => { try { raw = (await api('/logs?service=' + encodeURIComponent($('#log-service').value), { force: true })).log || ''; show(); const pre = $('#system-log'); if (pre) pre.scrollTop = pre.scrollHeight; } catch (e) { UI.toast(e.message, { type: 'error' }); } };
+    SettingsTabs.logState = { load, raw: () => raw };
+    $('#log-service').onchange = e => { history.replaceState(null, '', '#settings/logs?service=' + encodeURIComponent(e.target.value)); load(); };
+    $('#log-filter').oninput = debounce(show, 120);
+    $$('[data-level]').forEach(b => b.onclick = () => { levelFilter = levelFilter === b.dataset.level ? '' : b.dataset.level; $$('[data-level]').forEach(x => x.classList.toggle('active', x.dataset.level === levelFilter)); show(); });
+    ctx.every(10000, () => { if ($('#log-auto')?.checked) load(); });
+    load();
+  },
+  async auditoria() {
+    const data = await api('/audit'); SettingsTabs.audit = data;
+    return `<section class="panel"><div class="panel-head"><div><h2>Auditoria</h2><p>Todas as ações administrativas, com data e detalhe.</p></div>${H.btn('Exportar CSV', 'export-audit', 'download', 'sm')}</div>${UI.table({ id: 'audit', rows: data, pageSize: 25, sort: ['time', 'desc'], searchKeys: a => [a.action, a.detail, a.actor], filters: { get: a => a.action.split('.')[0], options: [...new Set(data.map(a => a.action.split('.')[0]))].map(a => ({ value: a, label: a })) }, columns: [
+      { key: 'time', label: 'Data', render: a => `<span class="nowrap">${esc(fmt.date(a.time))}</span><small>${fmt.ago(a.time)}</small>` },
+      { key: 'actor', label: 'Ator', render: a => `<span class="badge plain">${esc(a.actor)}</span>` },
+      { key: 'action', label: 'Ação', render: (a, q) => `<strong class="mono">${highlight(a.action, q)}</strong>` },
+      { key: 'detail', label: 'Detalhe', render: (a, q) => `<span class="break">${highlight(a.detail, q)}</span>` },
+    ], empty: H.empty('Sem eventos', 'As ações administrativas ficam registadas aqui.', 'shield') })}</section>`;
+  },
+  async tarefas() {
+    const [timers, jobs] = await Promise.all([api('/timers').catch(() => []), api('/jobs')]);
+    return `<section class="panel"><div class="panel-head"><div><h2>Tarefas agendadas</h2><p>Timers systemd: backups, renovação de certificados, limpezas.</p></div></div>${UI.table({ id: 'timers', rows: timers, footer: false, columns: [
+      { key: 'name', label: 'Timer', render: (t, q) => `<strong class="mono">${highlight(t.name, q)}</strong><small>${esc(t.description || '')}</small>` },
+      { key: 'next', label: 'Próxima execução', render: t => esc(t.next || '—') },
+      { key: 'last', label: 'Última', render: t => esc(t.last || '—') },
+      { key: 'active', label: 'Estado', render: t => badge(t.active ? 'ok' : 'mute', t.active ? 'Ativo' : 'Inativo') },
+      { label: '', sort: false, align: 'right', render: t => switchBtn(t.active, 'timer-toggle', `data-name="${esc(t.name)}" aria-label="Ativar ${esc(t.name)}"`) },
+    ], empty: H.empty('Sem timers', 'Os timers systemd aparecem num servidor Linux.', 'clock') })}</section>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Operações do painel</h2><p>Deploys, instalações, certificados, backups e atualizações.</p></div></div>${jobsTable('jobs', jobs)}</section>`;
+  },
+  tarefasMount(ctx) { ctx.every(4000, async () => { try { UI.updateTable('jobs', await api('/jobs')); } catch { } }); },
+  async seguranca() {
+    const [sessions, fw] = await Promise.all([api('/sessions'), api('/firewall').catch(() => ({ engine: null, active: false, jails: [] }))]);
+    return `<div class="g-auto-s">${[['Sessões ativas', sessions.length, 'users', 'info'], ['Firewall', fw.engine ? (fw.active ? 'Ativa' : 'Inativa') : 'Ausente', 'shield', fw.active ? 'ok' : 'warn'], ['Fail2ban', fw.jails.length ? fw.jails.length + ' jails' : 'Inativo', 'lock', fw.jails.length ? 'ok' : 'warn'], ['Cookie', 'HttpOnly · CSRF', 'key', 'ok']].map(([k, v, i, t]) => `<div class="panel pad row stat-card">${H.tile(i, t)}<div><div class="stat-big">${v}</div><small class="muted">${k}</small></div></div>`).join('')}</div>`
+      + `<section class="panel pad stack"><div><h2>Palavra-passe do administrador</h2><p class="muted">Ao alterar, as outras sessões são terminadas.</p></div><form class="form-grid" id="password-form"><label class="field">Palavra-passe atual<input type="password" name="current" autocomplete="current-password" required></label><label class="field">Nova palavra-passe<input type="password" name="new" autocomplete="new-password" minlength="12" required><span class="help">Pelo menos 12 caracteres.</span></label><label class="field">Confirmar nova<input type="password" name="confirm" autocomplete="new-password" minlength="12" required></label><div class="wide row end">${H.btn('Alterar palavra-passe', 'password-save', 'lock', 'primary')}</div></form></section>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Sessões</h2><p>Termina as que não reconheces.</p></div></div>${UI.table({ id: 'sessions', rows: sessions, search: false, footer: false, columns: [
+        { key: 'agent', label: 'Dispositivo', render: s => `<strong>${esc(/Mobile|Android|iPhone/.test(s.agent || '') ? 'Telemóvel' : 'Computador')} · ${esc((s.agent || '').match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || 'navegador')}</strong>${s.current ? ' ' + badge('info', 'Esta sessão') : ''}` },
+        { key: 'ip', label: 'IP', render: s => `<span class="mono">${esc(s.ip || '—')}</span>` },
+        { key: 'created', label: 'Início', render: s => s.created ? fmt.ago(s.created) : '—' },
+        { key: 'expires', label: 'Expira', render: s => fmt.date(s.expires) },
+        { label: '', sort: false, align: 'right', render: s => s.current ? '' : `<button class="button tiny danger" data-action="session-end" data-id="${esc(s.id)}">Terminar</button>` },
+      ] })}</section>`
+      + `<section class="panel pad stack"><h2>Proteções ativas</h2>${kvRows([['Content-Security-Policy', 'scripts e estilos apenas do próprio painel'], ['Origem dos pedidos', 'verificada em todas as escritas'], ['Limite de tentativas', '10 por IP a cada 15 min (login e palavra-passe)'], ['Operações', 'fila única, auditadas, com confirmação'], ['Segredos', 'tokens GitHub, Cloudflare e chaves de API nunca voltam ao navegador'], ['Firewall', `<a class="section-link" href="#network/fw">Gerir regras e recomendações</a>`]])}</section>`;
+  },
+  async instalacao() {
+    const p = await api('/panel').catch(() => ({ version: '—', data: '—', update: { config: { repository: 'https://github.com/X-Delta-Core/xdc-dash.server.git', branch: 'main' } } }));
+    const repo = p.update.config.repository, raw = repo.replace('https://github.com/', 'https://raw.githubusercontent.com/').replace(/\.git$/, '') + '/' + p.update.config.branch + '/scripts/install.sh';
+    return `<section class="panel pad stack"><div class="row">${H.tile('server', 'info', 'lg')}<div><h2>XDC Control v${esc(p.version)}</h2><p class="muted">Dados em <code>${esc(p.data)}</code></p></div></div></section>`
+      + `<section class="panel pad stack"><h2>Instalar num servidor novo</h2><p class="muted">O instalador obtém o código do GitHub, prepara Python, venv, pastas com permissões restritas, o serviço systemd e o token de primeira instalação. Não instala nem substitui o servidor web.</p><pre class="code">${esc(`# Num servidor Linux com systemd (Ubuntu/Debian/Fedora/Arch)
+curl -fsSL ${raw} | sudo bash
+
+# ou a partir de um clone
+git clone ${repo} xdc-src && cd xdc-src && sudo bash scripts/install.sh
+
+# Token para criar o administrador
+sudo cat /var/lib/xdc-panel/setup-token`)}</pre>${H.notice('Exposição pública: usa <code>scripts/nginx-panel.conf.example</code> com HTTPS e define <code>XDC_ORIGIN</code> e <code>XDC_SECURE_COOKIE=1</code> em /etc/xdc-panel/panel.env.')}</section>`
+      + `<section class="panel pad stack"><h2>Atualizações</h2><p class="muted">As atualizações chegam pelo canal configurado em <a class="section-link" href="#settings/atualizacoes">Atualizações do painel</a>: o painel deteta commits novos, propõe a atualização e só instala depois de aceitares.</p><pre class="code">${esc(`# Atualização manual equivalente
+sudo bash -c "cd /tmp && curl -fsSL ${raw} | bash"`)}</pre></section>`
+      + `<section class="panel pad stack"><h2>Reiniciar a primeira instalação</h2><p class="muted">Remove administradores e sessões e gera um token novo. Sites, APIs, domínios e definições são mantidos.</p><pre class="code">${esc('sudo XDC_DATA=/var/lib/xdc-panel /opt/xdc-panel/.venv/bin/python -m server.reset --yes')}</pre></section>`;
+  },
+};
+
+/* ---------------- panel update proposal (banner + dialog) ---------------- */
+const PanelUpdate = {
+  async review(sha) {
+    const p = await api('/panel', { force: true }); const u = p.update;
+    if (!u.latest || (sha && u.latest.sha !== sha)) { UI.toast('A proposta mudou; revê a versão mais recente.', { type: 'warning' }); App.go('settings/atualizacoes'); return; }
+    const cmp = u.compare;
+    UI.confirm({
+      title: 'Atualizar o XDC Control', icon: 'download', confirmLabel: 'Atualizar agora', eyebrow: 'Atualização do painel',
+      message: `Instalar <code>${esc(u.latest.sha.slice(0, 7))}</code> · ${esc(u.latest.message)}${cmp ? ` (${cmp.ahead_by} commit${cmp.ahead_by === 1 ? '' : 's'})` : ''}.`,
+      details: ['É criada uma cópia de segurança da versão atual.', 'Se a nova versão falhar a verificação, a anterior é reposta automaticamente.', 'O serviço reinicia; a página volta a ligar sozinha em poucos segundos.', ...(cmp?.commits || []).slice(0, 6).map(c => `<code>${esc(c.sha.slice(0, 7))}</code> ${esc(c.message)}`)],
+      action: () => post('/panel/update', { sha: u.latest.sha }),
+    }).then(r => { if (r?.job_id) { Jobs.track(r.job_id, 'Atualizar o painel'); Jobs.open(r.job_id); PanelUpdate.awaitRestart(r.job_id); } });
+  },
+  async awaitRestart(jobId) {
+    for (let i = 0; i < 120; i++) {
+      await new Promise(r => setTimeout(r, 2500));
+      try { const jobs = await api('/jobs', { force: true }); const j = jobs.find(x => x.id === jobId); if (j?.status === 'failed') return; if (j?.status !== 'success') continue; }
+      catch { continue; }
+      UI.toast('O painel está a reiniciar com a nova versão…', { type: 'info', duration: 0 });
+      await new Promise(r => setTimeout(r, 4000));
+      for (let k = 0; k < 60; k++) { try { const r = await fetch('/api/health', { cache: 'no-store' }); if (r.ok) { location.reload(); return; } } catch { } await new Promise(r => setTimeout(r, 2000)); }
+      return;
+    }
+  },
+};
+
+Object.assign(ACTIONS, {
+  theme: el => Theme.set(el.dataset.theme),
+  'theme-custom': el => Theme.picker(el),
+  'load-logs': () => SettingsTabs.logState?.load(),
+  'copy-log': () => copyText(SettingsTabs.logState?.raw() || ''),
+  'download-log': () => downloadFile(SettingsTabs.logState?.raw() || '', `xdc-${$('#log-service')?.value || 'log'}-${new Date().toISOString().slice(0, 19)}.log`),
+  'export-audit': () => downloadFile(toCSV(SettingsTabs.audit || [], [[a => new Date(a.time * 1000).toISOString(), 'time'], ['actor', 'actor'], ['action', 'action'], ['detail', 'detail']]), `xdc-audit-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv'),
+  'timer-toggle': el => operation({ title: (el.classList.contains('on') ? 'Desativar ' : 'Ativar ') + el.dataset.name, confirmLabel: el.classList.contains('on') ? 'Desativar' : 'Ativar', icon: 'clock', message: `Alterar o timer <code>${esc(el.dataset.name)}</code>.`, request: () => post(`/timers/${encodeURIComponent(el.dataset.name)}/${el.classList.contains('on') ? 'disable' : 'enable'}`) }),
+  'session-end': el => operation({ title: 'Terminar sessão', danger: true, confirmLabel: 'Terminar', icon: 'logout', message: 'Esse dispositivo terá de iniciar sessão novamente.', request: () => api('/sessions/' + el.dataset.id, { method: 'DELETE' }), success: 'Sessão terminada.' }),
+  'general-save': async () => { const f = $('#general-form'); await post('/settings/general', { acme_email: f.acme_email.value.trim(), session_hours: Number(f.session_hours.value) }); UI.toast('Preferências guardadas.', { type: 'success' }); },
+  'brand-save': async () => { const f = $('#brand-form'); if (!f.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.name.value.trim(), subtitle: f.subtitle.value.trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
+  'brand-reset': async () => { Brand.data = await post('/branding', { name: 'XDC Control', subtitle: 'X-DELTA CORE' }); Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); App.rerender(); },
+  'logo-remove': async () => { Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo reposto.', { type: 'success' }); App.rerender(); },
+  'password-save': async () => {
+    const f = $('#password-form');
+    if (f.new.value.length < 12) { UI.toast('A nova palavra-passe deve ter pelo menos 12 caracteres.', { type: 'warning' }); return; }
+    if (f.new.value !== f.confirm.value) { UI.toast('A confirmação não coincide.', { type: 'warning' }); return; }
+    await post('/auth/password', { current: f.current.value, new: f.new.value }); f.reset(); UI.toast('Palavra-passe alterada. As outras sessões foram terminadas.', { type: 'success' });
+  },
+  'panel-check': async el => { el.classList.add('is-busy'); try { await api('/panel?force=true', { force: true }); Notify.poll(true); App.rerender(); } finally { el.classList.remove('is-busy'); } },
+  'panel-update': el => PanelUpdate.review(el.dataset.sha),
+  'panel-dismiss': async el => { await post('/panel/dismiss', { sha: el.dataset.sha }); Notify.poll(true); UI.toast('Atualização recusada. Voltamos a avisar quando houver uma versão mais recente.', { type: 'info' }); App.rerender(); },
+  'panel-rollback': el => operation({ title: 'Repor versão anterior do painel', icon: 'refresh', danger: true, confirmLabel: 'Repor', message: `Repor a cópia <code>${esc(el.dataset.name)}</code> e reiniciar o serviço.`, request: () => post('/panel/rollback', { name: el.dataset.name }) }),
+  'update-config': async () => { const f = $('#update-form'); await post('/panel/config', { repository: f.repository.value.trim(), branch: f.branch.value.trim(), credential: f.credential.value || null, interval: Number(f.interval.value), auto_check: f.auto_check.checked }); UI.toast('Canal de atualização guardado.', { type: 'success' }); Notify.poll(true); App.rerender(); },
+  'git-connect': () => GitCheck.connect().then(c => { if (c) App.rerender(); }),
+  'git-remove': el => operation({ title: 'Remover conta GitHub', danger: true, icon: 'github', confirmLabel: 'Remover', message: `O token de <strong>${esc(el.dataset.label)}</strong> é apagado do servidor.`, request: () => api('/git/credentials/' + el.dataset.id, { method: 'DELETE' }), success: 'Conta removida.' }),
+});

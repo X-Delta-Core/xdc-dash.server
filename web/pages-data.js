@@ -1,0 +1,348 @@
+'use strict';
+/* Data & infrastructure: database explorer, containers, services, domains & SSL. */
+
+const engineKey = e => String(e || '').toLowerCase().startsWith('postgres') ? 'postgresql' : String(e || '').toLowerCase().startsWith('maria') ? 'mariadb' : null;
+const ENGINE_TONE = { postgresql: 'info', mariadb: 'ok' };
+
+/* ---------------- databases ---------------- */
+Pages.databases = {
+  title: 'Bases de dados',
+  async render(ctx) {
+    const data = await api('/databases', { force: ctx.forced });
+    const ok = data.databases.filter(d => !d.error), errors = data.databases.filter(d => d.error);
+    const [eng, name] = (ctx.id || '').split('~');
+    const current = ok.find(d => engineKey(d.engine) === eng && d.name === name && !d.container);
+    ctx.state = { current };
+    const engines = [...new Set(ok.map(d => d.engine))];
+    const list = `<nav class="panel narrow" aria-label="Bases de dados"><div class="panel-head"><div><h2>Motores detetados</h2><p>${engines.length ? engines.map(esc).join(' · ') : 'nenhum'}</p></div></div>${ok.length ? ok.map(d => { const k = engineKey(d.engine); const href = k && !d.container ? `#databases/${k}~${encodeURIComponent(d.name)}` : ''; return `<${href ? `a href="${href}"` : 'div'} class="list-btn ${current === d ? 'active' : ''}">${H.tile('database', ENGINE_TONE[k] || 'mute', 'sm')}<span class="grow2"><strong>${esc(d.name)}</strong><small>${esc(d.engine)}${d.instance ? ' · ' + esc(d.instance) : ''} · ${fmt.bytes(d.size)}</small></span>${d.container ? '<span class="badge mute">Docker</span>' : ''}</${href ? 'a' : 'div'}>`; }).join('') : `<div class="panel-body">${H.empty('Nenhum motor acessível', 'Instala PostgreSQL ou MariaDB no catálogo de serviços.', 'database', '<a class="button sm" href="#services/catalogo">Abrir catálogo</a>')}</div>`}</nav>`;
+    const head = `<div class="page-head"><div><span class="eyebrow">Dados</span><h1>Bases de dados</h1><p>PostgreSQL, MariaDB/MySQL e containers detetados automaticamente. Consultas são só de leitura até ativares a escrita.</p></div><div class="head-actions"><a class="button" href="#databases/backups">${icon('download')}Backups <span class="count">${data.backups.length}</span></a>${H.btn('Nova base de dados', 'db-create', 'plus', 'primary', data.databases.some(d => engineKey(d.engine) && !d.container) ? '' : 'disabled title="Instala PostgreSQL ou MariaDB no catálogo"')}</div></div>`
+      + errors.map(e => H.notice(`<strong>${esc(e.engine)}${e.instance ? ' · ' + esc(e.instance) : ''}</strong>: ${esc(e.error)}`, 'warning')).join('');
+    if (ctx.id === 'backups') return head + `<div class="row-wrap top">${list}<section class="panel grow"><div class="panel-head"><div><h2>Backups</h2><p>Dumps comprimidos em ${esc(data.root || 'DATA/backups')}. Mantém também uma cópia fora do servidor.</p></div></div>${UI.table({ id: 'backups', rows: data.backups, sort: ['created', 'desc'], columns: [{ key: 'name', label: 'Ficheiro', render: (b, q) => `<code>${highlight(b.name, q)}</code>` }, { key: 'size', label: 'Tamanho', align: 'right', render: b => fmt.bytes(b.size) }, { key: 'created', label: 'Criado', render: b => fmt.ago(b.created) }, { label: '', sort: false, align: 'right', render: b => `<a class="button tiny" href="/api/backups/${encodeURIComponent(b.name)}">${icon('download')}Descarregar</a>` }], empty: H.empty('Ainda sem backups', 'Cria um backup a partir de uma base de dados.', 'disk') })}</section></div>`;
+    if (!current) {
+      const total = ok.reduce((a, d) => a + (d.size || 0), 0);
+      return head + `<div class="g-auto-s">${[['Bases de dados', ok.length, 'database', 'info'], ['Tamanho total', fmt.bytes(total), 'disk', 'warn'], ['Em containers', ok.filter(d => d.container).length, 'box', 'mute'], ['Backups', data.backups.length, 'download', 'ok']].map(([k, v, i, t]) => `<div class="panel pad row stat-card">${H.tile(i, t)}<div><div class="stat-big">${v}</div><small class="muted">${k}</small></div></div>`).join('')}</div>`
+        + `<div class="row-wrap top">${list}<section class="panel grow"><div class="panel-head"><div><h2>Espaço por base de dados</h2><p>Escolhe uma base de dados para ver tabelas, SQL, ligações e utilizadores.</p></div></div><div class="panel-body stack">${ok.length ? [...ok].sort((a, b) => (b.size || 0) - (a.size || 0)).slice(0, 10).map(d => `<div><div class="resource-top"><strong class="mono">${esc(d.name)}</strong><span>${fmt.bytes(d.size)}</span></div>${H.bar((d.size || 0) / Math.max(1, ...ok.map(x => x.size || 0)) * 100, engineKey(d.engine) === 'postgresql' ? '' : 'teal')}<div class="resource-foot">${esc(d.engine)}${d.connections != null ? ` · ${d.connections} ligações` : ''}${d.instance ? ' · ' + esc(d.instance) : ''}</div></div>`).join('') : H.empty('Sem bases de dados', 'Instala PostgreSQL ou MariaDB no catálogo de serviços.', 'database', '<a class="button sm" href="#services/catalogo">Abrir catálogo</a>')}</div></section></div>`;
+    }
+    const tab = ['tabelas', 'sql', 'ligacoes', 'utilizadores'].includes(ctx.params.get('tab')) ? ctx.params.get('tab') : 'tabelas';
+    const base = `#databases/${eng}~${encodeURIComponent(name)}`;
+    let body = '';
+    try { body = await DbTabs[tab](eng, name, ctx); } catch (e) { body = `<div class="panel-body">${H.notice(esc(e.message), 'warning')}</div>`; }
+    return head + `<div class="row-wrap top">${list}<section class="panel grow"><div class="panel-head"><div class="row">${H.tile('database', ENGINE_TONE[eng], 'lg')}<div><h2>${esc(name)}</h2><p>${esc(current.engine)} · ${fmt.bytes(current.size)}${current.connections != null ? ` · ${current.connections} ligações` : ''}</p></div></div><div class="row">${H.btn('Backup', 'backup', 'download', 'sm', `data-engine="${esc(current.engine)}" data-container="" data-name="${esc(name)}"`)}${H.btn('Nova tabela', 'db-new-table', 'plus', 'sm primary')}</div></div>`
+      + `<div class="tabs" role="tablist">${[['tabelas', 'Tabelas', 'list'], ['sql', 'SQL', 'terminal'], ['ligacoes', 'Ligações', 'link'], ['utilizadores', 'Utilizadores', 'users']].map(([id, l, i]) => `<a href="${base}?tab=${id}" class="${id === tab ? 'active' : ''}" role="tab">${icon(i)}${l}</a>`).join('')}</div><div id="db-body">${body}</div></section></div>`;
+  },
+};
+const DbState = { sql: '', write: false, result: null };
+const DbTabs = {
+  async tabelas(eng, db, ctx) {
+    const table = ctx.params.get('t');
+    if (table) return DbTabs.table(eng, db, table, ctx);
+    const tables = await api(`/db/${eng}/${encodeURIComponent(db)}/tables`, { force: true });
+    return UI.table({ id: 'db-tables', rows: tables, sort: ['size', 'desc'], onRow: t => App.go(`databases/${eng}~${encodeURIComponent(db)}?tab=tabelas&t=${encodeURIComponent(t.name)}`), columns: [
+      { key: 'name', label: 'Tabela', render: (t, q) => `<span class="table-name">${icon('list')}<strong class="mono">${highlight(t.name, q)}</strong></span>` },
+      { key: 'rows', label: 'Linhas (estim.)', align: 'right', render: t => `<span class="num">${fmt.num(t.rows)}</span>` },
+      { key: 'size', label: 'Tamanho', align: 'right', render: t => fmt.bytes(t.size) },
+      { key: 'indexes', label: 'Índices', align: 'right' },
+      { label: '', sort: false, align: 'right', render: t => `<button class="button tiny danger" data-action="db-drop" data-table="${esc(t.name)}">${icon('trash')}Eliminar</button>` },
+    ], empty: H.empty('Sem tabelas', 'Cria a primeira tabela com o botão Nova tabela ou executa SQL.', 'list') });
+  },
+  async table(eng, db, table, ctx) {
+    const page = Number(ctx.params.get('p')) || 0, base = `#databases/${eng}~${encodeURIComponent(db)}?tab=tabelas&t=${encodeURIComponent(table)}`;
+    const [cols, data] = await Promise.all([api(`/db/${eng}/${encodeURIComponent(db)}/tables/${encodeURIComponent(table)}/columns`), api(`/db/${eng}/${encodeURIComponent(db)}/tables/${encodeURIComponent(table)}/rows?page=${page}`, { force: true })]);
+    const view = ctx.params.get('v') === 'estrutura' ? 'estrutura' : 'dados';
+    ctx.state.table = { name: table, cols, data };
+    const top = `<div class="panel-body row"><a class="button sm" href="#databases/${eng}~${encodeURIComponent(db)}?tab=tabelas">${icon('arrow-left')}Tabelas</a><strong class="mono">${esc(table)}</strong><span class="spacer"></span><div class="button-group"><a class="button sm ${view === 'dados' ? 'active' : ''}" href="${base}">Dados</a><a class="button sm ${view === 'estrutura' ? 'active' : ''}" href="${base}&v=estrutura">Estrutura</a></div></div>`;
+    if (view === 'estrutura') return top + UI.table({ id: 'db-cols', rows: cols, search: false, footer: false, columns: [{ key: 'name', label: 'Coluna', render: c => `<strong class="mono">${esc(c.name)}</strong>` }, { key: 'type', label: 'Tipo', render: c => `<code>${esc(c.type)}</code>` }, { key: 'nullable', label: 'Nulo', render: c => c.nullable ? 'sim' : '<strong>não</strong>' }, { key: 'default', label: 'Predefinição', render: c => `<span class="mono">${esc(c.default ?? '—')}</span>` }, { key: 'keys', label: 'Chave', render: c => c.keys ? badge('info', c.keys) : '' }] });
+    const pk = cols.find(c => /PRI|PRIMARY|p/i.test(c.keys || ''))?.name;
+    return top + (pk ? '' : `<div class="panel-body">${H.notice('Sem chave primária detetada: a edição de linhas está indisponível para esta tabela.', 'warning')}</div>`)
+      + `<div class="table-wrap"><table><thead><tr>${data.columns.map(c => `<th class="mono">${esc(c)}</th>`).join('')}${pk ? '<th></th>' : ''}</tr></thead><tbody>${data.rows.map((r, i) => `<tr>${r.map(v => `<td class="mono"><span class="truncate">${esc(v)}</span></td>`).join('')}${pk ? `<td class="right"><button class="button tiny" data-action="db-edit-row" data-i="${i}">${icon('edit')}Editar</button></td>` : ''}</tr>`).join('') || `<tr class="dt-empty"><td colspan="${data.columns.length + 1}">${H.empty('Tabela vazia', 'Sem linhas nesta página.', 'list')}</td></tr>`}</tbody></table></div>`
+      + `<div class="dt-foot"><span>Página ${page + 1} · ${data.rows.length} linhas</span><div class="pager">${page ? `<a class="button tiny" href="${base}&p=${page - 1}">Anterior</a>` : ''}${data.rows.length >= 50 ? `<a class="button tiny" href="${base}&p=${page + 1}">Seguinte</a>` : ''}</div></div>`;
+  },
+  sql(eng, db) {
+    const r = DbState.result;
+    return `<div class="panel-body stack"><textarea id="db-sql" rows="8" class="mono" spellcheck="false" placeholder="SELECT * FROM utilizadores LIMIT 20;">${esc(DbState.sql)}</textarea><div class="row wrap"><label class="check"><span class="switch"><input type="checkbox" id="db-write" ${DbState.write ? 'checked' : ''}><span></span></span><span>Permitir escrita <small class="muted">(INSERT, UPDATE, DELETE, DDL)</small></span></label><span class="spacer"></span><small class="faint">Tempo máximo 30 s · auditado</small>${H.btn('Executar', 'db-run', 'play', 'primary')}</div>${DbState.write ? H.notice('Modo de escrita ativo: as alterações são aplicadas imediatamente. Faz um backup antes de alterações em massa.', 'warning') : ''}</div>`
+      + (r ? r.error ? `<div class="panel-body">${H.notice(esc(r.error), 'danger')}</div>` : `<div class="panel-body row"><span class="badge ok">${r.rows.length} linhas</span><small class="muted">${r.ms} ms${r.truncated ? ' · limitado a 1000 linhas' : ''}</small><span class="spacer"></span>${r.rows.length ? `<button class="button tiny" data-action="db-export">${icon('download')}CSV</button>` : ''}</div><div class="table-wrap"><table><thead><tr>${r.columns.map(c => `<th class="mono">${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.rows.slice(0, 300).map(row => `<tr>${row.map(v => `<td class="mono">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '');
+  },
+  async ligacoes(eng, db) {
+    const links = await api(`/db/${eng}/${encodeURIComponent(db)}/links`);
+    return `<div class="panel-body stack">${H.notice('Detetado a partir das variáveis de ambiente dos projetos (nomes apenas; valores nunca saem do servidor) e das APIs ligadas.')}${links.length ? links.map(l => `<a class="svc-tile" href="${l.site ? '#sites/' + esc(l.site) + '?tab=ambiente' : '#apis/' + esc(l.api)}">${H.tile(l.site ? 'globe' : 'plug', l.site ? 'info' : 'ok', 'sm')}<span><strong>${esc(l.name)}</strong><small>${l.site ? 'Site / aplicação' : 'API'} · ${l.variables.map(esc).join(', ')}</small></span>${icon('chevron')}</a>`).join('') : H.empty('Sem ligações', 'Nenhum projeto ou API referencia esta base de dados.', 'link', '<a class="button sm" href="#apis">Ligar a uma API</a>')}</div>`;
+  },
+  async utilizadores(eng, db) {
+    const users = await api(`/db/${eng}/${encodeURIComponent(db)}/users`);
+    return UI.table({ id: 'db-users', rows: users, footer: false, columns: eng === 'postgresql' ? [{ key: 'name', label: 'Função', render: u => `<strong class="mono">${esc(u.name)}</strong>` }, { key: 'super', label: 'Superutilizador', render: u => u.super ? badge('warn', 'sim') : 'não' }, { key: 'login', label: 'Login', render: u => u.login ? 'sim' : 'não' }, { key: 'valid_until', label: 'Válido até', render: u => esc(u.valid_until || '—') }] : [{ key: 'name', label: 'Utilizador', render: u => `<strong class="mono">${esc(u.name)}</strong>` }, { key: 'host', label: 'Host', render: u => `<code>${esc(u.host)}</code>` }] });
+  },
+};
+const sqlLit = v => v === '' || v == null ? 'NULL' : /^-?\d+(\.\d+)?$/.test(v) ? v : `'${String(v).replace(/'/g, "''")}'`;
+const sqlId = (eng, n) => eng === 'postgresql' ? `"${String(n).replace(/"/g, '""')}"` : '`' + String(n).replace(/`/g, '``') + '`';
+
+/* ---------------- containers ---------------- */
+Pages.containers = {
+  title: 'Containers',
+  mount(ctx) { ctx.every(15000, () => { if (!App.paused && !ctx.id) App.patch(); }); },
+  async render(ctx) {
+    if (ctx.id && !['imagens', 'volumes', 'redes', 'stacks'].includes(ctx.id)) return ContainerDetail.render(ctx);
+    const [data, res, stats] = await Promise.all([api('/containers', { force: ctx.forced }), api('/docker/resources').catch(() => ({ images: [], volumes: [], networks: [], stacks: [] })), api('/docker/stats').catch(() => [])]);
+    const tab = ctx.id || 'containers', running = data.containers.filter(c => c.State === 'running').length;
+    const st = Object.fromEntries(stats.map(s => [s.Name || s.Container, s]));
+    const head = `<div class="page-head"><div><span class="eyebrow">Aplicações</span><h1>Containers</h1><p>Docker deste servidor: containers, stacks Compose, imagens, volumes e redes.</p></div><div class="head-actions">${badge(data.installed ? 'ok' : 'mute', data.installed ? 'Docker disponível' : 'Docker não detetado')}</div></div>`
+      + `<div class="g-auto-s">${[['Em execução', running, 'play', 'ok'], ['Parados', data.containers.length - running, 'stop', running < data.containers.length ? 'warn' : 'mute'], ['Stacks', res.stacks.length, 'layers', 'info'], ['Imagens', res.images.length, 'box', 'mute']].map(([k, v, i, t]) => `<div class="panel pad row stat-card">${H.tile(i, t)}<div><div class="stat-big">${v}</div><small class="muted">${k}</small></div></div>`).join('')}</div>`
+      + `<div class="tabs" role="tablist">${[['containers', 'Containers', data.containers.length], ['stacks', 'Stacks', res.stacks.length], ['imagens', 'Imagens', res.images.length], ['volumes', 'Volumes', res.volumes.length], ['redes', 'Redes', res.networks.length]].map(([id, l, n]) => `<a href="#containers${id === 'containers' ? '' : '/' + id}" class="${id === tab ? 'active' : ''}" role="tab">${l}<span class="count">${n}</span></a>`).join('')}</div>`;
+    if (!data.installed) return head + `<section class="panel">${H.empty('Docker não detetado', 'Instala o Docker seguindo as instruções da tua distribuição; o painel deteta depois tudo automaticamente.', 'box')}</section>`;
+    const simple = (id, rows, cols) => `<section class="panel">${UI.table({ id, rows, columns: cols })}</section>`;
+    if (tab === 'stacks') return head + (res.stacks.length ? `<div class="g-auto-l">${res.stacks.map(s => `<section class="panel pad stack"><div class="row">${H.tile('layers', 'info')}<strong class="grow">${esc(s.name)}</strong>${badge(s.services.every(x => x.state === 'running') ? 'ok' : 'warn', `${s.services.filter(x => x.state === 'running').length}/${s.services.length}`)}</div>${s.services.map(x => `<div class="row"><span class="sdot ${x.state === 'running' ? '' : 'mute'}"></span><span class="mono">${esc(x.name)}</span><span class="spacer"></span><small class="muted">${esc(STATUS[x.state] || x.state)}</small></div>`).join('')}</section>`).join('')}</div>` : `<section class="panel">${H.empty('Sem stacks Compose', 'Containers iniciados com docker compose aparecem agrupados aqui.', 'layers')}</section>`);
+    if (tab === 'imagens') return head + simple('img', res.images, [{ key: 'Repository', label: 'Repositório', render: (i, q) => `<strong>${highlight(i.Repository, q)}</strong>` }, { key: 'Tag', label: 'Tag', render: i => `<code>${esc(i.Tag)}</code>` }, { key: 'ID', label: 'ID', render: i => `<span class="mono">${esc(i.ID)}</span>` }, { key: 'Size', label: 'Tamanho', align: 'right' }, { key: 'CreatedSince', label: 'Criada' }]);
+    if (tab === 'volumes') return head + simple('vol', res.volumes, [{ key: 'Name', label: 'Volume', render: (v, q) => `<strong class="mono">${highlight(v.Name, q)}</strong>` }, { key: 'Driver', label: 'Driver' }, { key: 'Mountpoint', label: 'Ponto de montagem', render: v => `<code class="break">${esc(v.Mountpoint || '—')}</code>` }]);
+    if (tab === 'redes') return head + simple('net', res.networks, [{ key: 'Name', label: 'Rede', render: (n, q) => `<strong>${highlight(n.Name, q)}</strong>` }, { key: 'Driver', label: 'Driver' }, { key: 'Scope', label: 'Âmbito' }, { key: 'ID', label: 'ID', render: n => `<span class="mono">${esc(n.ID)}</span>` }]);
+    return head + `<section class="panel">${UI.table({
+      id: 'containers', rows: data.containers, searchKeys: c => [c.Names, c.Image, c.ID, c.Ports], onRow: c => App.go('containers/' + c.ID),
+      filters: { get: c => c.State, options: [...new Set(data.containers.map(c => c.State))].map(s => ({ value: s, label: STATUS[s] || s })) },
+      columns: [
+        { key: 'Names', label: 'Container', render: (c, q) => `<span class="table-name">${H.tile('box', c.State === 'running' ? 'ok' : 'mute', 'sm')}<span><strong>${highlight(c.Names, q)}</strong><small class="mono">${esc(c.Image)}</small></span></span>` },
+        { key: 'State', label: 'Estado', render: c => `${badge(c.State === 'running' ? 'ok' : c.State === 'exited' ? 'bad' : 'warn', STATUS[c.State] || c.State)}<small>${esc(c.Status)}</small>` },
+        { key: 'cpu', label: 'CPU', align: 'right', sort: false, render: c => `<span class="num">${esc(st[c.Names]?.CPUPerc || '—')}</span>` },
+        { key: 'mem', label: 'Memória', align: 'right', sort: false, render: c => `<span class="num">${esc((st[c.Names]?.MemUsage || '—').split(' / ')[0])}</span>` },
+        { key: 'Ports', label: 'Portas', render: (c, q) => `<span class="break mono">${highlight(c.Ports || '—', q)}</span>` },
+        { label: '', sort: false, align: 'right', render: c => `<div class="row-actions">${c.State === 'running' ? `<button class="button tiny" data-action="container-action" data-id="${esc(c.ID)}" data-op="restart" data-name="${esc(c.Names)}">${icon('refresh')}</button><button class="button tiny danger" data-action="container-action" data-id="${esc(c.ID)}" data-op="stop" data-name="${esc(c.Names)}">${icon('stop')}</button>` : `<button class="button tiny" data-action="container-action" data-id="${esc(c.ID)}" data-op="start" data-name="${esc(c.Names)}">${icon('play')}</button>`}</div>` },
+      ], empty: H.empty('Sem containers', 'Os containers aparecem automaticamente quando existirem.', 'box'),
+    })}</section>`;
+  },
+};
+const ContainerDetail = {
+  async render(ctx) {
+    const data = await api('/containers/' + encodeURIComponent(ctx.id), { force: true }), stats = data.stats || {}, st = data.state || {};
+    const ports = Object.entries(data.ports || {}).map(([k, v]) => `${k} → ${(v || []).map(b => `${b.HostIp || '*'}:${b.HostPort}`).join(', ') || 'não publicado'}`);
+    return `<div class="crumbs"><a href="#containers">Containers</a><span class="slash">/</span><span class="mono">${esc(data.id.slice(0, 12))}</span></div><div class="page-head"><div class="row">${H.tile('box', st.Running ? 'ok' : 'mute', 'lg')}<div><h1>${esc(data.name)} ${badge(st.Running ? 'ok' : 'bad', STATUS[st.Status] || st.Status)}</h1><p class="mono">${esc(data.image)}</p></div></div><div class="head-actions">${['start', 'restart', 'stop'].map(op => H.btn({ start: 'Iniciar', restart: 'Reiniciar', stop: 'Parar' }[op], 'container-action', { start: 'play', restart: 'refresh', stop: 'stop' }[op], op === 'stop' ? 'danger' : '', `data-id="${esc(data.id)}" data-op="${op}" data-name="${esc(data.name)}" ${(op === 'start') === !!st.Running ? 'disabled' : ''}`)).join('')}</div></div>`
+      + `<div class="g-auto-s">${[['CPU', stats.CPUPerc || '—', 'reportado pelo Docker'], ['Memória', (stats.MemUsage || '—').split(' / ')[0], stats.MemUsage ? 'limite ' + (stats.MemUsage.split(' / ')[1] || '—') : 'sem dados'], ['Rede', stats.NetIO || '—', 'recebido / enviado'], ['Disco I/O', stats.BlockIO || '—', 'lido / escrito']].map(([k, v, d]) => `<div class="panel pad"><small class="muted">${k}</small><div class="stat-big">${esc(v)}</div><small class="muted">${esc(d)}</small></div>`).join('')}</div>`
+      + `<div class="row-wrap"><section class="panel half pad"><h2>Informação</h2><div class="kv-list mt">${[['ID', `<code class="break">${esc(data.id)}</code>`], ['Iniciado', st.StartedAt ? esc(new Date(st.StartedAt).toLocaleString(LOCALE)) : '—'], ['Criado', esc(data.created ? new Date(data.created).toLocaleString(LOCALE) : '—')], ['Reinícios', data.restarts ?? 0], ['Portas', ports.length ? ports.map(p => `<code>${esc(p)}</code>`).join('<br>') : '—']].map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div></section>`
+      + `<section class="panel half"><div class="panel-head"><div><h2>Volumes</h2></div></div>${data.mounts.length ? UI.table({ id: 'mounts', rows: data.mounts, search: false, footer: false, columns: [{ key: 'Source', label: 'Origem', render: m => `<code class="break">${esc(m.Source)}</code>` }, { key: 'Destination', label: 'Destino', render: m => `<code>${esc(m.Destination)}</code>` }, { key: 'RW', label: 'Acesso', render: m => badge(m.RW ? 'ok' : 'warn', m.RW ? 'Leitura/escrita' : 'Só leitura') }] }) : `<div class="panel-body">${H.empty('Sem volumes', 'Este container não tem volumes montados.', 'folder')}</div>`}</section></div>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Logs recentes</h2><p>Últimas 150 linhas</p></div><button class="button sm" data-copy="${esc(data.log || '')}">${icon('copy')}Copiar</button></div><div class="panel-body"><pre class="log">${esc(data.log || 'Sem entradas.')}</pre></div></section>`;
+  },
+};
+
+/* ---------------- services ---------------- */
+const CONFIGURABLE = { nginx: 'nginx', 'php-fpm': 'php-fpm', 'redis-server': 'redis-server' };
+const configFor = name => name.startsWith('php') && name.includes('fpm') ? 'php-fpm' : CONFIGURABLE[name];
+Pages.services = {
+  title: 'Serviços',
+  mount() { },
+  async render(ctx) {
+    const tab = ['instalados', 'catalogo', 'atualizacoes'].includes(ctx.id) ? ctx.id : 'instalados';
+    const [data, upd] = await Promise.all([api('/services/detail', { force: ctx.forced }), api('/updates').catch(() => ({ updates: [], manager: null }))]);
+    const caps = data.capabilities, svc = data.services;
+    const failed = svc.filter(s => s.active === 'failed'), active = svc.filter(s => s.active === 'active');
+    const head = `<div class="page-head"><div><span class="eyebrow">Aplicações</span><h1>Serviços</h1><p>Serviços systemd com memória, PID e reinícios; catálogo de instalação e atualizações do sistema.</p></div></div>`
+      + (!caps.systemd ? H.notice('A gestão de serviços requer Linux com systemd. O catálogo fica disponível para preparar a instalação.', 'warning') : '')
+      + `<div class="g-auto-s">${[['Ativos', active.length, 'play', 'ok'], ['Falhados', failed.length, 'x-circle', failed.length ? 'bad' : 'mute'], ['Memória total', fmt.bytes(active.reduce((a, s) => a + (s.memory || 0), 0)), 'memory', 'info'], ['Atualizações', upd.updates.length, 'download', upd.updates.some(u => u.security) ? 'warn' : 'mute']].map(([k, v, i, t]) => `<div class="panel pad row stat-card">${H.tile(i, t)}<div><div class="stat-big">${v}</div><small class="muted">${k}</small></div></div>`).join('')}</div>`
+      + `<div class="tabs" role="tablist">${[['instalados', 'Instalados', svc.length], ['catalogo', 'Catálogo', data.catalog.length], ['atualizacoes', 'Atualizações', upd.updates.length]].map(([id, l, n]) => `<a href="#services/${id}" class="${id === tab ? 'active' : ''}" role="tab">${l}<span class="count">${n}</span></a>`).join('')}</div>`;
+    if (tab === 'catalogo') {
+      const installed = { nginx: caps.nginx, certbot: caps.certbot, postgresql: svc.some(s => s.name.startsWith('postgresql')), mariadb: svc.some(s => s.name === 'mariadb' || s.name === 'mysql'), redis: svc.some(s => s.name.startsWith('redis')), fail2ban: svc.some(s => s.name === 'fail2ban'), php: svc.some(s => /^php.*fpm$/.test(s.name)) };
+      return head + `<div class="g-auto-l">${data.catalog.map(name => { const d = CATALOG[name] || [name, '', 'box']; const ok = installed[name]; return `<section class="panel pad stack"><div class="row">${H.tile(d[2], ok ? 'ok' : 'info', 'lg')}<div class="grow"><strong>${d[0]}</strong><small class="muted"> ${esc(name)}</small></div>${ok ? badge('ok', 'Instalado') : ''}</div><p class="muted">${d[1]}</p>${H.btn(ok ? 'Reinstalar / atualizar' : 'Instalar', 'install', 'download', ok ? 'sm' : 'primary sm', `data-name="${esc(name)}" ${caps.privileged ? '' : 'disabled title="Requer o painel instalado como serviço privilegiado em Linux"'}`)}</section>`; }).join('')}</div>`;
+    }
+    if (tab === 'atualizacoes') return head + `<section class="panel"><div class="panel-head"><div><h2>Pacotes por atualizar</h2><p>${esc(upd.manager || 'Sem gestor de pacotes Linux')} · cache de 10 min</p></div><div class="row">${upd.updates.some(u => u.security) ? H.btn('Só segurança', 'upgrade', 'shield', 'sm', 'data-security="1"') : ''}${upd.updates.length ? H.btn('Atualizar tudo', 'upgrade', 'download', 'primary sm') : ''}</div></div>${UI.table({ id: 'updates', rows: upd.updates, filters: { get: u => u.security ? 'sec' : 'normal', options: [{ value: 'sec', label: 'Segurança' }, { value: 'normal', label: 'Normais' }] }, columns: [{ key: 'package', label: 'Pacote', render: (u, q) => `<strong class="mono">${highlight(u.package, q)}</strong>` }, { key: 'current', label: 'Atual', render: u => `<code>${esc(u.current || '—')}</code>` }, { key: 'new', label: 'Nova', render: u => `<code>${esc(u.new)}</code>` }, { key: 'security', label: 'Tipo', render: u => u.security ? badge('warn', 'Segurança') : badge('mute', 'Normal') }], empty: H.empty('Sistema atualizado', 'Não há pacotes por atualizar.', 'check-circle') })}</section>`;
+    return head + (svc.length ? `<section class="panel">${UI.table({
+      id: 'services', rows: svc, searchPlaceholder: 'Pesquisar serviços…', searchKeys: s => [s.name, s.description], sort: ['memory', 'desc'],
+      filters: { get: s => s.active === 'failed' ? 'failed' : s.manageable ? (s.active === 'active' ? 'active' : 'stopped') : 'readonly', options: [{ value: 'active', label: 'Ativos' }, { value: 'stopped', label: 'Parados' }, { value: 'failed', label: 'Falhados' }, { value: 'readonly', label: 'Só leitura' }] },
+      columns: [
+        { key: 'name', label: 'Serviço', render: (s, q) => `<span class="table-name"><span class="sdot ${s.active === 'active' ? '' : s.active === 'failed' ? 'bad' : 'mute'}"></span><span><strong>${highlight(s.name, q)}</strong><small>${highlight(s.description, q)}</small></span></span>` },
+        { key: 'active', label: 'Estado', render: s => `${badge(s.active === 'active' ? 'ok' : s.active === 'failed' ? 'bad' : 'mute', STATUS[s.active] || s.active)}<small>${esc(s.enabled || '')}</small>` },
+        { key: 'memory', label: 'Memória', align: 'right', sort: s => s.memory || 0, render: s => `<span class="num">${s.memory ? fmt.bytes(s.memory) : '—'}</span>` },
+        { key: 'pid', label: 'PID', align: 'right', render: s => s.pid ? `<button class="file-link" data-action="process" data-pid="${s.pid}">${s.pid}</button>` : '—' },
+        { key: 'restarts', label: 'Reinícios', align: 'right', render: s => s.restarts ? badge('warn', s.restarts) : '0' },
+        { label: '', sort: false, align: 'right', render: s => `<div class="row-actions">${configFor(s.name) ? `<button class="button tiny" data-action="config-edit" data-name="${esc(configFor(s.name))}">${icon('file')}Config</button>` : ''}<button class="icon-button" data-action="service-logs" data-name="${esc(s.name)}" title="Journal" aria-label="Journal">${icon('terminal')}</button>${s.manageable && s.name !== 'xdc-panel' ? (s.active === 'active' ? `<button class="icon-button" data-action="service" data-name="${esc(s.name)}" data-op="restart" title="Reiniciar" aria-label="Reiniciar">${icon('refresh')}</button><button class="icon-button" data-action="service" data-name="${esc(s.name)}" data-op="stop" title="Parar" aria-label="Parar">${icon('stop')}</button>` : `<button class="icon-button" data-action="service" data-name="${esc(s.name)}" data-op="start" title="Iniciar" aria-label="Iniciar">${icon('play')}</button>`) : ''}</div>` },
+      ],
+    })}</section>` : `<section class="panel">${H.empty('Serviços indisponíveis neste ambiente', 'Instala o painel no Linux para descobrir os serviços.', 'layers', '<a class="button sm" href="#services/catalogo">Ver catálogo</a>')}</section>`);
+  },
+};
+
+/* ---------------- domains & SSL ---------------- */
+const TARGET_LABEL = { folder: 'Pasta', site: 'Projeto', proxy: 'Aplicação local', redirect: 'Redirecionamento' };
+const DomainCols = [
+  { key: 'name', label: 'Domínio', render: (d, q) => `<span class="table-name">${H.tile(d.kind === 'subdomain' ? 'globe' : d.external ? 'link' : 'globe', d.kind === 'subdomain' ? 'info' : d.external ? 'ok' : 'info', 'sm')}<span><strong>${highlight(d.name, q)}</strong><small>${d.kind === 'subdomain' ? 'Subdomínio de ' + esc(d.zone) : d.external ? 'Externo' : 'Principal do projeto'}${d.www ? ' · + www' : ''}</small></span></span>` },
+  { key: 'site', label: 'Aponta para', render: d => d.kind === 'subdomain' ? `<span class="badge plain">${esc(TARGET_LABEL[d.target] || d.target)}</span><small class="mono break">${esc(d.target === 'folder' ? d.path : d.target === 'site' ? d.site : d.target === 'proxy' ? '127.0.0.1:' + d.port : d.redirect)}</small>` : d.site ? `<a class="section-link" href="#sites/${esc(d.site)}">${esc(d.site_name || d.site)}</a><small class="mono">${esc(d.path || '')}</small>` : '—' },
+  { key: 'status', label: 'Estado', render: d => d.status === 'pending' ? badge('warn', 'A configurar') : d.status === 'failed' ? badge('bad', 'Falhou') : badge('ok', 'Ativo') },
+  { key: 'certificate', label: 'SSL', sort: d => d.certificate?.days ?? -1, render: d => d.certificate ? badge(d.certificate.days < 21 ? 'warn' : 'ok', `${d.certificate.days} dias`) : badge('mute', 'Sem HTTPS') },
+  { label: '', sort: false, align: 'right', render: d => `<div class="row-actions"><a class="icon-button" href="http://${esc(d.name)}" target="_blank" rel="noopener" title="Abrir" aria-label="Abrir">${icon('external')}</a><button class="icon-button" data-action="domain-check" data-domain="${esc(d.name)}" title="Verificar DNS" aria-label="Verificar DNS">${icon('search')}</button>${d.kind === 'subdomain' && !d.certificate ? `<button class="icon-button" data-action="sub-https" data-domain="${esc(d.name)}" title="Emitir HTTPS" aria-label="Emitir HTTPS">${icon('lock')}</button>` : ''}${d.kind === 'subdomain' || d.external ? `<button class="icon-button danger" data-action="domain-delete" data-domain="${esc(d.name)}" title="Remover" aria-label="Remover">${icon('trash')}</button>` : ''}</div>` },
+];
+Pages.domains = {
+  title: 'Domínios e SSL',
+  async render(ctx) {
+    const tab = ['principais', 'dominios', 'certificados', 'dns'].includes(ctx.id) ? ctx.id : 'principais';
+    const [d, certs, zones, net] = await Promise.all([api('/domains', { force: ctx.forced }), api('/certificates').catch(() => []), api('/zones', { force: true }).catch(() => ({ zones: [], server_ips: [] })), api('/network').catch(() => ({}))]);
+    ZONES = zones.zones;
+    const expiring = certs.filter(c => c.days != null && c.days < 21).length, subs = d.domains.filter(x => x.kind === 'subdomain');
+    const head = `<div class="page-head"><div><span class="eyebrow">Rede</span><h1>Domínios e SSL</h1><p>Liga o teu domínio principal uma vez e cria subdomínios num só passo — DNS, pasta, Nginx e HTTPS tratados pelo painel. Também ligas domínios de qualquer fornecedor a um projeto.</p></div><div class="head-actions">${H.btn('Ligar domínio externo', 'domain-connect', 'link')}${H.btn('Criar subdomínio', 'sub-new', 'plus', 'primary', zones.zones.length ? '' : 'disabled title="Liga primeiro um domínio principal"')}</div></div>`
+      + `<div class="g-auto-s">${[['Domínios principais', zones.zones.length, 'globe', 'info'], ['Subdomínios', subs.length, 'layers', 'ok'], ['Certificados', certs.length, 'lock', 'ok'], ['A expirar < 21 d', expiring, 'warning', expiring ? 'warn' : 'mute']].map(([k, v, i, t]) => `<div class="panel pad row stat-card">${H.tile(i, t)}<div><div class="stat-big">${v}</div><small class="muted">${k}</small></div></div>`).join('')}</div>`
+      + `<div class="tabs" role="tablist">${[['principais', 'Domínios principais', zones.zones.length], ['dominios', 'Todos os domínios', d.domains.length], ['certificados', 'Certificados', certs.length], ['dns', 'DNS avançado']].map(([id, l, n]) => `<a href="#domains/${id}" class="${id === tab ? 'active' : ''}" role="tab">${l}${n != null ? `<span class="count">${n}</span>` : ''}</a>`).join('')}</div>`;
+    if (tab === 'principais') {
+      if (!zones.zones.length) return head + `<section class="panel zone-empty"><div class="zone-hero">${H.tile('globe', 'info', 'lg')}<h2>Liga o teu domínio principal</h2><p class="muted">Como num alojamento gerido: depois de ligado (ex.: <code>xdeltacore.com</code>), crias <code>loja.xdeltacore.com</code>, <code>api.xdeltacore.com</code>… diretamente aqui, sem voltares ao painel do registo do domínio.</p>${H.btn('Ligar domínio principal', 'zone-new', 'plus', 'primary')}</div><div class="g-2 zone-modes"><div class="panel pad stack">${H.tile('cloud', 'warn')}<strong>Cloudflare (recomendado)</strong><small class="muted">Os nameservers do domínio apontam para a Cloudflare e o painel usa um API Token limitado à zona para criar e remover registos automaticamente. Também dá proxy/CDN e proteção DDoS opcionais.</small></div><div class="panel pad stack">${H.tile('globe', 'info')}<strong>Wildcard em qualquer fornecedor</strong><small class="muted">Crias uma única vez <code>*.dominio A ${esc(zones.server_ips[0] || 'IP do servidor')}</code> no teu fornecedor (Hostinger, GoDaddy, PTisp…). A partir daí, todos os subdomínios chegam ao servidor e o painel só configura Nginx e HTTPS.</small></div></div></section>`;
+      return head + `<div class="site-grid">${zones.zones.map(z => `<article class="panel site-card"><div class="site-main"><div class="row">${H.tile(z.mode === 'cloudflare' ? 'cloud' : 'globe', z.mode === 'cloudflare' ? 'warn' : 'info', 'lg')}<div class="grow2"><strong class="truncate">${esc(z.name)}</strong><small class="muted">${z.mode === 'cloudflare' ? 'Cloudflare · DNS automático' : 'Wildcard no fornecedor'}</small></div>${z.mode === 'cloudflare' ? badge(z.status === 'active' ? 'ok' : 'warn', z.status === 'active' ? 'Ativa' : esc(z.status || 'pendente')) : badge(z.wildcard ? 'ok' : 'warn', z.wildcard ? 'Wildcard OK' : 'Wildcard por criar')}</div><div class="stat-strip mt"><div><small>Subdomínios</small><strong>${z.subdomains}</strong></div><div><small>Wildcard</small><strong>${z.wildcard ? 'Sim' : 'Não'}</strong></div><div><small>Ligado</small><strong>${fmt.ago(z.created)}</strong></div></div>${!z.wildcard ? H.notice(z.mode === 'cloudflare' ? 'Cada subdomínio recebe o seu registo A. Opcional: cria um wildcard para resposta imediata.' : `Cria no fornecedor o registo <code>*.${esc(z.name)}</code> tipo A → <code>${esc(zones.server_ips[0] || 'IP do servidor')}</code> e verifica.`, 'warning') : ''}</div><div class="site-actions">${H.btn('Verificar', 'zone-check', 'refresh', 'sm', `data-zone="${esc(z.name)}"`)}${z.mode === 'cloudflare' && !z.wildcard ? H.btn('Criar wildcard', 'zone-wildcard', 'sparkles', 'sm', `data-zone="${esc(z.name)}"`) : ''}${H.btn('Remover', 'zone-delete', 'trash', 'sm danger', `data-zone="${esc(z.name)}" ${z.subdomains ? 'disabled title="Remove primeiro os subdomínios"' : ''}`)}${H.btn('Novo subdomínio', 'sub-new', 'plus', 'primary sm', `data-zone="${esc(z.name)}"`)}</div></article>`).join('')}<button type="button" class="panel site-card new-card" data-action="zone-new">${H.tile('plus', 'info', 'lg')}<strong>Ligar outro domínio</strong><small class="muted">Cloudflare ou wildcard</small></button></div>`
+        + (subs.length ? `<section class="panel"><div class="panel-head"><div><h2>Subdomínios</h2><p>Cada um com vhost próprio <code>xdc-sub--&lt;nome&gt;.conf</code>.</p></div></div>${UI.table({ id: 'subs', rows: subs, footer: false, columns: DomainCols })}</section>` : '')
+        + H.notice(`IP público deste servidor: <code>${esc(zones.server_ips.join(', ') || 'não detetado — define XDC_PUBLIC_IPS')}</code> · pasta base dos subdomínios <code>${esc(zones.www_root)}</code>`);
+    }
+    if (tab === 'certificados') return head + `<section class="panel">${UI.table({ id: 'certs', rows: certs, sort: ['days', 'asc'], columns: [{ key: 'name', label: 'Certificado', render: (c, q) => `<strong class="mono">${highlight(c.name, q)}</strong><small>${esc(c.domains.join(', '))}</small>` }, { key: 'issuer', label: 'Emissor' }, { key: 'days', label: 'Validade', render: c => `${badge(c.days < 7 ? 'bad' : c.days < 21 ? 'warn' : 'ok', c.days + ' dias')}<small>${fmt.date(c.expires)}</small>` }, { label: '', sort: false, align: 'right', render: c => `<button class="button tiny" data-action="cert-renew" data-name="${esc(c.name)}">${icon('refresh')}Renovar</button>` }], empty: H.empty('Sem certificados', 'Ativa HTTPS num site, subdomínio ou domínio ligado.', 'lock') })}</section>`;
+    if (tab === 'dns') {
+      let records = [], err = '';
+      if (net.cloudflare_configured) { try { records = await api('/cloudflare/records'); } catch (e) { err = e.message; } }
+      return head + `<section class="panel"><div class="panel-head"><div><h2>Registos DNS · Cloudflare (zona única)</h2><p>${net.cloudflare_configured ? 'zona ' + esc(String(net.zone_id).slice(0, 8)) + '…' : 'Integração avançada para gerir registos manualmente.'}</p></div><div class="row">${net.cloudflare_configured ? H.btn('Novo registo', 'dns-record', 'plus', 'primary sm') + H.btn('Reconfigurar', 'cloudflare', 'settings', 'sm') : H.btn('Ligar Cloudflare', 'cloudflare', 'cloud', 'primary sm')}</div></div>${!net.cloudflare_configured ? `<div class="panel-body">${H.empty('Cloudflare não ligada', 'Para subdomínios automáticos usa "Domínios principais". Aqui geres registos manualmente.', 'cloud')}</div>` : err ? `<div class="panel-body">${H.notice(esc(err), 'danger')}</div>` : UI.table({ id: 'dns', rows: records, searchKeys: r => [r.name, r.content, r.type], columns: [{ key: 'type', label: 'Tipo', render: r => `<span class="badge plain">${esc(r.type)}</span>` }, { key: 'name', label: 'Nome', render: (r, q) => `<strong>${highlight(r.name, q)}</strong>` }, { key: 'content', label: 'Destino', render: (r, q) => `<span class="break mono">${highlight(r.content, q)}</span>` }, { key: 'proxied', label: 'Proxy', render: r => r.proxied ? badge('warn', 'Cloudflare') : badge('mute', 'DNS only') }, { key: 'ttl', label: 'TTL', align: 'right', render: r => r.ttl === 1 ? 'Auto' : esc(r.ttl) }] })}</section>`;
+    }
+    return head + `<section class="panel">${UI.table({ id: 'domains', rows: d.domains, columns: DomainCols, filters: { get: x => x.kind === 'subdomain' ? 'sub' : x.external ? 'ext' : 'site', options: [{ value: 'sub', label: 'Subdomínios' }, { value: 'ext', label: 'Externos' }, { value: 'site', label: 'De projetos' }] }, empty: H.empty('Sem domínios', 'Cria um projeto, um subdomínio ou liga um domínio externo.', 'globe') })}</section>`
+      + H.notice(`Endereço público deste servidor: <code>${esc(d.server_ips.join(', ') || 'não detetado')}</code>.`);
+  },
+};
+
+/* Main domain connection */
+const ZoneWizard = {
+  open() {
+    const st = { name: '', mode: 'cloudflare', token: '' };
+    UI.wizard({
+      title: 'Ligar domínio principal', eyebrow: 'Domínios e SSL', icon: 'globe', submitLabel: 'Ligar domínio', state: st,
+      steps: [
+        { title: 'Domínio', render: s => `<h3 class="wtitle">Qual é o teu domínio principal?</h3><div class="form-grid">${W.field('name', 'Domínio', W.input(s, 'name', 'placeholder="xdeltacore.com" class="mono"'), 'Sem http:// nem www.', 'wide')}</div><h3 class="wtitle mt">Como é gerido o DNS?</h3>${W.cards(s, 'mode', [{ value: 'cloudflare', label: 'Cloudflare', icon: 'cloud', tone: 'warn', description: 'O painel cria os registos automaticamente.', badge: 'Recomendado', badgeTone: 'ok' }, { value: 'wildcard', label: 'Outro fornecedor', icon: 'globe', description: 'Crias um registo *.domínio uma única vez.' }])}`,
+          validate: s => { s.name = (s.name || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, ''); return DOMAIN_RE.test(s.name) ? null : { name: 'Domínio inválido.' }; } },
+        { title: 'Ligação', render: s => s.mode === 'cloudflare'
+            ? `<h3 class="wtitle">API Token da Cloudflare</h3>${H.notice(`Na Cloudflare: <strong>My Profile → API Tokens → Create Token → "Edit zone DNS"</strong>, com <code>Zone · DNS · Edit</code> e <code>Zone · Zone · Read</code>, limitado à zona <code>${esc(s.name)}</code>. O token fica guardado apenas no servidor.`)}<div class="form-grid">${W.field('token', 'API Token', `<input type="password" data-s="token" value="${esc(s.token)}" autocomplete="off" class="mono" placeholder="Token da zona">`, '', 'wide')}</div>`
+            : `<h3 class="wtitle">Cria o registo wildcard</h3><p class="muted">No painel DNS do teu fornecedor, adiciona:</p><div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Nome</th><th>Valor</th><th></th></tr></thead><tbody>${(s.ips || []).filter(ip => !ip.includes(':')).map(ip => `<tr><td><span class="badge plain">A</span></td><td class="mono">*</td><td class="mono">${esc(ip)}</td><td class="right"><button type="button" class="button tiny" data-copy="${esc(ip)}">${icon('copy')}</button></td></tr>`).join('') || '<tr><td colspan="4">IP público não detetado. Define XDC_PUBLIC_IPS.</td></tr>'}</tbody></table></div>${H.notice('Mantém os registos existentes (site principal, email/MX). O wildcard só se aplica a nomes que não tenham registo próprio. Ao ligar, o painel testa um subdomínio aleatório nos resolvers públicos.', 'warning')}`,
+          mount: async (body, s, ctl) => { if (s.mode === 'wildcard' && !s.ips) { s.ips = (await api('/zones').catch(() => ({ server_ips: [] }))).server_ips; ctl.redraw(); } },
+          validate: s => s.mode === 'cloudflare' && (s.token || '').trim().length < 20 ? { token: 'Indica o token.' } : null },
+      ],
+      async onSubmit(s) { const z = await post('/zones', { name: s.name, mode: s.mode, token: s.token }); ZONES = null; UI.toast(z.mode === 'wildcard' && !z.wildcard ? 'Ligado. O wildcard ainda não responde — volta a verificar depois de criares o registo.' : 'Domínio principal ligado.', { type: z.wildcard || z.mode === 'cloudflare' ? 'success' : 'warning', title: z.name }); App.go('domains/principais'); App.rerender(); },
+    });
+  },
+};
+
+/* One-step subdomain creation */
+const SubdomainWizard = {
+  async open(zone = '', site = '') {
+    await loadZones();
+    if (!ZONES.length) { UI.toast('Liga primeiro um domínio principal.', { type: 'warning' }); ZoneWizard.open(); return; }
+    if (!App.sites.length) { try { App.sites = (await api('/sites')).sites; } catch { } }
+    const st = { zone: zone || ZONES[0].name, sub: '', target: site ? 'site' : 'folder', path: '', site: site || App.sites[0]?.id || '', port: null, redirect: '', https: true, php: false, proxied: false };
+    UI.wizard({
+      title: 'Criar subdomínio', eyebrow: 'Domínios e SSL', icon: 'globe', submitLabel: 'Criar subdomínio', state: st,
+      steps: [
+        { title: 'Nome', render: s => `<h3 class="wtitle">Nome do subdomínio</h3><div class="form-grid">${W.field('sub', 'Subdomínio', `<div class="input-group">${W.input(s, 'sub', 'placeholder="loja" class="mono"')}<span class="addon after">.</span>${W.select(s, 'zone', ZONES.map(z => [z.name, z.name]))}</div>`, '', 'wide')}<div class="wide"><span class="hud-label">Endereço</span><div class="url-preview">${icon('lock')}<span>https://${esc((s.sub || 'nome') + '.' + s.zone)}</span></div></div></div>`,
+          onInput: (k, s) => { const p = $('.url-preview span'); if (p) p.textContent = `https://${(s.sub || 'nome').toLowerCase()}.${s.zone}`; },
+          validate: s => { s.sub = (s.sub || '').trim().toLowerCase(); return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(s.sub) && s.sub !== 'www' ? null : { sub: 'Usa letras minúsculas, números e hífen (ex.: loja).' }; } },
+        { title: 'Destino', render: s => `<h3 class="wtitle">Para onde aponta?</h3>${W.cards(s, 'target', [{ value: 'folder', label: 'Pasta', icon: 'folder', description: 'Ficheiros servidos pelo Nginx (HTML/PHP), como num alojamento.' }, { value: 'site', label: 'Projeto', icon: 'rocket', description: 'Um site ou app já criado no painel.', disabled: !App.sites.length }, { value: 'proxy', label: 'Aplicação local', icon: 'route', description: 'Algo a correr numa porta (Node, Docker…).' }, { value: 'redirect', label: 'Redirecionar', icon: 'external', description: 'Envia para outro endereço (301).' }])}<div class="form-grid mt">${s.target === 'folder' ? `<div class="picked wide">${icon('folder')}<div class="grow2"><strong class="mono break">${esc(s.path || `Nova pasta: /srv/xdc/www/${s.sub}.${s.zone}/public_html`)}</strong><small class="muted">${s.path ? 'Pasta existente' : 'Criada automaticamente com uma página inicial'}</small></div><button type="button" class="button" data-pick-folder>${icon('folder')}Escolher pasta</button>${s.path ? `<button type="button" class="button" data-clear-folder>Usar pasta nova</button>` : ''}</div>${W.toggle(s, 'php', 'Ativar PHP nesta pasta (PHP-FPM)')}` : s.target === 'site' ? W.field('site', 'Projeto', W.select(s, 'site', App.sites.map(x => [x.id, `${x.name} · ${x.domain}`])), '', 'wide') : s.target === 'proxy' ? W.field('port', 'Porta local', W.input(s, 'port', 'type="number" min="1" max="65535" placeholder="3000"'), 'A aplicação deve escutar em 127.0.0.1.') : W.field('redirect', 'Redirecionar para', W.input(s, 'redirect', 'placeholder="https://xdeltacore.com/loja" class="mono"'), '', 'wide')}</div>`,
+          mount: (body, s, ctl) => { $('[data-pick-folder]', body)?.addEventListener('click', async () => { const r = await Explorer.pick({ start: s.path, title: 'Pasta do subdomínio' }); if (r) { s.path = r.path; if (r.detected?.runtime === 'php') s.php = true; ctl.redraw(); } }); $('[data-clear-folder]', body)?.addEventListener('click', () => { s.path = ''; ctl.redraw(); }); },
+          validate: s => s.target === 'proxy' && !(s.port >= 1 && s.port <= 65535) ? { port: 'Porta inválida.' } : s.target === 'redirect' && !/^https?:\/\/[^\s]+$/.test(s.redirect || '') ? { redirect: 'URL inválido.' } : s.target === 'site' && !s.site ? { _: 'Escolhe um projeto.' } : null },
+        { title: 'HTTPS', render: s => { const z = ZONES.find(x => x.name === s.zone); return `<h3 class="wtitle">Segurança e DNS</h3><div class="form-grid">${W.toggle(s, 'https', 'Emitir certificado Let’s Encrypt e redirecionar para HTTPS', 'O painel espera que o DNS chegue ao servidor antes de pedir o certificado.')}${z?.mode === 'cloudflare' ? W.toggle(s, 'proxied', 'Passar pelo proxy da Cloudflare (CDN, oculta o IP)') : ''}</div>${kvRows([['Endereço', `<code>https://${esc(s.sub + '.' + s.zone)}</code>`], ['DNS', z?.mode === 'cloudflare' ? (z.wildcard && !s.proxied ? 'Coberto pelo wildcard' : 'Registo A criado automaticamente na Cloudflare') : z?.wildcard ? 'Coberto pelo wildcard' : 'Wildcard por confirmar — cria o registo A no fornecedor'], ['Destino', esc(TARGET_LABEL[s.target])], ['Nginx', `<code>xdc-sub--${esc(s.sub + '.' + s.zone)}.conf</code>`]])}`; } },
+      ],
+      async onSubmit(s) {
+        const r = await post(`/zones/${encodeURIComponent(s.zone)}/subdomains`, { sub: s.sub, target: s.target, path: s.path, site: s.site, port: s.port ? Number(s.port) : null, redirect: s.redirect, https: !!s.https, php: !!s.php, proxied: !!s.proxied });
+        if (r.job_id) { Jobs.track(r.job_id, `Criar ${s.sub}.${s.zone}`); Jobs.open(r.job_id); }
+        App.refreshSoon();
+      },
+    });
+  },
+};
+
+/* Connect wizard: domain → records at provider → target site → propagation → HTTPS. */
+const DomainWizard = {
+  async open(site = '') {
+    const sites = App.sites.length ? App.sites : (await api('/sites')).sites;
+    if (!sites.length) { UI.toast('Cria primeiro um site para onde o domínio vai apontar.', { type: 'warning' }); return; }
+    const st = { step: 0, domain: '', site: site || sites[0].id, www: true, https: true, email: '', info: null, prop: null };
+    const h = UI.dialog({ title: 'Ligar domínio externo', eyebrow: 'Domínios e SSL', icon: 'link', size: 'lg', body: '', footer: `<span class="left faint" data-wl></span><button class="button" data-wb>Cancelar</button><button class="button primary" data-wn>Continuar</button>` });
+    const steps = ['Domínio', 'Registos DNS', 'Destino', 'Propagação', 'HTTPS'];
+    const draw = () => {
+      const bar = `<div class="steps">${steps.map((t, i) => `<div class="step ${i < st.step ? 'done' : i === st.step ? 'current' : ''}">${t}</div>`).join('')}</div>`;
+      const v = [
+        () => `<label class="field">Domínio que já tens registado<input data-w="domain" value="${esc(st.domain)}" placeholder="omeunegocio.pt" autocomplete="off" spellcheck="false"><span class="help">Sem http:// nem www. Funciona com Squarespace, GoDaddy, OVH, Namecheap, PTisp, Cloudflare…</span></label><p class="form-error" data-we hidden></p>`,
+        () => { const i = st.info; return `<div class="row mb">${H.tile('globe', 'info')}<div><strong>${esc(i.domain)}</strong><small class="muted"> · DNS em ${esc(i.provider?.name || 'fornecedor desconhecido')}</small></div></div>${H.notice(esc(i.guide))}<div class="table-wrap mt"><table><thead><tr><th>Tipo</th><th>Nome / host</th><th>Valor</th><th></th></tr></thead><tbody>${i.records.map(r => `<tr><td><span class="badge plain">${r.type}</span></td><td class="mono">${esc(r.host)}</td><td class="mono">${esc(r.value)}</td><td class="right"><button class="button tiny" data-copy="${esc(r.value)}">${icon('copy')}</button></td></tr>`).join('')}</tbody></table></div><div class="kv-list mt">${[['Nameservers', i.nameservers.join(', ') || '—'], ['A atual', i.current.A.join(', ') || '—'], ['www atual', i.current.www.join(', ') || '—'], ['MX (email, manter)', i.current.MX.join(', ') || '—']].map(([k, val]) => `<div><span>${k}</span><strong class="mono">${esc(val)}</strong></div>`).join('')}</div>`; },
+        () => `<label class="field">Projeto de destino<select data-w="site">${sites.map(s => `<option value="${esc(s.id)}" ${s.id === st.site ? 'selected' : ''}>${esc(s.name)} · ${esc(s.domain)}</option>`).join('')}</select><span class="help">O domínio serve apenas a pasta pública deste projeto (ou o proxy da app Node.js).</span></label><label class="check field"><span class="switch"><input type="checkbox" data-w="www" ${st.www ? 'checked' : ''}><span></span></span><span>Incluir também www.${esc(st.domain)}</span></label>`,
+        () => { const p = st.prop; return p ? `<div class="g-2">${p.resolvers.map(r => `<div class="resolver row"><span class="sdot ${r.ok ? '' : r.error ? 'mute' : 'warn'}"></span><div class="grow"><strong>${esc(r.resolver)}</strong><small class="muted mono"> ${esc(r.answer.join(', ') || (r.error ? 'erro' : 'sem resposta'))}</small></div>${r.ok ? badge('ok', 'OK') : badge('warn', 'Ainda não')}</div>`).join('')}</div><div class="mt">${p.all_ok ? H.notice(`Propagado para <code>${esc(p.server_ips.join(', '))}</code>. Podes continuar.`, 'success') : H.notice('A propagação pode demorar de minutos a algumas horas. Podes continuar: o XDC aguarda a propagação antes de pedir o certificado.', 'warning')}</div><button class="button sm mt" data-wr>${icon('refresh')}Verificar novamente</button>` : '<div class="typing"><i></i><i></i><i></i></div> A consultar resolvers públicos…'; },
+        () => `<label class="check field"><span class="switch"><input type="checkbox" data-w="https" ${st.https ? 'checked' : ''}><span></span></span><span>Emitir certificado Let’s Encrypt (HTTPS)</span></label><label class="field">Email para avisos do certificado<input type="email" data-w="email" value="${esc(st.email)}" placeholder="admin@${esc(st.domain)}"></label><div class="kv-list mt">${[['Domínio', st.domain + (st.www ? ' + www' : '')], ['Destino', sites.find(s => s.id === st.site)?.name || st.site], ['Vhost', `xdc-${st.site}--${st.domain}.conf`]].map(([k, val]) => `<div><span>${k}</span><strong class="mono">${esc(val)}</strong></div>`).join('')}</div><p class="form-error" data-we hidden></p>`,
+      ];
+      h.setBody(bar + v[st.step]());
+      setText($('[data-wl]', h.el), `Passo ${st.step + 1} de ${steps.length}`);
+      $('[data-wb]', h.el).textContent = st.step ? 'Anterior' : 'Cancelar';
+      $('[data-wn]', h.el).innerHTML = st.step === steps.length - 1 ? `${icon('link')}Ligar domínio` : `Continuar ${icon('arrow-right')}`;
+      $('[data-wr]', h.el)?.addEventListener('click', propagate);
+      $('[data-w]', h.el)?.focus();
+    };
+    const read = () => $$('[data-w]', h.el).forEach(el => st[el.dataset.w] = el.type === 'checkbox' ? el.checked : el.value.trim().toLowerCase());
+    const fail = msg => { const e = $('[data-we]', h.el); if (e) { e.textContent = msg; e.hidden = false; } else UI.toast(msg, { type: 'error' }); };
+    const propagate = async () => { st.prop = null; draw(); try { st.prop = await api('/domains/propagation?domain=' + encodeURIComponent(st.domain), { force: true }); } catch (e) { st.prop = { resolvers: [], all_ok: false, server_ips: [] }; UI.toast(e.message, { type: 'error' }); } if (st.step === 3) draw(); };
+    h.el.addEventListener('click', e => { const c = e.target.closest('[data-copy]'); if (c) copyText(c.dataset.copy); });
+    $('[data-wb]', h.el).onclick = () => { read(); if (!st.step) h.close(); else { st.step--; draw(); } };
+    $('[data-wn]', h.el).onclick = async () => {
+      read(); const btn = $('[data-wn]', h.el); btn.classList.add('is-busy'); btn.disabled = true;
+      try {
+        if (st.step === 0) { st.domain = st.domain.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, ''); if (!DOMAIN_RE.test(st.domain)) throw Error('Domínio inválido (ex.: omeunegocio.pt).'); st.info = await api('/domains/inspect?domain=' + encodeURIComponent(st.domain), { force: true }); }
+        if (st.step === 4) {
+          if (st.https && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(st.email)) throw Error('Indica um email válido para o certificado.');
+          const r = await post('/domains/connect', { domain: st.domain, site: st.site, www: st.www, https: st.https, email: st.email });
+          h.close(); if (r.job_id) { Jobs.track(r.job_id, 'Ligar ' + st.domain); Jobs.open(r.job_id); } else UI.toast('Domínio ligado.', { type: 'success' });
+          App.refreshSoon(); return;
+        }
+        st.step++; draw(); if (st.step === 3) propagate();
+      } catch (e) { fail(e.message); }
+      finally { btn.classList.remove('is-busy'); btn.disabled = false; }
+    };
+    draw();
+  },
+};
+
+Object.assign(ACTIONS, {
+  'db-drop': el => { const c = App.ctx.state.current; const eng = engineKey(c.engine); operation({ title: 'Eliminar tabela', danger: true, confirmLabel: 'Eliminar tabela', icon: 'trash', typeToConfirm: el.dataset.table, message: `A tabela <strong>${esc(el.dataset.table)}</strong> de <strong>${esc(c.name)}</strong> será eliminada.`, details: ['É feito um dump de segurança da tabela antes de eliminar.', 'As aplicações que usam esta tabela podem falhar.'], request: () => api(`/db/${eng}/${encodeURIComponent(c.name)}/tables/${encodeURIComponent(el.dataset.table)}`, { method: 'DELETE', body: JSON.stringify({ confirm: el.dataset.table }) }), success: 'Tabela eliminada; backup guardado.' }); },
+  'db-new-table': () => { const c = App.ctx.state.current; const pg = engineKey(c.engine) === 'postgresql'; DbState.sql = pg ? 'CREATE TABLE nova_tabela (\n  id bigserial PRIMARY KEY,\n  nome text NOT NULL,\n  criado_em timestamptz NOT NULL DEFAULT now()\n);' : 'CREATE TABLE nova_tabela (\n  id BIGINT AUTO_INCREMENT PRIMARY KEY,\n  nome VARCHAR(255) NOT NULL,\n  criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP\n);'; DbState.write = true; DbState.result = null; App.go(`databases/${engineKey(c.engine)}~${encodeURIComponent(c.name)}?tab=sql`); UI.toast('Revê o SQL e executa com escrita ativa.', { type: 'info' }); },
+  'db-edit-row': el => {
+    const c = App.ctx.state.current, eng = engineKey(c.engine), t = App.ctx.state.table, row = t.data.rows[Number(el.dataset.i)];
+    const pk = t.cols.find(x => /PRI|PRIMARY|p/i.test(x.keys || '')).name, pki = t.data.columns.indexOf(pk);
+    UI.form({ title: 'Editar linha', eyebrow: `${t.name} · ${pk} = ${row[pki]}`, icon: 'edit', size: 'lg', submitLabel: 'Gerar UPDATE', footnote: 'O SQL é mostrado para revisão antes de executar.',
+      fields: t.data.columns.map((col, i) => ({ name: 'c' + i, label: col, value: row[i], readonly: col === pk, mono: true, help: t.cols.find(x => x.name === col)?.type })),
+      onSubmit(v) {
+        const sets = t.data.columns.map((col, i) => col !== pk && v['c' + i] !== row[i] ? `${sqlId(eng, col)} = ${sqlLit(v['c' + i])}` : null).filter(Boolean);
+        if (!sets.length) { UI.toast('Sem alterações.', { type: 'info' }); return; }
+        DbState.sql = `UPDATE ${sqlId(eng, t.name)}\nSET ${sets.join(',\n    ')}\nWHERE ${sqlId(eng, pk)} = ${sqlLit(row[pki])};`; DbState.write = true; DbState.result = null;
+        App.go(`databases/${eng}~${encodeURIComponent(c.name)}?tab=sql`);
+      } });
+  },
+  'db-run': async el => {
+    const c = App.ctx.state.current; DbState.sql = $('#db-sql').value; DbState.write = $('#db-write').checked;
+    if (!DbState.sql.trim()) return;
+    if (DbState.write && !(await UI.confirm({ title: 'Executar com escrita', danger: true, confirmLabel: 'Executar', message: 'Esta consulta pode alterar dados de forma permanente.', details: [`<code>${esc(DbState.sql.slice(0, 160))}${DbState.sql.length > 160 ? '…' : ''}</code>`] }))) return;
+    el.classList.add('is-busy'); el.disabled = true;
+    try { DbState.result = await post(`/db/${engineKey(c.engine)}/${encodeURIComponent(c.name)}/query`, { sql: DbState.sql, write: DbState.write }); } catch (e) { DbState.result = { error: e.message }; }
+    const body = $('#db-body'); if (body) { body.innerHTML = DbTabs.sql(); hydrate(body); }
+  },
+  'db-export': () => { const r = DbState.result; downloadFile(toCSV(r.rows, r.columns.map((c, i) => [x => x[i], c])), 'consulta.csv', 'text/csv'); },
+  'config-edit': async el => {
+    const name = el.dataset.name; let cfg;
+    try { cfg = await api('/config/' + name, { force: true }); } catch (e) { UI.toast(e.message, { type: 'error' }); return; }
+    UI.form({ title: 'Configuração ' + name, eyebrow: cfg.path, icon: 'file', size: 'lg', drawer: true, submitLabel: 'Validar e aplicar',
+      intro: H.notice(`É criada uma cópia de segurança antes de guardar. ${cfg.validated_by ? `Validação: <code>${esc(cfg.validated_by)}</code>. ` : ''}Se a validação falhar, o ficheiro original é reposto.`, 'warning'),
+      fields: [{ name: 'content', label: 'Ficheiro', type: 'textarea', rows: 24, wide: true, trim: false, value: cfg.content, mono: true }],
+      async onSubmit(v) { const r = await post('/config/' + name, { content: v.content }); UI.toast(`Aplicado. Cópia: ${r.backup}`, { type: 'success', title: 'Configuração atualizada' }); } });
+  },
+  'db-create': async () => {
+    const dbs = await api('/databases').then(r => r.databases).catch(() => []);
+    const engines = [...new Set(dbs.filter(d => !d.container).map(d => engineKey(d.engine)).filter(Boolean))];
+    UI.form({ title: 'Nova base de dados', eyebrow: 'Dados', icon: 'database', submitLabel: 'Criar',
+      intro: H.notice('É criado um utilizador próprio com acesso apenas a esta base de dados. A palavra-passe é gerada e mostrada uma única vez.'),
+      fields: [
+        { name: 'engine', label: 'Motor', type: 'choice', wide: true, value: engines[0] || 'postgresql', options: [{ value: 'postgresql', label: 'PostgreSQL' }, { value: 'mariadb', label: 'MariaDB / MySQL' }].filter(o => engines.includes(o.value)) },
+        { name: 'name', label: 'Nome da base de dados', required: true, pattern: '[a-z][a-z0-9_]{1,62}', patternMessage: 'Minúsculas, números e _ (começa por letra).', mono: true },
+        { name: 'user', label: 'Utilizador', required: true, pattern: '[a-z][a-z0-9_]{1,30}', patternMessage: 'Minúsculas, números e _.', mono: true },
+      ],
+      onChange(d, h) { const u = $('[name=user]', h.el); if (u && !u.dataset.touched && d.name) u.value = d.name.slice(0, 26) + '_app'; },
+      onOpen: h => $('[name=user]', h.el)?.addEventListener('input', e => e.target.dataset.touched = '1'),
+      async onSubmit(v) { const r = await post('/db/create', v); setTimeout(() => UI.form({ title: 'Base de dados criada', eyebrow: 'Mostrado uma única vez', icon: 'lock', tone: 'ok', submitLabel: 'Já guardei', dismissible: false, intro: H.notice('Guarda a ligação num local seguro (por exemplo nas variáveis de ambiente do projeto).', 'warning'), fields: [{ name: 'url', label: 'DATABASE_URL', type: 'copy', value: r.url, wide: true }, { name: 'password', label: 'Palavra-passe', type: 'copy', value: r.password, wide: true }], onSubmit: () => true, onClose: () => App.rerender() }), 50); },
+    });
+  },
+  'upgrade': el => operation({ title: el.dataset.security ? 'Instalar atualizações de segurança' : 'Atualizar todos os pacotes', confirmLabel: 'Atualizar', icon: 'download', message: 'A atualização corre em segundo plano e pode reiniciar serviços.', request: () => post('/updates', { security_only: !!el.dataset.security }) }),
+  'domain-connect': el => DomainWizard.open(el.dataset.site || ''),
+  'zone-new': () => ZoneWizard.open(),
+  'zone-check': async el => { el.classList.add('is-busy'); try { const z = await post(`/zones/${encodeURIComponent(el.dataset.zone)}/check`); ZONES = null; UI.toast(z.wildcard ? 'Wildcard ativo: novos subdomínios chegam ao servidor.' : z.mode === 'cloudflare' ? `Zona ${z.status || 'verificada'}.` : 'O wildcard ainda não aponta para este servidor.', { type: z.wildcard || z.status === 'active' ? 'success' : 'warning' }); App.rerender(); } finally { el.classList.remove('is-busy'); } },
+  'zone-wildcard': el => operation({ title: 'Criar registo wildcard', icon: 'sparkles', confirmLabel: 'Criar', message: `Cria <code>*.${esc(el.dataset.zone)}</code> → IP do servidor na Cloudflare.`, details: ['Registos específicos existentes continuam a ter prioridade.', 'Subdomínios novos passam a resolver de imediato.'], request: () => post(`/zones/${encodeURIComponent(el.dataset.zone)}/wildcard`), success: 'Wildcard criado.' }).then(() => { ZONES = null; }),
+  'zone-delete': el => operation({ title: 'Remover domínio principal', danger: true, icon: 'trash', confirmLabel: 'Remover', typeToConfirm: el.dataset.zone, message: 'O token e a ligação são apagados do painel. Os registos DNS existentes não são alterados.', request: () => api('/zones/' + encodeURIComponent(el.dataset.zone), { method: 'DELETE' }), success: 'Domínio removido.' }).then(() => { ZONES = null; }),
+  'sub-new': el => SubdomainWizard.open(el.dataset.zone || '', el.dataset.site || ''),
+  'sub-https': el => operation({ title: 'Emitir HTTPS', icon: 'lock', confirmLabel: 'Emitir certificado', message: `Pedir um certificado Let’s Encrypt para <code>${esc(el.dataset.domain)}</code>.`, request: () => post(`/domains/${encodeURIComponent(el.dataset.domain)}/https`) }),
+  'domain-delete': el => operation({ title: 'Remover domínio', danger: true, icon: 'trash', confirmLabel: 'Remover', typeToConfirm: el.dataset.domain, message: 'O virtual host é removido (e os registos DNS criados pelo painel). Os ficheiros são mantidos.', request: () => api('/domains/' + encodeURIComponent(el.dataset.domain), { method: 'DELETE' }) }),
+  'domain-check': async el => {
+    const h = UI.dialog({ title: el.dataset.domain, eyebrow: 'Propagação DNS', icon: 'globe', body: '<div class="typing"><i></i><i></i><i></i></div>' });
+    try { const p = await api('/domains/propagation?domain=' + encodeURIComponent(el.dataset.domain), { force: true }); h.setBody(`<div class="stack">${p.resolvers.map(r => `<div class="resolver row"><span class="sdot ${r.ok ? '' : 'warn'}"></span><strong class="grow">${esc(r.resolver)}</strong><span class="mono">${esc(r.answer.join(', ') || '—')}</span></div>`).join('')}${H.notice(p.all_ok ? 'Todos os resolvers apontam para este servidor.' : 'Ainda não propagado em todos os resolvers.', p.all_ok ? 'success' : 'warning')}${H.notice(p.http_ok ? 'O servidor responde à verificação HTTP deste domínio.' : 'A verificação HTTP ainda não chega a este servidor.', p.http_ok ? 'success' : 'warning')}</div>`); }
+    catch (e) { h.setBody(H.notice(esc(e.message), 'danger')); }
+  },
+  'cert-renew': el => operation({ title: 'Renovar certificado', confirmLabel: 'Renovar', icon: 'lock', message: `Pedir renovação de <strong>${esc(el.dataset.name)}</strong> ao Let’s Encrypt.`, request: () => post(`/certificates/${encodeURIComponent(el.dataset.name)}/renew`) }),
+});

@@ -1,0 +1,474 @@
+"""Host introspection and bounded Linux operations (no shell from HTTP input)."""
+import collections
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import time
+import threading
+from pathlib import Path
+
+import psutil
+
+LINUX = platform.system() == 'Linux'
+SERVICES = {'nginx', 'postgresql', 'mariadb', 'mysql', 'redis-server', 'redis', 'docker', 'ssh', 'sshd', 'cron', 'crond', 'fail2ban', 'xdc-panel'}
+PACKAGES = {
+    'nginx': {'apt-get': ['nginx'], 'dnf': ['nginx'], 'apk': ['nginx'], 'pacman': ['nginx']},
+    'postgresql': {'apt-get': ['postgresql', 'postgresql-client'], 'dnf': ['postgresql-server'], 'apk': ['postgresql', 'postgresql-client'], 'pacman': ['postgresql']},
+    'mariadb': {'apt-get': ['mariadb-server'], 'dnf': ['mariadb-server'], 'apk': ['mariadb', 'mariadb-client'], 'pacman': ['mariadb']},
+    'redis': {'apt-get': ['redis-server'], 'dnf': ['redis'], 'apk': ['redis'], 'pacman': ['redis']},
+    'certbot': {'apt-get': ['certbot', 'python3-certbot-nginx'], 'dnf': ['certbot', 'python3-certbot-nginx'], 'apk': ['certbot', 'certbot-nginx'], 'pacman': ['certbot', 'certbot-nginx']},
+    'fail2ban': {k: ['fail2ban'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
+    'ufw': {k: ['ufw'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
+    'certbot-cloudflare': {'apt-get': ['python3-certbot-dns-cloudflare'], 'dnf': ['python3-certbot-dns-cloudflare'], 'pacman': ['certbot-dns-cloudflare']},
+    'nodejs': {'apt-get': ['nodejs', 'npm'], 'dnf': ['nodejs', 'npm'], 'apk': ['nodejs', 'npm'], 'pacman': ['nodejs', 'npm']},
+    'php': {'apt-get': ['php-fpm', 'php-cli', 'php-mysql'], 'dnf': ['php-fpm', 'php-cli', 'php-mysqlnd'], 'apk': ['php83-fpm', 'php83', 'php83-mysqli'], 'pacman': ['php-fpm']},
+}
+
+
+def run(args, timeout=30, check=True, cwd=None, env=None):
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+                                env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'DEBIAN_FRONTEND': 'noninteractive', **(env or {})})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(str(exc)) from exc
+    output = (result.stdout + result.stderr)[-24000:]
+    if check and result.returncode:
+        raise RuntimeError(output or f'{args[0]} terminou com código {result.returncode}')
+    return output
+
+
+def require_linux():
+    if not LINUX or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        raise RuntimeError('Esta operação requer instalação como serviço privilegiado numa máquina Linux.')
+
+
+def package_manager():
+    return next((p for p in ['apt-get', 'dnf', 'apk', 'pacman'] if shutil.which(p)), None) if LINUX else None
+
+
+def capabilities():
+    return {'linux': LINUX, 'privileged': LINUX and os.geteuid() == 0, 'systemd': LINUX and Path('/run/systemd/system').exists(),
+            'package_manager': package_manager(), 'nginx': bool(shutil.which('nginx')), 'git': bool(shutil.which('git')),
+            'certbot': bool(shutil.which('certbot')), 'docker': bool(shutil.which('docker')), 'platform': platform.system(),
+            'site_root': os.environ.get('XDC_SITES', '/srv/xdc/sites')}
+
+
+previous_net = None
+previous_io = None
+_host_cache = None
+_host_time = 0
+_host_lock = threading.Lock()
+_process_users = {}
+_process_cpu = {}
+
+
+def sample():
+    global previous_net, previous_io
+    now = time.time()
+    vm, swap = psutil.virtual_memory(), psutil.swap_memory()
+    net, io = psutil.net_io_counters(), psutil.disk_io_counters()
+    disk = psutil.disk_usage('/' if LINUX else Path.cwd().anchor)
+    network = {'rx': 0, 'tx': 0, 'received': net.bytes_recv, 'sent': net.bytes_sent}
+    disk_io = {'read': 0, 'write': 0}
+    if previous_net:
+        dt = max(now - previous_net[0], .01)
+        network.update(rx=max(0, net.bytes_recv - previous_net[1].bytes_recv) / dt, tx=max(0, net.bytes_sent - previous_net[1].bytes_sent) / dt)
+    if previous_io and io:
+        dt = max(now - previous_io[0], .01)
+        disk_io.update(read=max(0, io.read_bytes - previous_io[1].read_bytes) / dt, write=max(0, io.write_bytes - previous_io[1].write_bytes) / dt)
+    previous_net, previous_io = (now, net), (now, io) if io else None
+    return {'time': now, 'cpu': psutil.cpu_percent(), 'per_cpu': psutil.cpu_percent(percpu=True), 'cores': psutil.cpu_count(), 'memory': {'used': vm.used, 'total': vm.total, 'percent': vm.percent, 'available': vm.available},
+            'swap': {'used': swap.used, 'total': swap.total, 'percent': swap.percent},
+            'disk': {'used': disk.used, 'total': disk.total, 'free': disk.free, 'percent': disk.percent},
+            'network': network, 'io': disk_io, 'load': list(os.getloadavg()) if hasattr(os, 'getloadavg') else None,
+            'uptime': now - psutil.boot_time(), 'process_count': len(psutil.pids())}
+
+
+def host():
+    global _host_cache, _host_time
+    if _host_cache and time.monotonic() - _host_time < 60:
+        return _host_cache
+    with _host_lock:
+        if _host_cache and time.monotonic() - _host_time < 60:
+            return _host_cache
+        result = _read_host()
+        _host_cache, _host_time = result, time.monotonic()
+        return result
+
+
+def _read_host():
+    try:
+        distro = platform.freedesktop_os_release().get('PRETTY_NAME', platform.system()) if LINUX else platform.platform()
+    except OSError:
+        distro = platform.system()
+    addresses = []
+    for name, values in psutil.net_if_addrs().items():
+        for a in values:
+            if a.family in (socket.AF_INET, socket.AF_INET6):
+                addresses.append({'interface': name, 'address': a.address, 'netmask': a.netmask})
+    disks = []
+    for p in psutil.disk_partitions():
+        try:
+            usage = psutil.disk_usage(p.mountpoint)
+            disks.append({'device': p.device, 'mount': p.mountpoint, 'filesystem': p.fstype, **usage._asdict()})
+        except (OSError, PermissionError):
+            pass
+    return {'hostname': socket.gethostname(), 'os': distro, 'kernel': platform.release(), 'arch': platform.machine(),
+            'cpu': os.environ.get('PROCESSOR_IDENTIFIER', platform.machine()), 'cores': psutil.cpu_count(), 'addresses': addresses, 'disks': disks,
+            'capabilities': capabilities()}
+
+
+def processes():
+    rows = []
+    for p in psutil.process_iter(['pid', 'name', 'memory_info']):
+        try:
+            i = p.info
+            rows.append({'pid': i['pid'], 'name': i['name'], 'user': '', 'cpu': 0,
+                         'memory': i['memory_info'].rss if i['memory_info'] else 0, 'status': '—'})
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    top = sorted(rows, key=lambda r: r['memory'], reverse=True)[:60]
+    # Username lookup is expensive on Windows. Resolve only visible processes, once per minute.
+    now = time.monotonic()
+    for index, row in enumerate(top):
+        try:
+            process = psutil.Process(row['pid'])
+            times = process.cpu_times()
+            cpu_time = times.user + times.system
+            prior = _process_cpu.get(row['pid'])
+            if prior and cpu_time >= prior[1]:
+                row['cpu'] = min(100, max(0, (cpu_time - prior[1]) / max(.01, now - prior[0]) * 100 / (psutil.cpu_count() or 1)))
+            _process_cpu[row['pid']] = (now, cpu_time)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+        if index >= 10:
+            row['user'] = '—'
+            continue
+        cached = _process_users.get(row['pid'])
+        if cached and now - cached[0] < 60:
+            row['user'] = cached[1]
+        else:
+            try:
+                row['user'] = psutil.Process(row['pid']).username()
+            except (psutil.AccessDenied, psutil.NoSuchProcess):
+                row['user'] = '—'
+            _process_users[row['pid']] = (now, row['user'])
+    for pid in list(_process_users):
+        if now - _process_users[pid][0] > 120:
+            del _process_users[pid]
+    for pid in list(_process_cpu):
+        if now - _process_cpu[pid][0] > 120:
+            del _process_cpu[pid]
+    return top
+
+
+_previous_nics = None
+_previous_disks = None
+psutil.cpu_times_percent(interval=None)  # prime the counter so the first details() read is meaningful
+_details_cache = None
+_details_time = 0
+_details_lock = threading.Lock()
+
+
+def _safe(callback, default=None):
+    try:
+        return callback()
+    except (OSError, AttributeError, NotImplementedError, RuntimeError, psutil.Error):
+        return default
+
+
+def details():
+    """Detailed, read-only host snapshot for the server page. Cached for 4 s."""
+    global _details_cache, _details_time
+    with _details_lock:
+        if _details_cache and time.monotonic() - _details_time < 4:
+            return _details_cache
+        _details_cache, _details_time = _read_details(), time.monotonic()
+        return _details_cache
+
+
+def _read_details():
+    global _previous_nics
+    now = time.time()
+    freq = _safe(psutil.cpu_freq)
+    times = _safe(lambda: psutil.cpu_times_percent(interval=None)._asdict(), {})
+    temps = []
+    for chip, entries in (_safe(lambda: psutil.sensors_temperatures(), {}) or {}).items():
+        for entry in entries:
+            if entry.current:
+                temps.append({'chip': chip, 'label': entry.label or chip, 'current': entry.current, 'high': entry.high, 'critical': entry.critical})
+    counters = _safe(lambda: psutil.net_io_counters(pernic=True), {}) or {}
+    stats = _safe(psutil.net_if_stats, {}) or {}
+    interfaces = []
+    for name, c in counters.items():
+        rx = tx = 0
+        if _previous_nics and name in _previous_nics[1]:
+            dt = max(now - _previous_nics[0], .01)
+            prior = _previous_nics[1][name]
+            rx, tx = max(0, c.bytes_recv - prior.bytes_recv) / dt, max(0, c.bytes_sent - prior.bytes_sent) / dt
+        s = stats.get(name)
+        interfaces.append({'name': name, 'up': bool(s and s.isup), 'speed': s.speed if s else 0, 'mtu': s.mtu if s else 0,
+                           'received': c.bytes_recv, 'sent': c.bytes_sent, 'rx': rx, 'tx': tx,
+                           'errors': c.errin + c.errout, 'drops': c.dropin + c.dropout})
+    _previous_nics = (now, counters)
+    interfaces.sort(key=lambda i: (not i['up'], -(i['received'] + i['sent'])))
+    global _previous_disks
+    disk_counters = _safe(lambda: psutil.disk_io_counters(perdisk=True), {}) or {}
+    disk_io = []
+    for name, c in disk_counters.items():
+        if re.match(r'^(loop|ram|zram|dm-|sr)\d', name):
+            continue
+        read = write = 0
+        if _previous_disks and name in _previous_disks[1]:
+            dt = max(now - _previous_disks[0], .01)
+            prior = _previous_disks[1][name]
+            read, write = max(0, c.read_bytes - prior.read_bytes) / dt, max(0, c.write_bytes - prior.write_bytes) / dt
+        disk_io.append({'name': name, 'read': read, 'write': write, 'read_total': c.read_bytes, 'write_total': c.write_bytes,
+                        'busy_ms': getattr(c, 'busy_time', None)})
+    _previous_disks = (now, disk_counters)
+    users = [{'name': u.name, 'terminal': u.terminal, 'host': u.host, 'started': u.started} for u in (_safe(psutil.users, []) or [])]
+    battery = _safe(lambda: psutil.sensors_battery())
+    vm, swap = psutil.virtual_memory(), psutil.swap_memory()
+    memory = {k: v for k, v in vm._asdict().items()}
+    connections = _safe(lambda: collections.Counter(c.status for c in psutil.net_connections(kind='inet')), {}) or {}
+    return {
+        'time': now,
+        'cpu': {'model': _cpu_model(), 'physical': psutil.cpu_count(logical=False), 'logical': psutil.cpu_count(),
+                'frequency': {'current': freq.current, 'min': freq.min, 'max': freq.max} if freq else None,
+                'per_cpu': [0.0] * (psutil.cpu_count() or 1), 'times': times,
+                'load': list(os.getloadavg()) if hasattr(os, 'getloadavg') else None,
+                'stats': _safe(lambda: psutil.cpu_stats()._asdict(), {})},
+        'memory': memory, 'swap': swap._asdict(),
+        'temperatures': temps[:24], 'battery': {'percent': battery.percent, 'plugged': battery.power_plugged} if battery else None,
+        'interfaces': interfaces, 'connections': dict(connections), 'users': users, 'disk_io': disk_io[:16],
+        'boot_time': psutil.boot_time(), 'python': platform.python_version(), 'process_count': len(psutil.pids()),
+        'timezone': time.strftime('%Z'), 'extra': host_extra(),
+    }
+
+
+_extra_cache = None
+_extra_time = 0
+
+
+def _read(path, default=''):
+    try:
+        return Path(path).read_text(errors='replace').strip()
+    except OSError:
+        return default
+
+
+def host_extra():
+    """Slow-changing host facts (virtualisation, reboot flag, time sync, DNS, hardware, inodes). Cached 60 s."""
+    global _extra_cache, _extra_time
+    if _extra_cache and time.monotonic() - _extra_time < 60:
+        return _extra_cache
+    out = {'virtualization': None, 'reboot_required': False, 'timezone': time.tzname[0], 'ntp_synced': None, 'dns': [],
+           'failed_units': None, 'vendor': None, 'product': None, 'inodes': [], 'package_manager': package_manager(), 'kernel_full': platform.version()}
+    if LINUX:
+        if shutil.which('systemd-detect-virt'):
+            virt = run(['systemd-detect-virt'], check=False, timeout=5).strip()
+            out['virtualization'] = 'Físico (bare metal)' if virt in {'', 'none'} else virt
+        out['reboot_required'] = Path('/var/run/reboot-required').exists()
+        if shutil.which('timedatectl'):
+            info = dict(l.split('=', 1) for l in run(['timedatectl', 'show'], check=False, timeout=5).splitlines() if '=' in l)
+            out['timezone'] = info.get('Timezone') or out['timezone']
+            out['ntp_synced'] = info.get('NTPSynchronized') == 'yes' if info else None
+        out['dns'] = re.findall(r'(?m)^\s*nameserver\s+(\S+)', _read('/etc/resolv.conf'))[:6]
+        if Path('/run/systemd/system').exists():
+            out['failed_units'] = len([l for l in run(['systemctl', '--failed', '--no-legend', '--plain'], check=False, timeout=8).splitlines() if l.strip()])
+        out['vendor'] = _read('/sys/class/dmi/id/sys_vendor') or None
+        out['product'] = _read('/sys/class/dmi/id/product_name') or None
+        for p in psutil.disk_partitions():
+            try:
+                st = os.statvfs(p.mountpoint)
+                if st.f_files:
+                    out['inodes'].append({'mount': p.mountpoint, 'total': st.f_files, 'free': st.f_ffree, 'percent': round((1 - st.f_ffree / st.f_files) * 100, 1)})
+            except OSError:
+                pass
+    _extra_cache, _extra_time = out, time.monotonic()
+    return out
+
+
+def _cpu_model():
+    if LINUX:
+        try:
+            for line in Path('/proc/cpuinfo').read_text(errors='replace').splitlines():
+                if line.lower().startswith('model name'):
+                    return line.split(':', 1)[1].strip()
+        except OSError:
+            pass
+    return platform.processor() or os.environ.get('PROCESSOR_IDENTIFIER') or platform.machine()
+
+
+def process_detail(pid):
+    """Read-only process inspection. No signals are sent from the panel."""
+    try:
+        p = psutil.Process(int(pid))
+        with p.oneshot():
+            info = {'pid': p.pid, 'name': p.name(), 'status': _safe(p.status, '—'), 'created': _safe(p.create_time),
+                    'username': _safe(p.username, '—'), 'exe': _safe(p.exe, ''), 'cwd': _safe(p.cwd, ''),
+                    'cmdline': ' '.join(_safe(p.cmdline, []) or [])[:4000], 'threads': _safe(p.num_threads),
+                    'nice': _safe(p.nice), 'ppid': _safe(p.ppid), 'memory': _safe(lambda: p.memory_info()._asdict(), {}),
+                    'memory_percent': _safe(p.memory_percent), 'cpu_times': _safe(lambda: p.cpu_times()._asdict(), {}),
+                    'io': _safe(lambda: p.io_counters()._asdict(), None)}
+        parent = _safe(p.parent)
+        info['parent'] = {'pid': parent.pid, 'name': _safe(parent.name, '—')} if parent else None
+        info['children'] = [{'pid': c.pid, 'name': _safe(c.name, '—')} for c in (_safe(p.children, []) or [])[:50]]
+        info['connections'] = len(_safe(lambda: p.net_connections(kind='inet'), []) or [])
+        info['open_files'] = len(_safe(p.open_files, []) or [])
+        return info
+    except (psutil.NoSuchProcess, ValueError):
+        raise ValueError('Processo não encontrado.')
+    except psutil.AccessDenied:
+        raise ValueError('Sem permissão para inspecionar este processo.')
+
+
+def services():
+    if not capabilities()['systemd']:
+        return []
+    raw = run(['systemctl', 'list-units', '--type=service', '--all', '--no-legend', '--no-pager', '--plain'], check=False)
+    rows = []
+    for line in raw.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) >= 4 and parts[0].endswith('.service'):
+            name = parts[0][:-8]
+            rows.append({'name': name, 'load': parts[1], 'active': parts[2], 'status': parts[3], 'description': parts[4] if len(parts) > 4 else '',
+                         'manageable': name in SERVICES or bool(re.fullmatch(r'xdc-site-[a-z0-9-]+', name))})
+    return sorted(rows, key=lambda r: (r['active'] != 'active', r['name']))
+
+
+def service_action(name, action):
+    require_linux()
+    if name not in SERVICES and not re.fullmatch(r'xdc-site-[a-z0-9-]+', name):
+        raise RuntimeError('Serviço fora da lista de gestão autorizada.')
+    if action not in {'start', 'stop', 'restart', 'reload', 'enable', 'disable'} or name == 'xdc-panel':
+        raise RuntimeError('Operação indisponível para este serviço.')
+    if name == 'nginx' and action in {'start', 'restart', 'reload'}:
+        run(['nginx', '-t'])
+    return run(['systemctl', action, name]) or f'{name}: {action} concluído.'
+
+
+def install(package):
+    require_linux()
+    manager = package_manager()
+    if package not in PACKAGES or manager not in PACKAGES[package]:
+        raise RuntimeError('Pacote ou distribuição sem adaptador de instalação.')
+    if manager == 'apt-get':
+        run([manager, 'update'], timeout=600)
+    flags = {'apt-get': ['install', '-y'], 'dnf': ['install', '-y'], 'apk': ['add'], 'pacman': ['-S', '--needed', '--noconfirm']}
+    return run([manager, *flags[manager], *PACKAGES[package][manager]], timeout=1200)
+
+
+def databases():
+    results = []
+    pg_query = 'SELECT d.datname,pg_database_size(d.oid),s.numbackends FROM pg_database d LEFT JOIN pg_stat_database s ON s.datid=d.oid WHERE NOT d.datistemplate;'
+    if shutil.which('psql') and LINUX:
+        try:
+            output = run(['runuser', '-u', 'postgres', '--', 'psql', '-At', '-F', '|', '-c',
+                          pg_query])
+            for line in output.strip().splitlines():
+                name, size, connections = line.split('|')
+                results.append({'name': name, 'engine': 'PostgreSQL', 'size': int(size), 'connections': int(connections or 0)})
+        except RuntimeError as exc:
+            results.append({'engine': 'PostgreSQL', 'error': str(exc)})
+    mysql = shutil.which('mariadb') or shutil.which('mysql')
+    if mysql and LINUX:
+        try:
+            output = run([mysql, '--batch', '--skip-column-names', '-e', 'SELECT table_schema,COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables GROUP BY table_schema;'])
+            for line in output.strip().splitlines():
+                name, size = line.split('\t')
+                results.append({'name': name, 'engine': 'MariaDB / MySQL', 'size': int(size), 'connections': None})
+        except RuntimeError as exc:
+            results.append({'engine': 'MariaDB / MySQL', 'error': str(exc)})
+    if LINUX and shutil.which('docker'):
+        for container in containers():
+            if container.get('State') != 'running' or not re.search(r'(^|/)postgres(?:[:@]|$)', container.get('Image', '')):
+                continue
+            try:
+                cid = container['ID']
+                info = json.loads(run(['docker', 'inspect', cid]))[0]
+                environment = dict(value.split('=', 1) for value in info.get('Config', {}).get('Env', []) if '=' in value)
+                user = environment.get('POSTGRES_USER', 'postgres')
+                database = environment.get('POSTGRES_DB', user)
+                raw = run(['docker', 'exec', cid, 'psql', '-U', user, '-d', database, '-At', '-F', '|', '-c', pg_query])
+                for line in raw.strip().splitlines():
+                    name, size, connections = line.split('|')
+                    results.append({'name': name, 'engine': 'PostgreSQL', 'container': cid, 'instance': container['Names'],
+                                    'user': user, 'size': int(size), 'connections': int(connections or 0)})
+            except (RuntimeError, ValueError, KeyError, IndexError) as exc:
+                results.append({'engine': 'PostgreSQL', 'instance': container.get('Names'), 'error': str(exc)})
+    return results
+
+
+def nginx_inventory():
+    rows = []
+    if not LINUX:
+        return rows
+    seen = set()
+    for directory in ['/etc/nginx/conf.d', '/etc/nginx/sites-enabled']:
+        if not Path(directory).exists():
+            continue
+        for path in Path(directory).iterdir():
+            try:
+                if not path.is_file() or path.resolve() in seen:
+                    continue
+                seen.add(path.resolve())
+                text = path.read_text(errors='replace')
+                rows.append({'file': str(path), 'domains': re.findall(r'(?m)^\s*server_name\s+([^;]+);', text),
+                             'roots': re.findall(r'(?m)^\s*root\s+([^;]+);', text),
+                             'upstreams': re.findall(r'proxy_pass\s+([^;]+);', text), 'tls': bool(re.search(r'listen\s+[^;]*ssl', text))})
+            except OSError:
+                pass
+    return rows
+
+
+def containers():
+    if not shutil.which('docker'):
+        return []
+    output = run(['docker', 'ps', '-a', '--format', '{{json .}}'], check=False)
+    return [json.loads(line) for line in output.splitlines() if line.startswith('{')]
+
+
+def container_detail(container_id):
+    if not re.fullmatch(r'[a-f0-9]{12,64}', container_id) or not any(c['ID'] == container_id for c in containers()):
+        raise ValueError('Container não encontrado.')
+    info = json.loads(run(['docker', 'inspect', container_id]))[0]
+    stats = None
+    if info.get('State', {}).get('Running'):
+        raw = run(['docker', 'stats', '--no-stream', '--format', '{{json .}}', container_id], timeout=20, check=False)
+        if raw.startswith('{'):
+            stats = json.loads(raw)
+    return {'id': container_id, 'name': info.get('Name', '').lstrip('/'), 'image': info.get('Config', {}).get('Image'),
+            'created': info.get('Created'), 'state': info.get('State'), 'restarts': info.get('RestartCount'),
+            'ports': info.get('NetworkSettings', {}).get('Ports'), 'mounts': [{k: m.get(k) for k in ['Type', 'Source', 'Destination', 'RW']} for m in info.get('Mounts', [])],
+            'stats': stats, 'log': run(['docker', 'logs', '--tail', '150', '--timestamps', container_id], check=False)}
+
+
+def container_action(container_id, action):
+    require_linux()
+    if action not in {'start', 'stop', 'restart'}:
+        raise ValueError('Operação não suportada.')
+    if not re.fullmatch(r'[a-f0-9]{12,64}', container_id) or not any(c['ID'] == container_id for c in containers()):
+        raise ValueError('Container não encontrado.')
+    return run(['docker', action, container_id], timeout=90)
+
+
+def recommendations(metric):
+    rows = []
+    for key, title, detail, threshold in [('cpu', 'CPU sob pressão', 'Inspeciona os processos e considera mais vCPUs ou limitar os workers.', 85),
+                                         ('memory', 'Pouca memória disponível', 'Revê os processos, os limites dos serviços e a capacidade de RAM.', 85),
+                                         ('disk', 'Disco próximo do limite', 'Revê logs, releases antigas e política de retenção dos backups.', 80)]:
+        value = metric[key] if key == 'cpu' else metric[key]['percent']
+        if value >= threshold:
+            rows.append({'level': 'warning', 'title': title, 'detail': detail})
+    if metric['swap']['percent'] > 50:
+        rows.append({'level': 'warning', 'title': 'Utilização elevada de swap', 'detail': 'Confirma se existe pressão de memória prolongada antes de dimensionar o servidor.'})
+    if not shutil.which('nginx'):
+        rows.append({'level': 'info', 'title': 'Nginx por configurar', 'detail': 'Instala o Nginx no catálogo de serviços para publicar os teus sites.'})
+    if not LINUX:
+        rows.append({'level': 'info', 'title': 'Ambiente de desenvolvimento', 'detail': 'Estas são as métricas reais deste computador. A gestão Linux fica disponível após a instalação na VM.'})
+    return rows

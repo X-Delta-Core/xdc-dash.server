@@ -1,0 +1,25 @@
+[Unit]
+Description=XDC Server Control
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/xdc-panel
+EnvironmentFile=/etc/xdc-panel/panel.env
+ExecStart=/opt/xdc-panel/.venv/bin/python -m uvicorn server.app:app --host ${XDC_BIND} --port ${XDC_PORT} --no-proxy-headers
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictRealtime=true
+UMask=0022
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target
