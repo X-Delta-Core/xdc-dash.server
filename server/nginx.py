@@ -13,10 +13,27 @@ ACME = Path('/var/www/xdc-acme')
 SAFE = re.compile(r'[a-z0-9.-]{1,253}')
 
 
+LIVE = Path('/etc/letsencrypt/live')
+CREDENTIALS = Path('/etc/letsencrypt/xdc')
+
+
+def _pair(directory):
+    if (directory / 'fullchain.pem').is_file() and (directory / 'privkey.pem').is_file():
+        return directory / 'fullchain.pem', directory / 'privkey.pem'
+    return None
+
+
 def cert_paths(domain):
-    live = Path('/etc/letsencrypt/live') / domain
-    if (live / 'fullchain.pem').is_file() and (live / 'privkey.pem').is_file():
-        return live / 'fullchain.pem', live / 'privkey.pem'
+    """Certificado próprio do domínio ou, se existir, o wildcard `wildcard.<domínio-pai>` que o cobre
+    (um único certificado para todos os subdomínios de um domínio principal)."""
+    own = _pair(LIVE / domain)
+    if own:
+        return own
+    labels = domain.split('.')
+    for i in range(1, len(labels) - 1):
+        parent = _pair(LIVE / ('wildcard.' + '.'.join(labels[i:])))
+        if parent:
+            return parent
     return None
 
 
@@ -80,3 +97,26 @@ def issue(names, email, log):
     for n in names:
         args += ['-d', n]
     log(system.run(args, timeout=300))
+
+
+def issue_wildcard(zone, token, email, log):
+    """Certificado wildcard (*.zona + zona) por DNS-01 na Cloudflare. As credenciais ficam num ficheiro 0600 de root,
+    necessário para a renovação automática pelo certbot."""
+    system.require_linux()
+    email = email or store.setting('acme_email', '')
+    if not re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', email or ''):
+        raise ValueError('Define um email válido para certificados em Definições → Geral.')
+    if not SAFE.fullmatch(zone) or not re.fullmatch(r'[A-Za-z0-9_-]{20,120}', token or ''):
+        raise ValueError('Domínio ou token inválido.')
+    if 'dns-cloudflare' not in system.run(['certbot', 'plugins'], check=False):
+        log('A instalar o plugin certbot-dns-cloudflare…')
+        log(system.install('python3-certbot-dns-cloudflare'))
+    CREDENTIALS.mkdir(parents=True, exist_ok=True)
+    CREDENTIALS.chmod(0o700)
+    ini = CREDENTIALS / f'cloudflare-{zone}.ini'
+    ini.write_text(f'dns_cloudflare_api_token = {token}\n')
+    ini.chmod(0o600)
+    args = ['certbot', 'certonly', '--dns-cloudflare', '--dns-cloudflare-credentials', str(ini), '--dns-cloudflare-propagation-seconds', '30',
+            '--non-interactive', '--agree-tos', '-m', email, '--cert-name', 'wildcard.' + zone, '-d', zone, '-d', '*.' + zone]
+    log(system.run(args, timeout=600))
+    return cert_paths('x.' + zone)

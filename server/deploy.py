@@ -12,20 +12,46 @@ from . import store, system
 
 ROOT = Path(os.environ.get('XDC_SITES', '/srv/xdc/sites'))
 SLUG = re.compile(r'[a-z][a-z0-9-]{1,30}')
+RUNTIMES = {'static', 'node', 'php', 'python', 'docker'}
+PROXIED = {'node', 'python', 'docker'}   # servidos por proxy para 127.0.0.1:<porta>
+SERVICED = {'node', 'python'}            # processo gerido por uma unidade systemd
+START_COMMAND = re.compile(r'[A-Za-z0-9_./-]+(?: [A-Za-z0-9_./:=$@,-]+){0,12}')
 DOMAIN = re.compile(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 
 
 def validate(config):
     if not SLUG.fullmatch(config.get('id', '')):
         raise ValueError('A pasta deve ter 2–31 caracteres: letras minúsculas, números e hífen; começa por uma letra.')
-    if not DOMAIN.fullmatch(config.get('domain', '')):
-        raise ValueError('Indica um domínio válido, sem protocolo ou caminho.')
-    if not re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?', config.get('repository', '')):
-        raise ValueError('Usa um URL HTTPS de repositório GitHub, sem credenciais.')
+    config['source'] = config.get('source') or 'git'
+    config['access'] = config.get('access') or 'domain'
+    if config['source'] not in {'git', 'manual'}:
+        raise ValueError('Origem inválida.')
+    if config['access'] not in {'domain', 'ip'}:
+        raise ValueError('Modo de acesso inválido.')
+    if config['access'] == 'domain':
+        if not DOMAIN.fullmatch(config.get('domain', '')):
+            raise ValueError('Indica um domínio válido, sem protocolo ou caminho.')
+        config['ip_port'] = None
+    else:
+        config['domain'] = ''
+        if not 1024 <= int(config.get('ip_port') or 0) <= 65535:
+            raise ValueError('Escolhe uma porta de acesso entre 1024 e 65535.')
+        config['ip_port'] = int(config['ip_port'])
+    if config['source'] == 'git':
+        if not re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?', config.get('repository', '')):
+            raise ValueError('Usa um URL HTTPS de repositório GitHub, sem credenciais.')
+    else:
+        if config.get('runtime') not in {'static', 'php'}:
+            raise ValueError('Sem repositório só são suportados sites estáticos e PHP (envia os ficheiros pelo gestor de ficheiros).')
+        config['repository'], config['credential'], config['auto_deploy'] = '', None, False
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,100}', config.get('branch', 'main')) or '..' in config.get('branch', ''):
         raise ValueError('Branch inválida.')
-    if config.get('runtime') not in {'static', 'node', 'php'}:
+    if config.get('runtime') not in RUNTIMES:
         raise ValueError('Runtime não suportado.')
+    if config.get('runtime') == 'python' and not START_COMMAND.fullmatch(config.get('start_command') or ''):
+        raise ValueError('Indica o comando de arranque Python, ex.: .venv/bin/gunicorn app:app --bind 127.0.0.1:$PORT (sem ; | & ou aspas).')
+    if config.get('runtime') == 'docker' and (not re.fullmatch(r'[A-Za-z0-9_./-]{1,80}\.ya?ml', config.get('compose_file') or 'docker-compose.yml') or '..' in Path(config.get('compose_file') or '').parts or str(config.get('compose_file') or '').startswith('/')):
+        raise ValueError('Ficheiro Compose inválido (ex.: docker-compose.yml).')
     if not 1024 <= int(config.get('port', 3000)) <= 65535:
         raise ValueError('A porta tem de estar entre 1024 e 65535.')
     if not re.fullmatch(r'[A-Za-z0-9_./-]{1,120}', config.get('public_dir', '.')) or '..' in Path(config.get('public_dir', '.')).parts or config.get('public_dir', '').startswith('/'):
@@ -130,9 +156,17 @@ def provision_user(site):
         system.run(['useradd', '--system', '--user-group', '--create-home', '--shell', '/usr/sbin/nologin', user])
 
 
+def _listen(site):
+    """Por domínio (porta 80, HTTPS depois) ou por IP do servidor numa porta própria."""
+    if site.get('access') == 'ip':
+        port = int(site['ip_port'])
+        return f'listen {port};\n    listen [::]:{port};\n    server_name _;'
+    return f"listen 80;\n    server_name {site['domain']};"
+
+
 def nginx_text(site):
     root = f"{site_path(site).as_posix()}/current/{site['public_dir']}"
-    if site['runtime'] == 'node':
+    if site['runtime'] in PROXIED:
         location = f'''location / {{
         proxy_pass http://127.0.0.1:{site['port']};
         proxy_http_version 1.1;
@@ -155,8 +189,7 @@ def nginx_text(site):
         location = 'location / { try_files $uri $uri/ =404; }'
     return f'''# Managed by XDC Server. Site: {site['id']}
 server {{
-    listen 80;
-    server_name {site['domain']};
+    {_listen(site)}
     root {root};
     index index.html index.php;
     access_log /var/log/nginx/xdc-{site['id']}.access.log;
@@ -184,6 +217,47 @@ def publish_nginx(site):
         raise
 
 
+def _exec_start(site):
+    if site['runtime'] == 'python':
+        from .apis import _systemd_quote
+        return '/bin/sh -c ' + _systemd_quote('exec ' + site['start_command'])
+    return f"{shutil.which('npm') or '/usr/bin/npm'} start"
+
+
+def rewrite_nginx(site):
+    """Reescreve o vhost (usado ao mudar o modo de acesso). Repõe o ficheiro anterior se o Nginx recusar."""
+    path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf"
+    previous = path.read_text() if path.exists() else None
+    path.write_text(nginx_text(site))
+    try:
+        system.run(['nginx', '-t'])
+        system.run(['systemctl', 'reload', 'nginx'])
+    except Exception:
+        if previous is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(previous)
+        raise
+
+
+def deploy_manual(site, log):
+    """Site sem repositório: a pasta pública é shared/www, onde os ficheiros são enviados pelo gestor de ficheiros."""
+    base, user = site_path(site), user_for(site)
+    www = base / 'shared' / 'www'
+    www.mkdir(parents=True, exist_ok=True)
+    for directory in (base, base / 'shared', www):
+        directory.chmod(0o755)
+    if not any(www.iterdir()):
+        (www / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>' + site['name'].replace('<', '') + '</title><p>Site pronto. Envia os teus ficheiros em Sites → Ficheiros.</p>')
+    system.run(['chown', '-R', f'{user}:{user}', str(base / 'shared')])
+    switch(base / 'current', www)
+    publish_nginx(site)
+    site = store.site(site['id']) or site
+    site.update(status='deployed', deployed_at=time.time(), commit=None, commit_info=None)
+    store.save_site(site)
+    log(f'Pasta pública pronta: {www}. Envia os ficheiros em Sites → Ficheiros.')
+
+
 def node_service(site):
     user = user_for(site)
     text = f'''[Unit]
@@ -198,7 +272,7 @@ Environment=NODE_ENV=production
 Environment=PORT={site['port']}
 Environment=HOST=127.0.0.1
 EnvironmentFile=-{site_path(site)}/shared/.env
-ExecStart={shutil.which('npm') or '/usr/bin/npm'} start
+ExecStart={_exec_start(site)}
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -212,10 +286,31 @@ TasksMax=256
 [Install]
 WantedBy=multi-user.target
 '''
-    Path(f"/etc/systemd/system/xdc-site-{site['id']}.service").write_text(text)
+    Path(f"/etc/systemd/system/xdc-site-{site['id']}.service").write_text(text)  # node e python
     system.run(['systemctl', 'daemon-reload'])
     system.run(['systemctl', 'enable', f"xdc-site-{site['id']}"])
     system.run(['systemctl', 'restart', f"xdc-site-{site['id']}"])
+
+
+def docker_compose(site, release, *args, timeout=1800):
+    """Corre `docker compose` na release. O ficheiro vem do repositório, por isso é validado antes (containers.lint)."""
+    env = {**os.environ, 'PORT': str(site['port']), 'COMPOSE_PROJECT_NAME': 'xdc-' + site['id']}
+    extra = ['--env-file', str(site_path(site) / 'shared' / '.env')] if (site_path(site) / 'shared' / '.env').exists() else []
+    return system.run(['docker', 'compose', '-p', 'xdc-' + site['id'], '-f', str(release / site.get('compose_file', 'docker-compose.yml')), *extra, *args], cwd=str(release), timeout=timeout, env=env)
+
+
+def docker_up(site, release, log):
+    import json as _json
+    from . import containers
+    if not shutil.which('docker'):
+        raise RuntimeError('Instala o Docker antes de publicar sites Docker.')
+    config = _json.loads(docker_compose(site, release, 'config', '--format', 'json', timeout=60))
+    errors, warnings = containers.lint(config)
+    if errors:
+        raise RuntimeError('Compose do repositório recusado: ' + ' '.join(errors))
+    for w in warnings:
+        log('Aviso: ' + w)
+    log(docker_compose(site, release, 'up', '-d', '--build', '--remove-orphans'))
 
 
 def switch(link, release):
@@ -234,6 +329,8 @@ def deploy(site_id, log):
     provision_user(site)
     ROOT.mkdir(parents=True, exist_ok=True)
     ROOT.chmod(0o755)
+    if site.get('source') == 'manual':
+        return deploy_manual(site, log)
     release, info = prepare_release(site, base, user_for(site), log)
     commit = info['sha']
     public = release / site['public_dir']
@@ -242,8 +339,11 @@ def deploy(site_id, log):
     previous = (base / 'current').resolve() if (base / 'current').exists() else None
     try:
         switch(base / 'current', release)
-        if site['runtime'] == 'node':
+        if site['runtime'] == 'docker':
+            docker_up(site, release, log)
+        if site['runtime'] in SERVICED:
             node_service(site)
+        if site['runtime'] in PROXIED:
             healthy = False
             for _ in range(20):
                 time.sleep(1)
@@ -260,12 +360,16 @@ def deploy(site_id, log):
     except Exception:
         if previous:
             switch(base / 'current', previous)
-            if site['runtime'] == 'node':
+            if site['runtime'] in SERVICED:
                 system.run(['systemctl', 'restart', f"xdc-site-{site['id']}"], check=False)
+            elif site['runtime'] == 'docker':
+                docker_up(site, previous, log)
         else:
             (base / 'current').unlink(missing_ok=True)
-            if site['runtime'] == 'node':
+            if site['runtime'] in SERVICED:
                 system.run(['systemctl', 'stop', f"xdc-site-{site['id']}"], check=False)
+            elif site['runtime'] == 'docker':
+                system.run(['docker', 'compose', '-p', 'xdc-' + site['id'], 'down'], check=False)
         raise
     old_commit = site.get('commit')
     site = store.site(site_id) or site
@@ -288,14 +392,18 @@ def rollback(site_id, log):
     current = (base / 'current').resolve()
     switch(base / 'current', previous)
     try:
-        if site['runtime'] == 'node':
+        if site['runtime'] == 'docker':
+            docker_up(site, previous, log)
+        if site['runtime'] in SERVICED:
             system.run(['systemctl', 'restart', f"xdc-site-{site['id']}"])
         system.run(['nginx', '-t'])
         system.run(['systemctl', 'reload', 'nginx'])
     except Exception:
         switch(base / 'current', current)
-        if site['runtime'] == 'node':
+        if site['runtime'] in SERVICED:
             system.run(['systemctl', 'restart', f"xdc-site-{site['id']}"], check=False)
+        elif site['runtime'] == 'docker':
+            docker_up(site, current, log)
         raise
     site.update(previous=str(current), commit=site.get('previous_commit') or site.get('commit'), previous_commit=site.get('commit'), deployed_at=time.time())
     store.save_site(site)
@@ -307,7 +415,7 @@ def site_metrics(site):
     result = {'cpu_ns': None, 'memory': None, 'tasks': None, 'active': None, 'size': None, 'files': []}
     if base.exists():
         result['files'] = [{'name': p.name, 'directory': p.is_dir(), 'symlink': p.is_symlink()} for p in base.iterdir()]
-    if system.capabilities()['systemd'] and site['runtime'] == 'node':
+    if system.capabilities()['systemd'] and site['runtime'] in SERVICED:
         raw = system.run(['systemctl', 'show', f"xdc-site-{site['id']}", '-p', 'CPUUsageNSec', '-p', 'MemoryCurrent', '-p', 'TasksCurrent', '-p', 'ActiveState'], check=False)
         values = dict(line.split('=', 1) for line in raw.splitlines() if '=' in line)
         for source, target in [('CPUUsageNSec', 'cpu_ns'), ('MemoryCurrent', 'memory'), ('TasksCurrent', 'tasks')]:
@@ -376,6 +484,8 @@ def browse(site, relative=''):
 def tls(site_id, email):
     system.require_linux()
     site = store.site(site_id)
+    if site and site.get('access') == 'ip':
+        raise ValueError('O HTTPS exige um domínio. Muda o acesso para domínio primeiro.')
     if not site or not site.get('deployed_at'):
         raise RuntimeError('Publica o site antes de emitir o certificado.')
     if not re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', email):

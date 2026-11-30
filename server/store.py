@@ -57,6 +57,9 @@ def init():
                 json_extract(payload,'$.network.rx'),json_extract(payload,'$.network.tx'),json_extract(payload,'$.io.read'),json_extract(payload,'$.io.write')
                 FROM metrics''')
             db.execute("INSERT INTO settings VALUES ('schema.metric_points', '1')")
+        from . import accounts
+        accounts.migrate(db)
+    seal_existing_secrets()
     if not (DATA / 'setup-token').exists() and not query('SELECT id FROM users'):
         (DATA / 'setup-token').write_text(secrets.token_urlsafe(32), encoding='utf8')
         if os.name != 'nt':
@@ -74,12 +77,34 @@ def execute(sql, args=()):
 
 
 def setting(key, default=None):
+    from . import vault
     rows = query('SELECT value FROM settings WHERE key=?', (key,))
-    return json.loads(rows[0]['value']) if rows else default
+    if not rows:
+        return default
+    value = json.loads(rows[0]['value'])
+    return vault.unseal(value) if vault.is_secret(key) else value
 
 
 def set_setting(key, value):
+    """Os segredos (tokens, palavras-passe) são cifrados em repouso; ver vault.py."""
+    from . import vault
+    if vault.is_secret(key) and isinstance(value, str) and value:
+        value = vault.seal(value)
     execute('INSERT OR REPLACE INTO settings VALUES (?,?)', (key, json.dumps(value)))
+
+
+def seal_existing_secrets():
+    """Migra segredos antigos guardados em claro para a forma cifrada. Devolve quantos foram migrados."""
+    from . import vault
+    count = 0
+    for row in query('SELECT key, value FROM settings'):
+        if not vault.is_secret(row['key']):
+            continue
+        value = json.loads(row['value'])
+        if isinstance(value, str) and value and not vault.sealed(value):
+            execute('UPDATE settings SET value=? WHERE key=?', (json.dumps(vault.seal(value)), row['key']))
+            count += 1
+    return count
 
 
 def audit(action, detail='', actor='admin'):

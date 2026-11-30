@@ -1,0 +1,201 @@
+'use strict';
+/* Administração: utilizadores e 2FA, alertas (email e Telegram), backups agendados com restauro e cópia externa,
+   criação de containers e stacks Compose, utilizadores de bases de dados. */
+
+const ROLE_LABEL = { admin: ['info', 'Administrador'], operator: ['ok', 'Operador'], viewer: ['mute', 'Só leitura'] };
+const ROLE_HELP = { admin: 'Tudo, incluindo utilizadores, firewall, segredos e atualizações do painel.', operator: 'Deploys, serviços, bases de dados, containers e domínios. Sem utilizadores, firewall nem definições.', viewer: 'Consulta tudo; não pode alterar nada.' };
+const linesOf = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
+const secretBox = (label, value) => `<div class="secret"><small class="muted">${esc(label)}</small><div class="copy-field"><input value="${esc(value)}" readonly aria-label="${esc(label)}"><button type="button" class="button" data-copy="${esc(value)}">${icon('copy')}Copiar</button></div></div>`;
+
+/* ---------------- settings sections ---------------- */
+SETTINGS.splice(5, 0, ['utilizadores', 'Utilizadores e 2FA', 'users'], ['alertas', 'Alertas', 'bell'], ['backups', 'Backups', 'database']);
+
+Object.assign(SettingsTabs, {
+  async utilizadores() {
+    const me = await api('/auth/me', { force: true });
+    const users = me.role === 'admin' ? await api('/users', { force: true }) : [];
+    App.me = me;
+    return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>A minha conta</h2><p class="muted"><strong>${esc(me.username)}</strong> · ${badge(ROLE_LABEL[me.role][0], ROLE_LABEL[me.role][1])}</p></div>${me.totp_enabled ? badge('ok', '2FA ativo') : badge('warn', '2FA desligado')}</div>`
+      + `<p class="muted">A autenticação em dois passos pede um código de 6 dígitos da tua aplicação (Google Authenticator, Authy, 1Password…) depois da palavra-passe. Guarda os códigos de recuperação: cada um funciona uma vez.</p><div class="row wrap">${Guide.button('totp')}${me.totp_enabled ? H.btn('Desativar 2FA', '2fa-disable', 'lock', 'danger') : H.btn('Ativar 2FA', '2fa-setup', 'shield-check', 'primary')}</div></section>`
+      + (me.role === 'admin' ? `<section class="panel"><div class="panel-head"><div><h2>Utilizadores</h2><p>Cada pessoa tem a sua conta, função e 2FA. As ações ficam registadas com o nome de quem as fez.</p></div>${H.btn('Novo utilizador', 'user-new', 'plus', 'primary sm')}</div>${UI.table({ id: 'users', rows: users, search: false, footer: false, columns: [
+        { key: 'username', label: 'Utilizador', render: u => `<span class="table-name">${H.tile('users', 'info', 'sm')}<span><strong>${esc(u.username)}</strong>${u.id === me.id ? ' <small class="muted">(tu)</small>' : ''}<small>${u.last_login ? 'último acesso ' + fmt.ago(u.last_login) : 'sem acessos'}</small></span></span>` },
+        { key: 'role', label: 'Função', render: u => badge(ROLE_LABEL[u.role][0], ROLE_LABEL[u.role][1]) },
+        { key: 'totp_enabled', label: '2FA', render: u => u.totp_enabled ? badge('ok', 'Ativo') : badge('mute', 'Desligado') },
+        { label: '', sort: false, align: 'right', render: u => `<div class="row-actions"><button class="button tiny" data-action="user-edit" data-id="${u.id}" data-name="${esc(u.username)}" data-role="${esc(u.role)}">${icon('edit')}Editar</button>${u.totp_enabled ? `<button class="button tiny" data-action="user-2fa-reset" data-id="${u.id}" data-name="${esc(u.username)}">Repor 2FA</button>` : ''}${u.id === me.id ? '' : `<button class="icon-button danger" data-action="user-delete" data-id="${u.id}" data-name="${esc(u.username)}" aria-label="Apagar ${esc(u.username)}">${icon('trash')}</button>`}</div>` },
+      ] })}</section>` : H.notice('Só os administradores gerem utilizadores.', '', 'lock'))
+      + `<section class="panel pad stack"><h2>Funções</h2><div class="kv-list">${Object.entries(ROLE_LABEL).map(([k, [t, l]]) => `<div><span>${badge(t, l)}</span><strong>${esc(ROLE_HELP[k])}</strong></div>`).join('')}</div></section>`;
+  },
+
+  async alertas() {
+    const a = await api('/alerts', { force: true }), e = a.email, t = a.telegram;
+    const field = (label, control, help = '', cls = '') => `<label class="field ${cls}">${label}${control}${help ? `<span class="help">${help}</span>` : ''}</label>`;
+    const level = (k, l) => `<label class="check"><input type="checkbox" name="lvl-${k}" ${a.levels.includes(k) ? 'checked' : ''}><span>${l}</span></label>`;
+    return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Alertas do servidor</h2><p class="muted">Recebe aviso quando algo precisa de atenção: CPU e memória altas, disco a encher, certificados a expirar, serviços falhados ou operações com erro. Cada alerta repete-se no máximo uma vez por intervalo.</p></div>${switchBtn(a.enabled, 'alerts-master', 'aria-label="Alertas ativos"')}</div>`
+      + `<form class="form-grid" id="alerts-form"><div class="wide"><span class="field-label"><span>Enviar alertas de nível</span></span><div class="row wrap">${level('warning', 'Aviso')}${level('danger', 'Crítico')}${level('update', 'Atualizações')}${level('info', 'Informação')}</div></div>${field('Repetir o mesmo alerta, no máximo, a cada (horas)', `<input name="cooldown" type="number" min="1" max="168" value="${a.cooldown_hours}">`)}</form></section>`
+      + `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Email (SMTP)</h2><p class="muted">Usa o servidor de email do teu fornecedor. A palavra-passe fica cifrada no servidor e nunca volta ao navegador.</p></div>${Guide.button('smtp')}${switchBtn(e.enabled, 'alerts-email-toggle', 'aria-label="Email ativo"')}</div>`
+      + `<form class="form-grid" id="alerts-email">${field('Servidor SMTP', `<input name="host" value="${esc(e.host)}" placeholder="smtp.exemplo.pt" class="mono">`)}${field('Porta', `<input name="port" type="number" min="1" max="65535" value="${e.port}">`)}${field('Segurança', `<select name="security">${[['starttls', 'STARTTLS (587)'], ['ssl', 'SSL/TLS (465)'], ['none', 'Nenhuma (só rede local)']].map(([v, l]) => `<option value="${v}" ${e.security === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}${field('Utilizador', `<input name="username" value="${esc(e.username)}" autocomplete="off">`)}${field('Palavra-passe', `<input name="password" type="password" autocomplete="new-password" placeholder="${a.smtp_password_set ? '•••••••• (guardada; escreve para substituir)' : ''}">`)}${field('Remetente', `<input name="sender" type="email" value="${esc(e.sender)}" placeholder="alertas@exemplo.pt">`)}${field('Destinatários', `<input name="to" value="${esc(e.to)}" placeholder="eu@exemplo.pt, equipa@exemplo.pt">`, 'Separados por vírgula.', 'wide')}<div class="wide row end">${H.btn('Enviar teste', 'alerts-test', 'send', '', 'data-channel="email"')}</div></form></section>`
+      + `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Telegram</h2><p class="muted">Cria um bot com o @BotFather, copia o token, envia uma mensagem ao bot e indica o ID do chat. O token fica cifrado no servidor.</p></div>${Guide.button('telegram')}${switchBtn(t.enabled, 'alerts-telegram-toggle', 'aria-label="Telegram ativo"')}</div>`
+      + `<form class="form-grid" id="alerts-telegram">${field('Token do bot', `<input name="token" type="password" autocomplete="off" class="mono" placeholder="${a.telegram_token_set ? '•••••••• (guardado; escreve para substituir)' : '123456:ABC…'}">`)}${field('ID do chat', `<input name="chat_id" value="${esc(t.chat_id)}" placeholder="123456789 ou -100…" class="mono">`)}<div class="wide row end">${H.btn('Enviar teste', 'alerts-test', 'send', '', 'data-channel="telegram"')}</div></form></section>`
+      + `<div class="row end">${H.btn('Guardar alertas', 'alerts-save', 'check', 'primary')}</div>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Últimos envios</h2></div></div>${a.history.length ? UI.table({ id: 'alert-history', rows: a.history, search: false, footer: false, columns: [{ key: 'time', label: 'Quando', render: h => fmt.ago(h.time) }, { key: 'count', label: 'Alertas', render: h => `${h.count}<small>${esc((h.titles || []).join(' · '))}</small>` }, { key: 'results', label: 'Resultado', render: h => Object.entries(h.results || {}).map(([k, v]) => badge(v ? 'bad' : 'ok', `${k}${v ? ': falhou' : ''}`)).join(' ') || '—' }] }) : `<div class="panel-body">${H.empty('Ainda sem envios', 'Quando um alerta for enviado aparece aqui.', 'bell')}</div>`}</section>`;
+  },
+
+  async backups() {
+    const [b, dbs] = await Promise.all([api('/backup/schedule', { force: true }), api('/databases').catch(() => ({ databases: [] }))]);
+    App.dbList = dbs.databases;
+    const r = b.remote;
+    const opts = dbs.databases.filter(d => d.name).map(d => `${d.engine}:${d.name}`);
+    const field = (label, control, help = '', cls = '') => `<label class="field ${cls}">${label}${control}${help ? `<span class="help">${help}</span>` : ''}</label>`;
+    return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Backups agendados</h2><p class="muted">Dumps SQL de PostgreSQL e MariaDB, com retenção automática. ${b.last ? `Último: <strong>${fmt.ago(b.last.time)}</strong>${b.last.count ? ` · ${b.last.count} base(s)` : ''}.` : 'Ainda sem execuções.'}</p></div>${switchBtn(b.enabled, 'backup-master', 'aria-label="Backups agendados"')}<button class="button" data-action="backup-run">${icon('play')}Executar agora</button></div>`
+      + `<form class="form-grid" id="backup-form">${field('Repetir a cada (horas)', `<input name="every_hours" type="number" min="1" max="168" value="${b.every_hours}">`)}${field('Hora do dia (para intervalos de 24 h ou mais)', `<input name="at" type="time" value="${esc(b.at)}">`)}${field('Manter os últimos', `<input name="keep" type="number" min="1" max="90" value="${b.keep}">`, 'Por base de dados. Os backups «pre-restore» nunca são apagados.')}${field('Bases de dados', `<select name="databases" multiple size="${Math.min(6, Math.max(2, opts.length))}" ${opts.length ? '' : 'disabled'}>${opts.map(o => `<option value="${esc(o)}" ${b.databases.includes(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`, 'Nenhuma selecionada = todas.')}</form></section>`
+      + `<section class="panel pad stack"><div><h2>Cópia para fora do servidor</h2><p class="muted">Um backup no mesmo disco não protege contra falha do servidor. Cada backup novo é enviado também para o destino abaixo.</p></div><div class="row wrap">${Guide.button('backup-sftp', 'Guia SFTP')}${Guide.button('rclone', 'Guia rclone')}</div><form class="form-grid" id="backup-remote">${field('Destino', `<select name="kind">${[['none', 'Desligado'], ['sftp', 'SFTP / SSH (scp)'], ['rclone', 'rclone (S3, Backblaze, Google Drive…)']].map(([v, l]) => `<option value="${v}" ${r.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`, b.tools.rclone ? '' : 'rclone não instalado neste servidor.', 'wide')}${field('Caminho', `<input name="target" value="${esc(r.target)}" class="mono" placeholder="utilizador@servidor:/backups  ou  remoto:pasta">`, 'SFTP: utilizador@servidor:/pasta · rclone: remoto:pasta (configurado com rclone config).', 'wide')}${field('Porta SSH', `<input name="port" type="number" min="1" max="65535" value="${r.port}">`)}${field('Chave privada SSH', `<input name="key" value="${esc(r.key)}" class="mono" placeholder="/root/.ssh/id_ed25519">`, 'Caminho absoluto no servidor. O servidor remoto tem de estar em known_hosts.')}</form><div class="row end">${H.btn('Guardar backups', 'backup-save', 'check', 'primary')}</div></section>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Ficheiros de backup</h2><p>Guardados em <code>data/backups</code> com permissões 0600.</p></div></div>${b.files.length ? UI.table({ id: 'backup-files', rows: b.files, footer: false, columns: [
+        { key: 'name', label: 'Ficheiro', render: (f, q) => `<span class="table-name">${H.tile('database', 'info', 'sm')}<strong class="mono">${highlight(f.name, q)}</strong></span>` },
+        { key: 'size', label: 'Tamanho', align: 'right', render: f => fmt.bytes(f.size) },
+        { key: 'created', label: 'Criado', render: f => `${fmt.ago(f.created)}<small>${fmt.date(f.created)}</small>` },
+        { label: '', sort: false, align: 'right', render: f => `<div class="row-actions"><a class="icon-button" href="/api/backups/${encodeURIComponent(f.name)}" aria-label="Descarregar ${esc(f.name)}">${icon('download')}</a>${r.kind !== 'none' ? `<button class="icon-button" data-action="backup-upload" data-name="${esc(f.name)}" aria-label="Enviar ${esc(f.name)} para o destino externo" title="Enviar para o destino externo">${icon('upload')}</button>` : ''}<button class="button tiny" data-action="backup-restore" data-name="${esc(f.name)}">${icon('refresh')}Restaurar</button><button class="icon-button danger" data-action="backup-delete" data-name="${esc(f.name)}" aria-label="Apagar ${esc(f.name)}">${icon('trash')}</button></div>` },
+      ] }) : `<div class="panel-body">${H.empty('Sem backups', 'Cria um backup nas Bases de dados ou ativa a agenda acima.', 'database')}</div>`}</section>`;
+  },
+});
+
+/* ---------------- actions: users and 2FA ---------------- */
+const recoveryDialog = codes => { const h = UI.dialog({ title: '2FA ativo', icon: 'shield-check', size: 'sm', body: `${H.notice('Guarda estes códigos de recuperação num sítio seguro. Cada um funciona uma só vez e não voltam a ser mostrados.', 'warning')}<pre class="code recovery">${codes.map(esc).join('\n')}</pre>` }); h.setFooter(`<button class="button" data-copy="${esc(codes.join('\n'))}">${icon('copy')}Copiar</button><button class="button primary" data-close>Guardei os códigos</button>`); };
+Object.assign(ACTIONS, {
+  '2fa-setup': async () => {
+    const s = await post('/auth/2fa/setup');
+    UI.form({
+      title: 'Ativar autenticação em dois passos', icon: 'shield-check', submitLabel: 'Confirmar e ativar',
+      intro: `<p class="muted">1. Na tua aplicação de autenticação escolhe «Adicionar conta» → «Introduzir chave de configuração» e cola a chave abaixo (tipo: baseado no tempo).</p>${secretBox('Chave secreta', s.secret)}${secretBox('Ligação otpauth (alternativa)', s.uri)}<p class="muted mt">2. Escreve o código de 6 dígitos que a aplicação mostra.</p>`,
+      fields: [{ name: 'code', label: 'Código de 6 dígitos', required: true, mono: true, maxlength: 6, pattern: '[0-9]{6}', patternMessage: 'Seis dígitos.', autocomplete: 'one-time-code', wide: true }],
+      async onSubmit(v) { const r = await post('/auth/2fa/enable', { code: v.code }); setTimeout(() => recoveryDialog(r.recovery_codes), 150); App.rerender(); },
+    });
+  },
+  '2fa-disable': () => UI.form({
+    title: 'Desativar 2FA', icon: 'lock', submitLabel: 'Desativar', intro: H.notice('A conta fica protegida só pela palavra-passe.', 'warning'),
+    fields: [{ name: 'password', label: 'Palavra-passe', type: 'password', required: true, wide: true, autocomplete: 'current-password' }, { name: 'code', label: 'Código 2FA ou de recuperação', required: true, mono: true, wide: true }],
+    async onSubmit(v) { await post('/auth/2fa/disable', v); UI.toast('2FA desativado.', { type: 'success' }); App.rerender(); },
+  }),
+  'user-new': () => UI.form({
+    title: 'Novo utilizador', icon: 'users', submitLabel: 'Criar utilizador',
+    fields: [{ name: 'username', label: 'Nome de utilizador', required: true, minlength: 3, maxlength: 64, pattern: '[A-Za-z0-9._@-]+', patternMessage: 'Letras, números e . _ @ -', wide: true },
+      { name: 'password', label: 'Palavra-passe inicial', type: 'password', required: true, minlength: 12, wide: true, help: 'Pelo menos 12 caracteres. A pessoa deve alterá-la no primeiro acesso.' },
+      { name: 'role', label: 'Função', type: 'choice', wide: true, options: Object.entries(ROLE_LABEL).map(([value, [, label]]) => ({ value, label, description: ROLE_HELP[value] })), value: 'operator' }],
+    async onSubmit(v) { await post('/users', v); UI.toast('Utilizador criado.', { type: 'success' }); App.rerender(); },
+  }),
+  'user-edit': el => UI.form({
+    title: 'Editar ' + el.dataset.name, icon: 'users', submitLabel: 'Guardar', values: { role: el.dataset.role },
+    fields: [{ name: 'role', label: 'Função', type: 'choice', wide: true, options: Object.entries(ROLE_LABEL).map(([value, [, label]]) => ({ value, label, description: ROLE_HELP[value] })) },
+      { name: 'password', label: 'Nova palavra-passe (opcional)', type: 'password', minlength: 12, wide: true, help: 'Deixa vazio para manter. Ao alterar, as sessões desta pessoa terminam.' }],
+    async onSubmit(v) { await patch('/users/' + el.dataset.id, { role: v.role, password: v.password || null }); UI.toast('Utilizador atualizado.', { type: 'success' }); App.rerender(); },
+  }),
+  'user-delete': el => operation({ title: 'Apagar ' + el.dataset.name, danger: true, icon: 'trash', confirmLabel: 'Apagar', message: `A conta <strong>${esc(el.dataset.name)}</strong> e as suas sessões são removidas.`, request: () => api('/users/' + el.dataset.id, { method: 'DELETE' }), success: 'Utilizador apagado.' }),
+  'user-2fa-reset': el => operation({ title: 'Repor 2FA de ' + el.dataset.name, danger: true, icon: 'lock', confirmLabel: 'Repor', message: 'O 2FA desta conta é desligado; a pessoa pode voltar a ativá-lo depois de entrar.', request: () => post(`/users/${el.dataset.id}/2fa/reset`), success: '2FA reposto.' }),
+
+  /* ---------- alerts ---------- */
+  'alerts-master': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
+  'alerts-email-toggle': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
+  'alerts-telegram-toggle': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
+  'alerts-save': async () => {
+    const f = $('#alerts-form'), e = $('#alerts-email'), t = $('#alerts-telegram'), master = $('[data-action="alerts-master"]');
+    const body = {
+      enabled: master.classList.contains('on'), levels: ['warning', 'danger', 'update', 'info'].filter(k => f.elements['lvl-' + k].checked), cooldown_hours: Number(f.cooldown.value) || 6,
+      email: { enabled: $('[data-action="alerts-email-toggle"]').classList.contains('on'), host: e.host.value.trim(), port: Number(e.port.value) || 587, security: e.security.value, username: e.username.value.trim(), sender: e.sender.value.trim(), to: e.to.value.trim(), password: e.password.value || null },
+      telegram: { enabled: $('[data-action="alerts-telegram-toggle"]').classList.contains('on'), chat_id: t.chat_id.value.trim(), token: t.token.value || null },
+    };
+    await post('/alerts', body); UI.toast('Alertas guardados.', { type: 'success' }); App.rerender();
+  },
+  'alerts-test': async el => {
+    await ACTIONS['alerts-save']();
+    try { await post('/alerts/test', { channel: el.dataset.channel }); UI.toast('Teste enviado. Verifica a caixa de entrada ou o chat.', { type: 'success' }); } catch (e) { UI.toast(e.message, { type: 'error', title: 'Teste falhou' }); }
+  },
+
+  /* ---------- backups ---------- */
+  'backup-master': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
+  'backup-save': async () => {
+    const f = $('#backup-form'), r = $('#backup-remote');
+    await post('/backup/schedule', { enabled: $('[data-action="backup-master"]').classList.contains('on'), every_hours: Number(f.every_hours.value) || 24, at: f.at.value || '03:00', keep: Number(f.keep.value) || 7, databases: [...f.databases.selectedOptions].map(o => o.value), remote: { kind: r.kind.value, target: r.target.value.trim(), port: Number(r.port.value) || 22, key: r.key.value.trim() } });
+    UI.toast('Backups guardados.', { type: 'success' }); App.rerender();
+  },
+  'backup-run': () => operation({ title: 'Executar backups agora', icon: 'database', confirmLabel: 'Executar', message: 'Cria já um dump de cada base de dados configurada, envia para o destino externo (se ativo) e aplica a retenção.', request: () => post('/backup/run') }),
+  'backup-upload': el => operation({ title: 'Enviar para o destino externo', icon: 'upload', confirmLabel: 'Enviar', message: `<code>${esc(el.dataset.name)}</code> é copiado para o destino configurado.`, request: () => post(`/backup/files/${encodeURIComponent(el.dataset.name)}/upload`) }),
+  'backup-delete': el => operation({ title: 'Apagar backup', danger: true, icon: 'trash', confirmLabel: 'Apagar', message: `<code>${esc(el.dataset.name)}</code> é apagado do servidor.`, request: () => api(`/backup/files/${encodeURIComponent(el.dataset.name)}`, { method: 'DELETE' }), success: 'Backup apagado.' }),
+  'backup-restore': el => {
+    const dbs = (App.dbList || []).filter(d => d.name), guess = dbs.find(d => el.dataset.name.startsWith(d.name + '-')) || dbs[0];
+    if (!dbs.length) { UI.toast('Não há bases de dados para restaurar neste servidor.', { type: 'warning' }); return; }
+    UI.form({
+      title: 'Restaurar backup', icon: 'refresh', submitLabel: 'Restaurar', intro: H.notice(`<strong>Isto substitui os dados da base escolhida</strong> pelo conteúdo de <code>${esc(el.dataset.name)}</code>. Antes de restaurar é criado automaticamente um backup «pre-restore» da base atual.`, 'danger'),
+      values: { target: guess ? `${guess.engine}:${guess.name}${guess.container ? ':' + guess.container : ''}` : '' },
+      fields: [{ name: 'target', label: 'Base de dados de destino', type: 'select', wide: true, options: dbs.map(d => ({ value: `${d.engine}:${d.name}${d.container ? ':' + d.container : ''}`, label: `${d.name} · ${d.engine}${d.container ? ' · container ' + d.container : ''}` })) },
+        { name: 'confirm', label: 'Escreve o nome da base de dados para confirmar', required: true, mono: true, wide: true, autocomplete: 'off' }],
+      async onSubmit(v) { const [engine, database, container] = v.target.split(':'); const r = await post(`/backup/files/${encodeURIComponent(el.dataset.name)}/restore`, { engine, database, container: container || null, confirm: v.confirm }); Jobs.track(r.job_id, 'Restauro de ' + database); UI.toast('Restauro em curso.', { type: 'success' }); },
+    });
+  },
+
+  /* ---------- containers and stacks ---------- */
+  'container-new': () => UI.form({
+    title: 'Novo container', icon: 'box', submitLabel: 'Criar e iniciar', size: 'lg',
+    intro: H.notice('As portas ficam publicadas só em <code>127.0.0.1</code>; expõe-nas ao público através de um subdomínio com proxy. Privilégios elevados e o socket do Docker são recusados.', '', 'shield-check'),
+    values: { restart: 'unless-stopped' },
+    fields: [{ name: 'image', label: 'Imagem', required: true, mono: true, placeholder: 'nginx:1.27 ou ghcr.io/org/app:1.0', wide: true },
+      { name: 'name', label: 'Nome', required: true, mono: true, pattern: '[a-z0-9][a-z0-9_.-]{1,62}', patternMessage: 'Minúsculas, números, ponto, hífen ou sublinhado.' },
+      { name: 'restart', label: 'Reinício', type: 'select', options: [['unless-stopped', 'Sempre, exceto se parado'], ['always', 'Sempre'], ['on-failure', 'Só em falha'], ['no', 'Nunca']].map(([value, label]) => ({ value, label })) },
+      { name: 'ports', label: 'Portas (uma por linha)', type: 'textarea', rows: 3, mono: true, placeholder: '8080:80', help: 'host:container, publicadas em 127.0.0.1.' },
+      { name: 'volumes', label: 'Volumes (um por linha)', type: 'textarea', rows: 3, mono: true, placeholder: 'dados:/var/lib/app', help: 'Volume nomeado ou pasta fora de áreas do sistema.' },
+      { name: 'env', label: 'Variáveis de ambiente (CHAVE=valor)', type: 'textarea', rows: 4, mono: true, wide: true },
+      { name: 'memory', label: 'Limite de memória', mono: true, placeholder: '512m', pattern: '[0-9]{2,6}[mg]', patternMessage: 'Ex.: 512m ou 2g.' },
+      { name: 'command', label: 'Comando (opcional)', mono: true }],
+    async onSubmit(v) {
+      const env = Object.fromEntries(linesOf(v.env).map(l => { const i = l.indexOf('='); return i > 0 ? [l.slice(0, i), l.slice(i + 1)] : [l, '']; }));
+      const r = await post('/containers', { image: v.image, name: v.name, restart: v.restart, ports: linesOf(v.ports), volumes: linesOf(v.volumes), env, memory: v.memory || '', command: v.command || '' });
+      Jobs.track(r.job_id, 'Criar container ' + v.name); UI.toast('A criar o container…', { type: 'success' }); App.refreshSoon();
+    },
+  }),
+  'stack-new': el => UI.form({
+    title: el.dataset.name ? 'Editar stack ' + el.dataset.name : 'Publicar stack Compose', icon: 'layers', size: 'lg', submitLabel: 'Validar e publicar',
+    intro: H.notice('O ficheiro é validado com <code>docker compose config</code> antes de arrancar. Serviços privilegiados, rede do host e montagens do sistema são recusados.', '', 'shield-check'),
+    values: { name: el.dataset.name || '', compose: el.dataset.name ? (App.ctx.state.stacksData || []).find(s => s.name === el.dataset.name)?.compose || '' : 'services:\n  web:\n    image: nginx:1.27\n    restart: unless-stopped\n    ports:\n      - "127.0.0.1:8080:80"\n' },
+    fields: [{ name: 'name', label: 'Nome da stack', required: true, mono: true, readonly: !!el.dataset.name, pattern: '[a-z0-9][a-z0-9_.-]{1,62}', patternMessage: 'Minúsculas, números, ponto, hífen ou sublinhado.', wide: true },
+      { name: 'compose', label: 'docker-compose.yml', type: 'textarea', rows: 14, required: true, mono: true, wide: true, trim: false },
+      { name: 'env', label: 'Ficheiro .env (opcional)', type: 'textarea', rows: 4, mono: true, wide: true, help: 'Guardado com permissões 0600.' }],
+    async onSubmit(v) { const r = await post('/stacks', { name: v.name, compose: v.compose, env: v.env || '' }); (r.warnings || []).forEach(w => UI.toast(w, { type: 'warning', title: 'Compose' })); if (r.job_id) Jobs.track(r.job_id, 'Stack ' + v.name); UI.toast('Stack enviada para publicação.', { type: 'success' }); App.refreshSoon(); },
+  }),
+  'stack-op': el => operation({ title: `${{ up: 'Atualizar e iniciar', down: 'Parar e remover containers de', restart: 'Reiniciar', pull: 'Atualizar imagens de', stop: 'Parar' }[el.dataset.op]} ${el.dataset.name}`, icon: el.dataset.op === 'down' ? 'stop' : 'layers', danger: el.dataset.op === 'down', confirmLabel: 'Executar', message: `Executar <code>${esc(el.dataset.op)}</code> na stack <strong>${esc(el.dataset.name)}</strong>.`, details: el.dataset.op === 'down' ? ['Os volumes são mantidos.'] : [], request: () => post(`/stacks/${encodeURIComponent(el.dataset.name)}/${el.dataset.op}`) }),
+  'stack-del': el => operation({ title: 'Apagar stack ' + el.dataset.name, danger: true, icon: 'trash', confirmLabel: 'Apagar', typeToConfirm: el.dataset.name, message: 'Os containers são removidos e o ficheiro Compose apagado. Os volumes nomeados são mantidos.', request: () => api('/stacks/' + encodeURIComponent(el.dataset.name), { method: 'DELETE' }) }),
+  'stack-logs': async el => {
+    const h = UI.dialog({ drawer: true, size: 'lg', title: el.dataset.name, eyebrow: 'Logs da stack', icon: 'terminal', body: H.skeleton() });
+    try { const r = await api(`/stacks/${encodeURIComponent(el.dataset.name)}/logs?lines=300`, { force: true }); h.setBody(`<pre class="log">${esc(r.log || 'Sem entradas.')}</pre>`); const pre = $('pre', h.el); pre.scrollTop = pre.scrollHeight; } catch (e) { h.setBody(H.notice(esc(e.message), 'danger')); }
+  },
+
+  /* ---------- database users ---------- */
+  'dbuser-reset': el => {
+    const { engine, db, user } = el.dataset;
+    UI.form({
+      title: 'Repor palavra-passe de ' + user, icon: 'key', submitLabel: 'Repor palavra-passe',
+      intro: H.notice('As aplicações que usam este utilizador deixam de ligar até atualizares a variável de ambiente (ex.: <code>DATABASE_URL</code>). A nova palavra-passe é mostrada uma só vez.', 'warning'),
+      fields: [{ name: 'password', label: 'Nova palavra-passe (opcional)', type: 'password', wide: true, help: 'Deixa vazio para gerar uma palavra-passe forte.' }],
+      async onSubmit(v) { const r = await post(`/db/${engine}/${encodeURIComponent(db)}/users/${encodeURIComponent(user)}/password`, { password: v.password || null }); setTimeout(() => credentialsDialog(r), 150); },
+    });
+  },
+  'dbuser-perms': el => {
+    const { engine, db, user } = el.dataset;
+    UI.form({
+      title: 'Permissões de ' + user, icon: 'shield', submitLabel: 'Aplicar permissões', intro: `<p class="muted">Nível de acesso à base <code>${esc(db)}</code>. Substitui as permissões atuais nesta base.</p>`, values: { level: 'readwrite' },
+      fields: [{ name: 'level', label: 'Nível', type: 'choice', wide: true, options: [{ value: 'readonly', label: 'Só leitura', description: 'SELECT' }, { value: 'readwrite', label: 'Leitura e escrita', description: 'SELECT, INSERT, UPDATE, DELETE' }, { value: 'owner', label: 'Controlo total', description: 'Também altera a estrutura' }] }],
+      async onSubmit(v) { await post(`/db/${engine}/${encodeURIComponent(db)}/users/${encodeURIComponent(user)}/permissions`, { level: v.level }); UI.toast('Permissões atualizadas.', { type: 'success' }); },
+    });
+  },
+  'dbuser-new': el => {
+    const { engine, db } = el.dataset;
+    UI.form({
+      title: 'Novo utilizador em ' + db, icon: 'users', submitLabel: 'Criar utilizador', values: { level: 'readwrite' },
+      fields: [{ name: 'user', label: 'Nome', required: true, mono: true, pattern: '[A-Za-z_][A-Za-z0-9_]{0,62}', patternMessage: 'Letras, números e sublinhado.', wide: true },
+        { name: 'level', label: 'Nível', type: 'choice', wide: true, options: [{ value: 'readonly', label: 'Só leitura' }, { value: 'readwrite', label: 'Leitura e escrita' }, { value: 'owner', label: 'Controlo total' }] }],
+      async onSubmit(v) { const r = await post(`/db/${engine}/${encodeURIComponent(db)}/users`, { user: v.user, level: v.level }); App.rerender(); setTimeout(() => credentialsDialog(r), 150); },
+    });
+  },
+  'dbuser-delete': el => operation({ title: 'Remover ' + el.dataset.user, danger: true, icon: 'trash', confirmLabel: 'Remover', typeToConfirm: el.dataset.user, message: `O utilizador <code>${esc(el.dataset.user)}</code> perde o acesso. Os dados não são apagados.`, request: () => api(`/db/${el.dataset.engine}/${encodeURIComponent(el.dataset.db)}/users/${encodeURIComponent(el.dataset.user)}`, { method: 'DELETE' }), success: 'Utilizador removido.' }),
+});
+function credentialsDialog(r) {
+  const h = UI.dialog({ title: 'Credenciais de ' + r.user, icon: 'key', size: 'sm', body: `${H.notice('Guarda estes dados agora: a palavra-passe não volta a ser mostrada.', 'warning')}${secretBox('Palavra-passe', r.password)}${secretBox('URL de ligação', r.url)}${r.note ? `<p class="muted mt">${esc(r.note)}</p>` : ''}` });
+  h.setFooter('<button class="button primary" data-close>Concluído</button>');
+}

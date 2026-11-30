@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from . import gitops, store, system
 
 router = APIRouter(prefix='/api')
-BRAND = {'name': 'XDC Control', 'subtitle': 'X-DELTA CORE'}
+BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE'}  # o subtítulo é fixo
 LOGO_TYPES = {'image/png': 'png', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/jpeg': 'jpg'}
 
 
@@ -56,7 +56,7 @@ def _logo_path():
 
 @router.get('/branding')
 def branding():
-    b = {**BRAND, **(store.setting('branding', {}) or {})}
+    b = {**BRAND, **(store.setting('branding', {}) or {}), 'subtitle': BRAND['subtitle']}
     logo = _logo_path()
     return {**b, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None}
 
@@ -72,12 +72,12 @@ def branding_logo():
 
 class BrandIn(BaseModel):
     name: str = Field(min_length=1, max_length=28)
-    subtitle: str = Field('', max_length=32)
+    subtitle: str = Field('', max_length=32)  # ignorado: o subtítulo não é editável
 
 
 @router.post('/branding')
 def branding_set(data: BrandIn):
-    store.set_setting('branding', {'name': data.name.strip(), 'subtitle': data.subtitle.strip()})
+    store.set_setting('branding', {'name': data.name.strip()})
     store.audit('branding.updated', data.name)
     return branding()
 
@@ -127,14 +127,15 @@ class PasswordIn(BaseModel):
 def password_change(data: PasswordIn, request: Request):
     _core().throttle(request)
     token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
-    users = store.query('SELECT * FROM users ORDER BY id LIMIT 1')
+    from . import accounts
+    users = [accounts.current_user(request)]
     if not users or not hmac.compare_digest(store.password_hash(data.current, users[0]['salt']), users[0]['password']):
         raise HTTPException(403, 'A palavra-passe atual está incorreta.')
     if data.new == data.current:
         raise HTTPException(400, 'A nova palavra-passe tem de ser diferente.')
     salt = secrets.token_hex(16)
     store.execute('UPDATE users SET salt=?, password=? WHERE id=?', (salt, store.password_hash(data.new, salt), users[0]['id']))
-    store.execute('DELETE FROM sessions WHERE token<>?', (token,))
+    store.execute('DELETE FROM sessions WHERE token<>? AND user_id IS ?', (token, users[0]['id']))
     store.audit('admin.password.changed', users[0]['username'])
     return {'ok': True}
 
@@ -198,7 +199,8 @@ class PanelConfigIn(BaseModel):
     branch: str = 'main'
     credential: str | None = None
     auto_check: bool = True
-    interval: int = Field(30, ge=5, le=1440)
+    interval: int = Field(5, ge=1, le=1440)
+    require_verified: bool = False
 
 
 @router.post('/panel/config')

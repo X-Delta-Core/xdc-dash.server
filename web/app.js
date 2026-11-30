@@ -101,7 +101,9 @@ const App = {
   /* ---------- live stream ---------- */
   setLive(data) {
     if (!data) return;
+    const firstRev = App.rev === undefined;
     App.live = data; App.sites = data.sites || App.sites;
+    if (data.rev && data.rev !== App.rev) { const was = App.rev; App.rev = data.rev; if (!firstRev && was !== undefined) App.onRevision(); }
     const m = data.metrics;
     setText('#server-name', data.host.hostname);
     setText('#crumb-server', data.host.hostname);
@@ -132,6 +134,13 @@ const App = {
     if (Date.now() % 30000 < 1000) App.updateSession();
   },
 
+  /** O GitHub, o painel ou uma operação mudou no servidor: atualiza alertas e a página atual sem recarregar. */
+  onRevision() {
+    Net.cache.clear(); Notify.poll(true);
+    clearTimeout(App.revTimer);
+    App.revTimer = setTimeout(() => { if (!UI.stack.length && ['overview', 'sites', 'apis', 'settings', 'domains'].includes(App.page)) App.navigate({ keepScroll: true, forced: true }); }, 600);
+  },
+
   /* ---------- sidebar / theme ---------- */
   renderNav() {
     $('#main-nav').innerHTML = NAV.map(([group, items]) => `<div class="nav-label">${group}</div>${items.map(([id, label, ico]) => `<a class="nav-a" href="#${id}" data-page="${id}">${icon(ico)}<span>${esc(label)}</span>${id === 'sites' ? '<span class="nav-count" id="nav-count-sites">0</span>' : id === 'overview' ? '<span class="nav-count warn" id="nav-count-overview" hidden title="Alertas">0</span>' : id === 'settings' ? '<span class="nav-count info" id="nav-count-settings" hidden title="Atualização disponível">1</span>' : ''}</a>`).join('')}`).join('');
@@ -154,6 +163,9 @@ const Notify = {
   async poll(force) {
     if ($('#shell').hidden || (document.hidden && !force)) return;
     try { Notify.items = await api('/notifications', { force: !!force }); } catch { return; }
+    const ids = new Set(Notify.items.map(i => i.id));
+    if (Notify.known) Notify.items.filter(i => !Notify.known.has(i.id) && ['project-update', 'panel-update'].includes(i.kind)).forEach(i => UI.toast(i.detail, { type: 'info', title: i.title, actions: i.href ? [{ label: 'Ver', onClick: () => { location.hash = i.href.replace(/^#/, ''); } }] : [] }));
+    Notify.known = ids;
     Notify.panelUpdate = Notify.items.find(i => i.kind === 'panel-update') || null;
     const alerts = Notify.items.filter(i => ['warning', 'danger'].includes(i.level)).length;
     const n = $('#nav-count-overview'); if (n) { n.hidden = !alerts; n.textContent = alerts; }
@@ -224,6 +236,8 @@ function commandPalette() {
     { group: 'Ações', name: 'Ligar domínio externo', ico: 'link', hint: 'DNS', run: () => DomainWizard.open() },
     { group: 'Ações', name: 'Recomendações da firewall', ico: 'shield-check', hint: 'Firewall', run: () => App.go('network/recomendado') },
     { group: 'Ações', name: 'Verificar atualizações do painel', ico: 'download', hint: 'Git', run: () => App.go('settings/atualizacoes') },
+    { group: 'Ajuda', name: 'Guias e tutoriais', ico: 'info', hint: 'Ajuda', run: () => Guide.index() },
+    ...Object.entries(GUIDES).map(([id, g]) => ({ group: 'Ajuda', name: g.title, ico: g.icon, hint: 'Guia', run: () => Guide.open(id) })),
     { group: 'Ações', name: 'Notificações', ico: 'bell', hint: 'A', run: () => Notify.center() },
     { group: 'Ações', name: 'Mudar tema', ico: 'sun', hint: 'T', run: () => App.cycleTheme() },
     { group: 'Ações', name: 'Atualizar dados', ico: 'refresh', hint: 'R', run: () => { Net.cache.clear(); App.rerender(); } },
@@ -299,7 +313,7 @@ Object.assign(ACTIONS, {
   'export-system': async () => { const data = await api('/system'); downloadFile(JSON.stringify(data, null, 2), `xdc-inventario-${data.host.hostname}-${new Date().toISOString().slice(0, 10)}.json`, 'application/json'); UI.toast('Inventário exportado.', { type: 'success' }); },
 });
 document.addEventListener('click', async e => {
-  const copy = e.target.closest('[data-copy]'); if (copy && !copy.closest('form.ui-form') && !copy.closest('.ui-dialog')) { copyText(copy.dataset.copy); return; }
+  const copy = e.target.closest('[data-copy]'); if (copy) { copyText(copy.dataset.copy); if (!copy.dataset.action) return; }
   const el = e.target.closest('[data-action]'); if (!el || el.disabled) return;
   const fn = ACTIONS[el.dataset.action]; if (!fn) return;
   e.preventDefault();
@@ -332,11 +346,11 @@ $('#auth-form').addEventListener('submit', async e => {
   e.preventDefault(); const form = e.target, btn = $('#auth-submit'), err = $('#auth-error');
   if (!form.checkValidity()) { const bad = form.querySelector(':invalid'); err.textContent = bad.name === 'password' ? 'A palavra-passe deve ter pelo menos 12 caracteres.' : bad.name === 'username' ? 'O utilizador deve ter pelo menos 3 caracteres.' : 'Preenche o token de instalação.'; bad.focus(); return; }
   btn.classList.add('is-busy'); btn.disabled = true; err.textContent = '';
-  try { const data = Object.fromEntries(new FormData(form)); if (!App.setupRequired) delete data.setup_token; const auth = await post(App.setupRequired ? '/auth/setup' : '/auth/login', data); Net.csrf = auth.csrf; form.reset(); await App.enter(); }
-  catch (error) { err.textContent = error.message; }
+  try { const data = Object.fromEntries(new FormData(form)); if (!App.setupRequired) delete data.setup_token; const auth = await post(App.setupRequired ? '/auth/setup' : '/auth/login', data); Net.csrf = auth.csrf; form.reset(); $('#otp-label').hidden = true; await App.enter(); }
+  catch (error) { err.textContent = error.message; if (error.data?.otp_required) { $('#otp-label').hidden = false; const o = $('#otp-label input'); o.required = true; o.focus(); } }
   finally { btn.classList.remove('is-busy'); btn.disabled = false; }
 });
-$('#mode-login').onclick = () => { $('#auth-error').textContent = ''; App.showAuth(false); };
+$('#mode-login').onclick = () => { $('#auth-error').textContent = ''; $('#otp-label').hidden = true; App.showAuth(false); };
 $('#mode-setup').onclick = () => { $('#auth-error').textContent = ''; App.showAuth(true); };
 $('#toggle-password').onclick = () => { const i = $('#auth-form [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#toggle-password').innerHTML = icon(i.type === 'password' ? 'eye' : 'eye-off'); };
 $('#logout').onclick = logout;

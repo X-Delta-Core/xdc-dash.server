@@ -1,5 +1,5 @@
 [Unit]
-Description=XDC Server Control
+Description=XDC Control (painel de gestão do servidor)
 After=network-online.target
 Wants=network-online.target
 
@@ -8,18 +8,28 @@ Type=simple
 User=root
 WorkingDirectory=/opt/xdc-panel
 EnvironmentFile=/etc/xdc-panel/panel.env
-ExecStart=/opt/xdc-panel/.venv/bin/python -m uvicorn server.app:app --host ${XDC_BIND} --port ${XDC_PORT} --no-proxy-headers
+ExecStart=/opt/xdc-panel/.venv/bin/python -m uvicorn server.app:app --host ${XDC_BIND} --port ${XDC_PORT} --no-proxy-headers --no-access-log --log-level warning --timeout-keep-alive 5 --limit-concurrency 128
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=45
+# O painel é leve; estes limites garantem que nunca pesa no servidor.
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+CPUQuota=60%
+MemoryHigh=192M
+MemoryMax=384M
+TasksMax=256
+LimitNOFILE=16384
+OOMScoreAdjust=-200
+# Isolamento compatível com a gestão de Nginx, systemd e Docker.
 PrivateTmp=true
 ProtectHome=true
-ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 LockPersonality=true
 RestrictRealtime=true
 UMask=0022
-TimeoutStopSec=45
 
 [Install]
 WantedBy=multi-user.target

@@ -90,6 +90,7 @@ const highlight = (text, q) => { const safe = esc(text); if (!q) return safe; co
 /** Apply CSS custom properties from data attributes (CSP forbids inline style attributes). */
 function hydrate(root = document) {
   $$('[data-icon]', root).forEach(el => { el.innerHTML = icon(el.dataset.icon); el.removeAttribute('data-icon'); });
+  $$('[data-left]', root).forEach(el => { el.style.setProperty('--left', Math.max(0, Math.min(100, Number(el.dataset.left) || 0)) + '%'); el.removeAttribute('data-left'); });
   $$('[data-w]', root).forEach(el => { el.style.setProperty('--w', Math.max(0, Math.min(100, Number(el.dataset.w) || 0)) + '%'); el.removeAttribute('data-w'); });
   $$('[data-p]', root).forEach(el => { el.style.setProperty('--p', Math.max(0, Math.min(100, Number(el.dataset.p) || 0))); el.removeAttribute('data-p'); });
   $$('[data-sw]', root).forEach(el => { if (/^#[0-9a-f]{6}$/i.test(el.dataset.sw)) el.style.setProperty('--sw', el.dataset.sw); el.removeAttribute('data-sw'); });
@@ -179,7 +180,22 @@ function tweenText(node, value) {
   const d = (String(value).split(/[,.]/)[1] || '').replace(/\D/g, '').length;
   tween(node, 'text', a, b, (v, k) => { node.nodeValue = k === 1 ? value : v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d }); }, 600);
 }
+/** Live charts: the series is replaced in place and nothing already drawn moves. Only the newest samples are revealed,
+    drawn in from left to right along the line (and under the area). A different window or period reveals the whole chart. */
+const CHART_EASE = 'cubic-bezier(.22,1,.36,1)';
+function chartSwap(from, to) {
+  if (from.innerHTML === to.innerHTML && from.getAttribute('data-tip') === to.getAttribute('data-tip')) return;
+  const count = el => ((el.querySelector('polyline.ln')?.getAttribute('points') || '').match(/ /g) || []).length;
+  const n = count(to), sameWindow = count(from) === n && n > 1;
+  for (const { name, value } of [...to.attributes]) if (from.getAttribute(name) !== value) from.setAttribute(name, value);
+  from.replaceChildren(...to.childNodes);
+  if (reduceMotion() || !from.animate) return;
+  if (!sameWindow) { from.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 800, easing: CHART_EASE }); return; }
+  const tail = Math.min(30, Math.max(3, 400 / Math.max(n, 12)));
+  from.querySelectorAll('polyline.ln, path.ar').forEach(el => el.animate([{ clipPath: `inset(-4px ${tail}% -4px 0)` }, { clipPath: 'inset(-4px -4px -4px 0)' }], { duration: 1100, easing: CHART_EASE }));
+}
 function morph(from, to) {
+  if (from.nodeType === 1 && from.namespaceURI === SVGNS && from.tagName === 'svg' && /\b(chart|sp|mini)\b/.test(from.getAttribute('class') || '') && !from.classList.contains('bars') && to.tagName?.toLowerCase() === 'svg') { chartSwap(from, to); return; }
   if (from.nodeType === 3) { if (from.nodeValue !== to.nodeValue) { from.parentElement?.closest('[data-tween]') ? tweenText(from, to.nodeValue) : (from.nodeValue = to.nodeValue); } return; }
   if (from.nodeType !== 1) return;
   if (from.hasAttribute('data-morph-skip')) return;
@@ -244,7 +260,7 @@ async function api(url, options = {}) {
     if (!response.ok) {
       if (response.status === 401 && !url.startsWith('/auth/')) Net.onUnauthorized();
       const detail = typeof data?.detail === 'string' ? data.detail : Array.isArray(data?.detail) ? data.detail.map(d => `${(d.loc || []).slice(-1)[0] || 'campo'}: ${d.msg}`).join(' · ') : 'Verifica os campos da operação.';
-      const err = Error(detail); err.status = response.status; throw err;
+      const err = Error(detail); err.status = response.status; err.data = data; throw err;
     }
     if (cacheable) Net.cache.set(url, { time: Date.now(), data });
     if (!read) Net.cache.clear();
@@ -257,8 +273,23 @@ const post = (url, data = {}) => api(url, { method: 'POST', body: JSON.stringify
 const patch = (url, data = {}) => api(url, { method: 'PATCH', body: JSON.stringify(data) });
 
 async function copyText(text, label = 'Copiado para a área de transferência.') {
-  try { await navigator.clipboard.writeText(text); UI.toast(label, { type: 'success', duration: 2500 }); }
-  catch { UI.toast('Não foi possível copiar automaticamente. Seleciona e copia manualmente.', { type: 'warning' }); }
+  text = String(text ?? '');
+  const now = Date.now();
+  if (copyText.last && copyText.last[0] === text && now - copyText.last[1] < 400) return;   // um clique pode passar por vários ouvintes
+  copyText.last = [text, now];
+  let ok = false;
+  if (navigator.clipboard && window.isSecureContext) { try { await navigator.clipboard.writeText(text); ok = true; } catch { } }
+  if (!ok) {
+    // Sem HTTPS (acesso por http://IP:porta) a API da área de transferência não existe: usa uma seleção temporária.
+    // Tem de ficar dentro do diálogo aberto, porque o resto da página fica inerte enquanto um diálogo modal está aberto.
+    const host = document.querySelector('dialog[open]') || document.body, ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.setAttribute('aria-hidden', 'true'); ta.className = 'sr-copy';
+    host.append(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch { }
+    ta.remove();
+  }
+  if (ok) UI.toast(label, { type: 'success', duration: 2500 });
+  else UI.toast('O navegador bloqueou a cópia. Seleciona o texto e usa Ctrl+C.', { type: 'warning' });
 }
 function downloadFile(content, name, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([content], { type })), a = document.createElement('a');
@@ -652,7 +683,7 @@ const GitCheck = {
     const v = st.verify; if (!v) return H.notice('Verifica a ligação antes de continuar: confirmamos acesso, branches e o último commit.', '', 'github');
     if (!v.ok) return H.notice(`<strong>Sem acesso.</strong> ${esc(v.message)}${v.reason === 'needs_auth' ? ' <button type="button" class="button tiny" data-git-add>Ligar conta GitHub</button>' : ''}`, 'danger', 'github');
     const c = v.commit;
-    return `<div class="git-ok">${H.tile('github', 'ok')}<div class="grow2"><strong>${esc(v.full_name)}</strong> ${badge(v.private ? 'warn' : 'info', v.private ? 'Privado' : 'Público')} ${v.auth ? badge('ok', 'Autenticado') : ''}<small class="muted">${esc(v.description || 'Sem descrição')} · ${v.branches.length} branches${v.language ? ' · ' + esc(v.language) : ''}</small>${v.branch_fallback ? `<small class="tone-warn">A branch “${esc(v.requested_branch)}” não existe; foi escolhida a predefinida “${esc(v.branch)}”.</small>` : ''}${c ?`<div class="commit-line">${icon('commit')}<code>${esc(c.sha.slice(0, 7))}</code><span class="truncate">${esc(c.message)}</span><small>${esc(c.author || '')} · ${c.date ? fmt.ago(Date.parse(c.date) / 1000) : ''}</small></div>` : H.notice('A branch indicada não existe neste repositório.', 'warning')}${v.detected ? `<small class="tone-acc">${icon('sparkles')} Detetado: ${esc(v.detected.framework)}</small>` : ''}</div></div>`;
+    return `<div class="git-ok">${H.tile('github', 'ok')}<div class="grow2"><strong>${esc(v.full_name)}</strong> ${badge(v.private ? 'warn' : 'info', v.private ? 'Privado' : 'Público')} ${v.auth ? badge('ok', 'Autenticado') : ''}<small class="muted">${esc(v.description || 'Sem descrição')} · ${v.branches.length} branches${v.language ? ' · ' + esc(v.language) : ''}</small>${v.branch_fallback ? `<small class="tone-warn">A branch “${esc(v.requested_branch)}” não existe; foi escolhida a predefinida “${esc(v.branch)}”.</small>` : ''}${c ?`<div class="commit-line">${icon('commit')}<code>${esc(c.sha.slice(0, 7))}</code><span class="truncate">${esc(c.message)}</span><small>${esc(c.author || '')} · ${c.date ? fmt.ago(Date.parse(c.date) / 1000) : ''}</small></div>` : H.notice('A branch indicada não existe neste repositório.', 'warning')}${(v.candidates && v.candidates[0]) || v.detected ? `<small class="tone-acc">${icon('sparkles')} Detetado: ${esc((v.candidates && v.candidates[0] ? v.candidates[0].label : v.detected.framework))}</small>` : ''}</div></div>`;
   },
   mount(body, st, ctl, onDetected) {
     const verify = async () => {

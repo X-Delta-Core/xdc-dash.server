@@ -1,90 +1,148 @@
 #!/usr/bin/env bash
+# XDC Control — instalador e atualizador (idempotente).
+#
+#   Instalar / atualizar:  curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
+#   A partir de um clone:  sudo bash scripts/install.sh
+#   Repositório privado:   curl -fsSL … | sudo XDC_GITHUB_TOKEN=github_pat_… bash
+#   Remover o painel:      sudo bash scripts/install.sh --uninstall [--purge]
+#
+# Variáveis: XDC_REPO, XDC_BRANCH, XDC_COMMIT (fixa um commit), XDC_GITHUB_TOKEN, XDC_PORT, XDC_TUNE=0 (sem otimizações do sistema).
+# Não instala nem substitui servidores web; os dados ficam em /var/lib/xdc-panel e nunca são tocados numa atualização.
 set -euo pipefail
 
-# XDC Control installer / updater.
-#   From a checkout:   sudo bash scripts/install.sh
-#   Bootstrap:         curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
-#   Private repo:      curl … | sudo XDC_GITHUB_TOKEN=github_pat_… bash
-# Options (env): XDC_REPO, XDC_BRANCH, XDC_GITHUB_TOKEN. No web server is installed or replaced.
-[[ $(id -u) -eq 0 ]] || { echo 'Executa com sudo.'; exit 1; }
-[[ -d /run/systemd/system ]] || { echo 'A instalação operacional requer Linux com systemd.'; exit 1; }
+TARGET=/opt/xdc-panel
+DATA=/var/lib/xdc-panel
+ENV_FILE=/etc/xdc-panel/panel.env
 REPO=${XDC_REPO:-https://github.com/X-Delta-Core/xdc-dash.server.git}
 BRANCH=${XDC_BRANCH:-main}
-TARGET=/opt/xdc-panel
 
-if command -v apt-get >/dev/null; then
-    apt-get update
-    apt-get install -y python3 python3-venv python3-pip git curl
-elif command -v dnf >/dev/null; then
-    dnf install -y python3 python3-pip git curl shadow-utils
-elif command -v pacman >/dev/null; then
-    pacman -S --needed --noconfirm python python-pip git curl
-else
-    echo 'Instala Python 3.11+, venv, pip, git e curl e adapta o instalador à distribuição.'
-    exit 1
+say()  { printf '\033[1;34m▸\033[0m %s\n' "$*"; }
+ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+
+[[ $(id -u) -eq 0 ]] || die 'Executa com sudo.'
+[[ -d /run/systemd/system ]] || die 'O XDC Control precisa de Linux com systemd.'
+
+if [[ ${1:-} == --uninstall ]]; then
+    systemctl disable --now xdc-panel 2>/dev/null || true
+    rm -f /etc/systemd/system/xdc-panel.service && systemctl daemon-reload
+    rm -rf "$TARGET"
+    if [[ ${2:-} == --purge ]]; then rm -rf "$DATA" /etc/xdc-panel; ok 'Painel e dados removidos.'
+    else ok "Painel removido. Dados mantidos em $DATA e $ENV_FILE (usa --purge para apagar)."; fi
+    exit 0
 fi
-python3 -c 'import sys; assert sys.version_info >= (3,11), "Python 3.11+ necessário"'
 
+# ---------------------------------------------------------------- dependências
+say 'A preparar o sistema…'
+export DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
+if command -v apt-get >/dev/null;   then apt-get update -qq && apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates >/dev/null
+elif command -v dnf >/dev/null;     then dnf install -y -q python3 python3-pip git curl ca-certificates shadow-utils
+elif command -v pacman >/dev/null;  then pacman -S --needed --noconfirm python python-pip git curl ca-certificates
+elif command -v apk >/dev/null;     then apk add --no-cache python3 py3-pip git curl ca-certificates shadow
+else die 'Distribuição não suportada. Instala Python 3.11+, venv, pip, git e curl e volta a executar.'; fi
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || die "Python 3.11 ou superior é necessário (encontrado: $(python3 -V 2>&1))."
+
+# ---------------------------------------------------------------- código
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /nonexistent)
 if [[ -f "$SCRIPT_DIR/../server/app.py" ]]; then
     SOURCE=$(cd -- "$SCRIPT_DIR/.." && pwd)
 else
-    SOURCE=$(mktemp -d /tmp/xdc-src.XXXXXX)
-    trap 'rm -rf "$SOURCE"' EXIT
-    echo "A obter $REPO@$BRANCH…"
-    if [[ -n "${XDC_GITHUB_TOKEN:-}" ]]; then
+    SOURCE=$(mktemp -d /tmp/xdc-src.XXXXXX); trap 'rm -rf "$SOURCE"' EXIT
+    say "A obter ${REPO#https://github.com/} (${BRANCH})…"
+    GIT=(git clone --quiet --depth 1 --branch "$BRANCH" -- "$REPO" "$SOURCE")
+    if [[ -n ${XDC_GITHUB_TOKEN:-} ]]; then
         AUTH=$(printf 'x-access-token:%s' "$XDC_GITHUB_TOKEN" | base64 -w0)
-        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
-            git clone --depth 1 --branch "$BRANCH" -- "$REPO" "$SOURCE"
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" "${GIT[@]}" \
+            || die 'Não foi possível obter o repositório. Confirma o token (permissão Contents: Read-only).'
     else
-        git clone --depth 1 --branch "$BRANCH" -- "$REPO" "$SOURCE"
+        "${GIT[@]}" || die 'Não foi possível obter o repositório. Se for privado, usa XDC_GITHUB_TOKEN=github_pat_… antes de bash.'
     fi
+    if [[ -n ${XDC_COMMIT:-} ]]; then git -C "$SOURCE" fetch --quiet --depth 1 origin "$XDC_COMMIT" && git -C "$SOURCE" checkout --quiet "$XDC_COMMIT"; fi
 fi
-[[ "$SOURCE" != "$TARGET" ]] || { echo 'Executa a instalação a partir de outro checkout.'; exit 1; }
+[[ "$SOURCE" != "$TARGET" ]] || die 'Executa o instalador a partir de outro checkout.'
+[[ -f "$SOURCE/server/app.py" && -f "$SOURCE/web/index.html" ]] || die 'O código obtido não parece ser o XDC Control.'
 COMMIT=$(git -C "$SOURCE" rev-parse HEAD 2>/dev/null || true)
 
-install -d -m 755 "$TARGET" /srv/xdc /srv/xdc/sites /srv/xdc/www /var/www/xdc-acme
+# ---------------------------------------------------------------- pastas e cópia de segurança
+install -d -m 755 "$TARGET" /srv/xdc /srv/xdc/sites /srv/xdc/www /srv/xdc/stacks /var/www/xdc-acme
 install -d -m 711 /srv/xdc/apis
-install -d -m 700 /var/lib/xdc-panel /etc/xdc-panel
+install -d -m 700 "$DATA" /etc/xdc-panel
 if [[ -f "$TARGET/server/app.py" ]]; then
-    install -d -m 700 /var/lib/xdc-panel/panel-backups
-    tar -czf "/var/lib/xdc-panel/panel-backups/$(date +%Y%m%d-%H%M%S)-$(cut -c1-12 "$TARGET/.xdc-commit" 2>/dev/null || echo manual).tar.gz" \
-        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md docs .xdc-commit 2>/dev/null)
+    install -d -m 700 "$DATA/panel-backups"
+    tar -czf "$DATA/panel-backups/$(date +%Y%m%d-%H%M%S)-$(cut -c1-12 "$TARGET/.xdc-commit" 2>/dev/null || echo manual).tar.gz" \
+        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md .xdc-commit 2>/dev/null) 2>/dev/null || true
+    ls -1t "$DATA"/panel-backups/*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
 fi
-for item in server web scripts docs; do
+for item in server web scripts; do
     [[ -d "$SOURCE/$item" ]] || continue
-    rm -rf "$TARGET/.$item.next"
-    cp -r "$SOURCE/$item" "$TARGET/.$item.next"
-    rm -rf "$TARGET/$item"
-    mv "$TARGET/.$item.next" "$TARGET/$item"
+    rm -rf "$TARGET/.$item.next" && cp -r "$SOURCE/$item" "$TARGET/.$item.next"
+    rm -rf "$TARGET/$item" && mv "$TARGET/.$item.next" "$TARGET/$item"
 done
 cp "$SOURCE/requirements.txt" "$TARGET/requirements.txt"
 [[ -f "$SOURCE/README.md" ]] && cp "$SOURCE/README.md" "$TARGET/README.md"
 [[ -n "$COMMIT" ]] && echo "$COMMIT" > "$TARGET/.xdc-commit"
-python3 -m venv "$TARGET/.venv"
-"$TARGET/.venv/bin/python" -m pip install -q -r "$TARGET/requirements.txt"
-if [[ ! -f /etc/xdc-panel/panel.env ]]; then
-    cat > /etc/xdc-panel/panel.env <<'ENV'
-XDC_DATA=/var/lib/xdc-panel
+find "$TARGET" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
+
+# ---------------------------------------------------------------- Python
+say 'A instalar dependências Python (cerca de 30 MB)…'
+[[ -x "$TARGET/.venv/bin/python" ]] || python3 -m venv "$TARGET/.venv"
+"$TARGET/.venv/bin/python" -m pip install -q --no-cache-dir -r "$TARGET/requirements.txt"
+(cd "$TARGET" && XDC_DATA="$DATA" "$TARGET/.venv/bin/python" -c 'import server.app') || die 'A verificação do código falhou; a instalação anterior foi mantida em panel-backups.'
+
+# ---------------------------------------------------------------- configuração
+if [[ ! -f $ENV_FILE ]]; then
+    cat > $ENV_FILE <<ENV
+XDC_DATA=$DATA
 XDC_SITES=/srv/xdc/sites
 XDC_APIS=/srv/xdc/apis
 XDC_WWW=/srv/xdc/www
+XDC_STACKS=/srv/xdc/stacks
 XDC_BIND=127.0.0.1
-XDC_PORT=8095
+XDC_PORT=${XDC_PORT:-8095}
 XDC_SECURE_COOKIE=0
-# XDC_PUBLIC_IPS=203.0.113.10            (se o IP público não for detetado, p.ex. atrás de NAT)
-# XDC_BROWSE_ROOTS=/srv:/var/www:/opt     (pastas visíveis no explorador do painel)
+PYTHONOPTIMIZE=1
+PYTHONDONTWRITEBYTECODE=0
+MALLOC_ARENA_MAX=2
+# XDC_PUBLIC_IPS=203.0.113.10             (se o IP público não for detetado, p.ex. atrás de NAT)
+# XDC_BROWSE_ROOTS=/srv:/var/www:/opt      (pastas visíveis no explorador do painel)
 # Atrás de HTTPS: XDC_ORIGIN=https://painel.exemplo.pt e XDC_SECURE_COOKIE=1
 ENV
-    chmod 600 /etc/xdc-panel/panel.env
+    chmod 600 $ENV_FILE
 fi
 cp "$TARGET/scripts/xdc-panel.service" /etc/systemd/system/xdc-panel.service
 systemctl daemon-reload
-systemctl enable xdc-panel
+systemctl enable xdc-panel >/dev/null 2>&1
+
+# ---------------------------------------------------------------- otimizações do sistema (revertíveis no painel: Servidor → Ajustes)
+if [[ ${XDC_TUNE:-1} != 0 ]]; then
+    say 'A aplicar as otimizações seguras do servidor…'
+    (set -a; . $ENV_FILE; set +a; cd "$TARGET" && "$TARGET/.venv/bin/python" -m server.hardware --apply-safe) || echo '  (otimizações ignoradas; aplica-as depois em Servidor → Ajustes)'
+fi
+
+# ---------------------------------------------------------------- arranque e verificação
+say 'A iniciar o serviço…'
 systemctl restart xdc-panel
-sleep 2
-systemctl is-active --quiet xdc-panel
-echo "XDC instalado${COMMIT:+ (commit ${COMMIT:0:12})}. Serviço: xdc-panel. Configuração: /etc/xdc-panel/panel.env"
-echo 'Acesso por túnel SSH: ssh -L 8095:127.0.0.1:8095 utilizador@servidor'
-[[ -f /var/lib/xdc-panel/setup-token ]] && echo 'Primeira instalação: sudo cat /var/lib/xdc-panel/setup-token'
-echo 'Atualizações seguintes: o painel deteta commits novos e propõe a atualização em Definições → Atualizações do painel.'
+PORT=$(grep -E '^XDC_PORT=' $ENV_FILE | cut -d= -f2); PORT=${PORT:-8095}
+for _ in $(seq 1 30); do
+    curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && READY=1 && break
+    sleep 1
+done
+if [[ -z ${READY:-} ]]; then
+    journalctl -u xdc-panel -n 25 --no-pager || true
+    die 'O painel não respondeu em 30 s. Consulta: journalctl -u xdc-panel'
+fi
+if [[ -n ${XDC_GITHUB_TOKEN:-} ]]; then
+    say 'A guardar o token para as atualizações futuras (cifrado no servidor)…'
+    (set -a; . $ENV_FILE; set +a; cd "$TARGET" && XDC_GITHUB_TOKEN="$XDC_GITHUB_TOKEN" XDC_REPO="$REPO" XDC_BRANCH="$BRANCH" "$TARGET/.venv/bin/python" -m server.bootstrap) \
+        || echo '  (token não guardado; liga a conta em Definições → GitHub e escolhe-a em Atualizações do painel)'
+fi
+ok "XDC Control instalado${COMMIT:+ (commit ${COMMIT:0:12})} e a responder em 127.0.0.1:$PORT"
+echo
+echo "  Acesso por túnel SSH:  ssh -L $PORT:127.0.0.1:$PORT utilizador@este-servidor   →   http://127.0.0.1:$PORT"
+if [[ -f $DATA/setup-token ]]; then
+    echo '  Token da primeira instalação:'
+    echo "    $(cat $DATA/setup-token)"
+else
+    echo '  Atualização concluída: dados, sites e definições foram mantidos.'
+fi
+echo '  Para expor com HTTPS: scripts/nginx-panel.conf.example (defina XDC_ORIGIN e XDC_SECURE_COOKIE=1 em /etc/xdc-panel/panel.env).'

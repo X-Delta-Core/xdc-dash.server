@@ -24,7 +24,7 @@ import psutil
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import deploy, store, system
+from . import deploy, firewalld, store, system
 
 router = APIRouter(prefix='/api')
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}')
@@ -278,8 +278,8 @@ def firewall():
             m = re.match(r'^\[\s*(\d+)\]\s+(.+?)\s{2,}(ALLOW|DENY|REJECT|LIMIT)(?: IN| OUT|)\s+(.+?)(?:\s+#\s*(.*))?$', line)
             if m:
                 result['rules'].append({'n': int(m[1]), 'to': m[2].strip(), 'action': m[3], 'from': m[4].strip(), 'comment': m[5] or ''})
-    elif linux_tools('firewall-cmd'):
-        result.update(engine='firewalld', active=True, raw=system.run(['firewall-cmd', '--list-all'], check=False))
+    elif firewalld.available():
+        result.update(firewalld.status())
     if linux_tools('fail2ban-client'):
         status = system.run(['fail2ban-client', 'status'], check=False)
         m = re.search(r'Jail list:\s*(.+)', status)
@@ -287,8 +287,32 @@ def firewall():
             detail = system.run(['fail2ban-client', 'status', jail], check=False)
             banned = re.search(r'Currently banned:\s*(\d+)', detail)
             total = re.search(r'Total banned:\s*(\d+)', detail)
-            result['jails'].append({'jail': jail, 'banned': int(banned[1]) if banned else 0, 'total': int(total[1]) if total else 0})
+            ips = re.search(r'Banned IP list:\s*(.*)', detail)
+            result['jails'].append({'jail': jail, 'banned': int(banned[1]) if banned else 0, 'total': int(total[1]) if total else 0,
+                                    'ips': (ips[1].split() if ips else [])[:200]})
     return result
+
+
+def fw_engine():
+    """Motor de firewall gerido: ufw tem prioridade; firewalld quando é o único instalado."""
+    if linux_tools('ufw'):
+        return 'ufw'
+    return 'firewalld' if firewalld.available() else None
+
+
+def fw_apply_rule(rule, comment=''):
+    if fw_engine() == 'firewalld':
+        return firewalld.add_rule(rule['action'], rule['port'], rule.get('source', 'any'), comment)
+    port, proto = rule['port'].split('/')
+    return system.run(['ufw', rule['action'], 'from', rule.get('source', 'any'), 'to', 'any', 'port', port, 'proto', proto]
+                      + (['comment', comment] if comment else []))
+
+
+def fw_ensure_ssh(port):
+    """Garante o acesso SSH com limite de tentativas antes de mudar política ou ativar a firewall."""
+    if fw_engine() == 'firewalld':
+        return firewalld.ensure_ssh(port)
+    return system.run(['ufw', 'limit', f'{port}/tcp', 'comment', 'SSH limitado'])
 
 
 class FirewallRule(BaseModel):
@@ -301,8 +325,8 @@ class FirewallRule(BaseModel):
 @router.post('/firewall/rules')
 def firewall_add(data: FirewallRule):
     system.require_linux()
-    if not shutil.which('ufw'):
-        raise HTTPException(409, 'UFW não está instalado.')
+    if not fw_engine():
+        raise HTTPException(409, 'Nenhuma firewall gerida (UFW ou firewalld) está instalada.')
     if data.action not in {'allow', 'deny', 'limit', 'reject'} or not re.fullmatch(r'\d{1,5}(?::\d{1,5})?/(tcp|udp)', data.port):
         raise HTTPException(400, 'Indica a porta como 8443/tcp e a ação permitir, negar, rejeitar ou limitar.')
     if data.source != 'any':
@@ -313,9 +337,12 @@ def firewall_add(data: FirewallRule):
     if data.action in {'deny', 'reject'} and data.port.split('/')[0] in {'22', str(ssh_port())}:
         raise HTTPException(400, 'Recusado: esta regra podia cortar o teu acesso SSH.')
     comment = re.sub(r'[^\w .,:-]', '', data.comment)[:60]
-    port, proto = data.port.split('/')
-    command = ['ufw', data.action, 'from', data.source, 'to', 'any', 'port', port, 'proto', proto] + (['comment', comment] if comment else [])
-    return _core().enqueue(f'firewall.{data.action}.{data.port}', lambda log: system.run(command))
+    rule = {'action': data.action, 'port': data.port, 'source': data.source}
+    return _core().enqueue(f'firewall.{data.action}.{data.port}', lambda log: fw_apply_rule(rule, comment))
+
+
+def _is_ssh_rule(rule):
+    return rule['action'] in {'ALLOW', 'LIMIT'} and (rule['to'].split('/')[0] in {'22', str(ssh_port()), 'ssh', 'OpenSSH'} or rule['to'].startswith('22 '))
 
 
 @router.delete('/firewall/rules/{number}')
@@ -324,8 +351,10 @@ def firewall_delete(number: int):
     rule = next((r for r in firewall()['rules'] if r['n'] == number), None)
     if not rule:
         raise HTTPException(404, 'Regra não encontrada.')
-    if rule['to'].startswith('22') and rule['action'] == 'ALLOW':
+    if _is_ssh_rule(rule):
         raise HTTPException(400, 'Recusado: esta é uma regra de acesso SSH.')
+    if fw_engine() == 'firewalld':
+        return _core().enqueue(f'firewall.delete.{number}', lambda log: firewalld.remove_rule(rule['key']))
     return _core().enqueue(f'firewall.delete.{number}', lambda log: system.run(['ufw', '--force', 'delete', str(number)]))
 
 
@@ -612,7 +641,7 @@ def site_logs(site_id: str, kind: str = 'access', lines: int = 150):
     lines = max(10, min(lines, 1000))
     if kind in {'access', 'error'}:
         return {'log': '\n'.join(_tail(f'/var/log/nginx/xdc-{site_id}.{kind}.log', 2_000_000)[-lines:])}
-    if kind == 'app' and site['runtime'] == 'node' and system.capabilities()['systemd']:
+    if kind == 'app' and site['runtime'] in deploy.SERVICED and system.capabilities()['systemd']:
         return {'log': system.run(['journalctl', '-u', f'xdc-site-{site_id}', '-n', str(lines), '--no-pager', '-o', 'short-iso'], check=False)}
     return {'log': ''}
 
@@ -686,7 +715,7 @@ def domains_all():
     rows = [json.loads(r['config']) for r in store.query('SELECT config FROM domains ORDER BY name')]
     names = {r['name'] for r in rows}
     for site in store.sites():
-        if site['domain'] not in names:
+        if site.get('domain') and site['domain'] not in names:
             rows.append({'name': site['domain'], 'site': site['id'], 'target': 'site', 'external': False, 'www': False, 'created': site.get('created_at')})
     return rows
 
@@ -700,7 +729,7 @@ def domains():
         site = sites.get(d.get('site'))
         cert = next((c for c in certs.values() if d['name'] in c['domains']), None)
         out.append({**d, 'site_name': site['name'] if site else None, 'runtime': site['runtime'] if site else None,
-                    'path': f"{deploy.ROOT}/{d['site']}/current/{site['public_dir']}" if site and site['runtime'] != 'node' else (f"proxy → 127.0.0.1:{site['port']}" if site else None),
+                    'path': f"{deploy.ROOT}/{d['site']}/current/{site['public_dir']}" if site and site['runtime'] not in deploy.PROXIED else (f"proxy → 127.0.0.1:{site['port']}" if site else None),
                     'certificate': {'expires': cert['expires'], 'days': cert['days']} if cert else None})
     return {'domains': out, 'server_ips': server_ips()}
 
@@ -870,7 +899,8 @@ def firewall_recommendations(request: Request):
     sp = ssh_port()
     add = lambda **r: recs.append({'applied': False, **r})
     if not fw['engine']:
-        add(id='install-ufw', level='critical', title='Instalar a firewall UFW', detail='Nenhuma firewall ativa foi detetada. O UFW é simples, auditável e gerido por este painel.', op='install', package='ufw')
+        pkg = 'firewalld' if shutil.which('dnf') or shutil.which('yum') else 'ufw'
+        add(id='install-ufw', level='critical', title=f'Instalar a firewall {pkg.upper() if pkg == "ufw" else pkg}', detail='Nenhuma firewall ativa foi detetada. É simples, auditável e gerida por este painel.', op='install', package=pkg)
     public = [p for p in ports() if p['exposure'] == 'public']
     ssh_rule = _covered(rules, sp)
     if not ssh_rule or ssh_rule['action'] == 'ALLOW':
@@ -906,9 +936,9 @@ def firewall_recommendations(request: Request):
     if docker_public:
         add(id='docker', level='warning', title=f'{len(docker_public)} portas publicadas pelo Docker contornam o UFW',
             detail='O Docker escreve regras iptables próprias. Publica as portas como 127.0.0.1:PORTA:PORTA e expõe-nas através do Nginx.', op='info')
-    if fw['engine'] == 'ufw' and fw['defaults'].get('incoming') not in {'deny', 'reject'}:
+    if fw['engine'] in {'ufw', 'firewalld'} and fw['defaults'].get('incoming') not in {'deny', 'reject'}:
         add(id='default-deny', level='critical', title='Política padrão: negar ligações de entrada', detail='Tudo o que não tiver uma regra explícita fica bloqueado.', op='default')
-    if fw['engine'] == 'ufw' and not fw['active']:
+    if fw['engine'] in {'ufw', 'firewalld'} and not fw['active']:
         add(id='enable', level='critical', title='Ativar a firewall', detail=f'É ativada depois de garantir a regra SSH na porta {sp}.', op='enable')
     if not shutil.which('fail2ban-client'):
         add(id='fail2ban', level='warning', title='Instalar o Fail2ban', detail='Bloqueia automaticamente IPs com tentativas repetidas de login (SSH, Nginx).', op='install', package='fail2ban')
@@ -935,23 +965,25 @@ def firewall_apply(data: ApplyRecs, request: Request):
     def perform(log):
         rank = lambda r: 0 if r.get('op') == 'install' else 1 if r['id'] == 'ssh' else 2 if r.get('rule') else 3 if r.get('op') == 'default' else 4
         if any(r.get('op') in {'enable', 'default'} for r in chosen) and not _covered(firewall()['rules'], sp):
-            log(system.run(['ufw', 'limit', f'{sp}/tcp', 'comment', 'SSH limitado']))
+            log(fw_ensure_ssh(sp))
             log(f'Regra SSH {sp}/tcp garantida antes de alterar a política.')
         for r in sorted(chosen, key=rank):
             if r.get('op') == 'install':
                 log(f"A instalar {r['package']}…")
                 log(system.install(r['package']))
-                if r['package'] == 'fail2ban':
-                    system.run(['systemctl', 'enable', '--now', 'fail2ban'], check=False)
+                if r['package'] in {'fail2ban', 'firewalld'}:
+                    system.run(['systemctl', 'enable', '--now', r['package']], check=False)
             elif r.get('rule'):
                 rule = r['rule']
-                port, proto = rule['port'].split('/')
-                log(system.run(['ufw', rule['action'], 'from', rule['source'], 'to', 'any', 'port', port, 'proto', proto, 'comment', re.sub(r'[^\w .,:-]', '', rule['comment'])[:60]]))
+                log(fw_apply_rule(rule, re.sub(r'[^\w .,:-]', '', rule['comment'])[:60]))
             elif r.get('op') == 'default':
-                log(system.run(['ufw', 'default', 'deny', 'incoming']))
-                log(system.run(['ufw', 'default', 'allow', 'outgoing']))
+                if fw_engine() == 'firewalld':
+                    log(firewalld.set_default('deny'))
+                else:
+                    log(system.run(['ufw', 'default', 'deny', 'incoming']))
+                    log(system.run(['ufw', 'default', 'allow', 'outgoing']))
             elif r.get('op') == 'enable':
-                log(system.run(['ufw', '--force', 'enable']))
+                log(firewalld.set_state(True) if fw_engine() == 'firewalld' else system.run(['ufw', '--force', 'enable']))
         _cache.pop('ports', None)
     store.audit('firewall.recommendations', ', '.join(r['id'] for r in chosen))
     return _core().enqueue('firewall.apply', perform)
@@ -964,15 +996,22 @@ class FirewallState(BaseModel):
 @router.post('/firewall/state')
 def firewall_state(data: FirewallState):
     system.require_linux()
-    if not shutil.which('ufw'):
-        raise HTTPException(409, 'UFW não está instalado.')
+    if not fw_engine():
+        raise HTTPException(409, 'Nenhuma firewall gerida (UFW ou firewalld) está instalada.')
     sp = ssh_port()
+    engine = fw_engine()
 
     def perform(log):
         if data.enabled:
+            if engine == 'firewalld':
+                log(firewalld.ensure_ssh(sp))
+                log(firewalld.set_state(True))
+                return
             if not _covered(firewall()['rules'], sp):
-                log(system.run(['ufw', 'limit', f'{sp}/tcp', 'comment', 'SSH limitado']))
+                log(fw_ensure_ssh(sp))
             log(system.run(['ufw', '--force', 'enable']))
+        elif engine == 'firewalld':
+            log(firewalld.set_state(False))
         else:
             log(system.run(['ufw', 'disable']))
     return _core().enqueue('firewall.' + ('enable' if data.enabled else 'disable'), perform)
@@ -991,8 +1030,8 @@ def firewall_default(data: FirewallDefault):
 
     def perform(log):
         if data.incoming != 'allow' and not _covered(firewall()['rules'], sp):
-            log(system.run(['ufw', 'limit', f'{sp}/tcp', 'comment', 'SSH limitado']))
-        log(system.run(['ufw', 'default', data.incoming, 'incoming']))
+            log(fw_ensure_ssh(sp))
+        log(firewalld.set_default(data.incoming) if fw_engine() == 'firewalld' else system.run(['ufw', 'default', data.incoming, 'incoming']))
     return _core().enqueue('firewall.default.' + data.incoming, perform)
 
 

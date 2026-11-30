@@ -1,0 +1,768 @@
+"""Testes das funcionalidades adicionais: cofre de segredos, 2FA e vários administradores, firewalld, containers e Compose,
+utilizadores de bases de dados, gestor de ficheiros, backups agendados, alertas, sites Python/Docker e certificado wildcard."""
+import hashlib
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+try:
+    from test_panel import config as site_config, shared_session  # unittest discover -s tests
+except ImportError:  # python -m unittest tests.test_extras
+    from tests.test_panel import config as site_config, shared_session
+from server import accounts, alerts, backups, containers, dbusers, deploy, files, firewalld, nginx, store, system, vault
+
+
+class VaultTests(unittest.TestCase):
+    def test_roundtrip_and_prefix(self):
+        sealed = vault.seal('segredo-muito-longo-123')
+        self.assertTrue(sealed.startswith('enc:v1:'))
+        self.assertNotIn('segredo', sealed)
+        self.assertEqual(vault.unseal(sealed), 'segredo-muito-longo-123')
+        self.assertEqual(vault.unseal('texto antigo em claro'), 'texto antigo em claro')
+
+    def test_secrets_are_encrypted_in_the_database_but_transparent_to_callers(self):
+        store.set_setting('cf:token:exemplo.pt', 'token-cloudflare-0123456789')
+        raw = store.query("SELECT value FROM settings WHERE key='cf:token:exemplo.pt'")[0]['value']
+        self.assertNotIn('token-cloudflare', raw)
+        self.assertEqual(store.setting('cf:token:exemplo.pt'), 'token-cloudflare-0123456789')
+        store.set_setting('preferencia', 'visivel')  # não é segredo: fica em claro
+        self.assertIn('visivel', store.query("SELECT value FROM settings WHERE key='preferencia'")[0]['value'])
+
+    def test_legacy_plaintext_is_migrated(self):
+        store.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ('git:token:abc123abc123', json.dumps('github_pat_legado_0123456789')))
+        self.assertGreaterEqual(store.seal_existing_secrets(), 1)
+        raw = store.query("SELECT value FROM settings WHERE key='git:token:abc123abc123'")[0]['value']
+        self.assertNotIn('legado', raw)
+        self.assertEqual(store.setting('git:token:abc123abc123'), 'github_pat_legado_0123456789')
+
+
+class TotpTests(unittest.TestCase):
+    def test_rfc6238_vector(self):
+        # Segredo "12345678901234567890" em base32; vetor de teste da RFC 6238 (SHA-1, t=59).
+        import base64
+        secret = base64.b32encode(b'12345678901234567890').decode()
+        self.assertEqual(accounts.totp_code(secret, at=59), '287082')
+
+    def test_verify_window_and_garbage(self):
+        secret = accounts.new_secret()
+        self.assertTrue(accounts.totp_verify(secret, accounts.totp_code(secret)))
+        self.assertTrue(accounts.totp_verify(secret, accounts.totp_code(secret, at=time.time() - 30)))
+        self.assertFalse(accounts.totp_verify(secret, accounts.totp_code(secret, at=time.time() - 300)))
+        self.assertFalse(accounts.totp_verify(secret, 'abc'))
+
+    def test_permission_matrix(self):
+        f = accounts.forbidden_for
+        self.assertIsNone(f('viewer', 'GET', '/api/sites'))
+        self.assertIsNotNone(f('viewer', 'POST', '/api/sites'))
+        self.assertIsNone(f('viewer', 'POST', '/api/auth/logout'))
+        self.assertIsNone(f('operator', 'POST', '/api/sites/x/deploy'))
+        self.assertIsNotNone(f('operator', 'POST', '/api/firewall/rules'))
+        self.assertIsNotNone(f('operator', 'POST', '/api/users'))
+        self.assertIsNotNone(f('operator', 'GET', '/api/users'))
+        self.assertIsNone(f('admin', 'POST', '/api/firewall/rules'))
+
+
+class AccountsApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def setUp(self):
+        from server import app as module
+        module.attempts.clear()
+
+    def login(self, username, password, otp=''):
+        c = TestClient(__import__('server.app', fromlist=['app']).app)
+        r = c.post('/api/auth/login', json={'username': username, 'password': password, 'otp': otp})
+        return c, r
+
+    def test_roles_and_last_admin_protection(self):
+        r = self.client.post('/api/users', json={'username': 'leitor', 'password': 'palavra-passe-leitor-1', 'role': 'viewer'}, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        uid = r.json()['id']
+        c, login = self.login('leitor', 'palavra-passe-leitor-1')
+        self.assertEqual(login.status_code, 200)
+        h = {'x-csrf-token': login.json()['csrf']}
+        self.assertEqual(c.get('/api/sites').status_code, 200)
+        self.assertEqual(c.get('/api/users').status_code, 403)
+        self.assertEqual(c.post('/api/sites', json=site_config(id='x1'), headers=h).status_code, 403)
+        self.assertEqual(c.get('/api/auth/me').json()['role'], 'viewer')
+        self.assertEqual(self.client.patch(f'/api/users/{uid}', json={'role': 'operator'}, headers=self.headers).json()['role'], 'operator')
+        admin_id = next(u['id'] for u in self.client.get('/api/users').json() if u['username'] == 'tester')
+        self.assertEqual(self.client.delete(f'/api/users/{admin_id}', headers=self.headers).status_code, 409)  # a própria conta
+        self.assertEqual(self.client.patch(f'/api/users/{admin_id}', json={'role': 'viewer'}, headers=self.headers).status_code, 409)  # último admin
+        self.assertEqual(self.client.delete(f'/api/users/{uid}', headers=self.headers).status_code, 200)
+
+    def test_two_factor_login_flow(self):
+        self.client.post('/api/users', json={'username': 'doisfatores', 'password': 'palavra-passe-2fa-1234', 'role': 'operator'}, headers=self.headers)
+        c, login = self.login('doisfatores', 'palavra-passe-2fa-1234')
+        h = {'x-csrf-token': login.json()['csrf']}
+        setup = c.post('/api/auth/2fa/setup', headers=h).json()
+        self.assertIn('otpauth://totp/', setup['uri'])
+        self.assertEqual(c.post('/api/auth/2fa/enable', json={'code': '000000'}, headers=h).status_code, 400)
+        enabled = c.post('/api/auth/2fa/enable', json={'code': accounts.totp_code(setup['secret'])}, headers=h).json()
+        self.assertEqual(len(enabled['recovery_codes']), 8)
+        stored = store.query("SELECT totp_secret FROM users WHERE username='doisfatores'")[0]['totp_secret']
+        self.assertTrue(stored.startswith('enc:v1:'))  # segredo cifrado em repouso
+        _, no_code = self.login('doisfatores', 'palavra-passe-2fa-1234')
+        self.assertEqual(no_code.status_code, 401)
+        self.assertTrue(no_code.json()['otp_required'])
+        _, wrong = self.login('doisfatores', 'palavra-passe-2fa-1234', '123456')
+        self.assertEqual(wrong.status_code, 401)
+        _, ok = self.login('doisfatores', 'palavra-passe-2fa-1234', accounts.totp_code(setup['secret']))
+        self.assertEqual(ok.status_code, 200)
+        code = enabled['recovery_codes'][0]
+        self.assertEqual(self.login('doisfatores', 'palavra-passe-2fa-1234', code)[1].status_code, 200)
+        self.assertEqual(self.login('doisfatores', 'palavra-passe-2fa-1234', code)[1].status_code, 401)  # consumido
+        uid = next(u['id'] for u in self.client.get('/api/users').json() if u['username'] == 'doisfatores')
+        self.assertEqual(self.client.post(f'/api/users/{uid}/2fa/reset', headers=self.headers).status_code, 200)
+        self.assertEqual(self.login('doisfatores', 'palavra-passe-2fa-1234')[1].status_code, 200)
+        self.client.delete(f'/api/users/{uid}', headers=self.headers)
+
+    def test_branding_subtitle_is_locked(self):
+        r = self.client.post('/api/branding', json={'name': 'Meu Painel', 'subtitle': 'OUTRO'}, headers=self.headers)
+        self.assertEqual(r.json()['subtitle'], 'X DELTA CORE')
+        self.assertEqual(r.json()['name'], 'Meu Painel')
+        self.client.post('/api/branding', json={'name': 'XDC Control'}, headers=self.headers)
+
+
+class FirewalldTests(unittest.TestCase):
+    ZONE = '''public (active)
+  target: default
+  icmp-block-inversion: no
+  interfaces: eth0
+  sources:
+  services: dhcpv6-client ssh
+  ports: 80/tcp 8000-8010/tcp
+  protocols:
+  masquerade: no
+  rich rules:
+\trule family="ipv4" source address="203.0.113.5" port port="5432" protocol="tcp" accept
+\trule port port="23" protocol="tcp" drop
+'''
+
+    def test_parse_zone(self):
+        z = firewalld.parse_zone(self.ZONE)
+        self.assertEqual(z['services'], ['dhcpv6-client', 'ssh'])
+        self.assertEqual(z['ports'], ['80/tcp', '8000-8010/tcp'])
+        self.assertEqual(len(z['rich']), 2)
+        self.assertFalse(z['masquerade'])
+
+    def test_rich_summary(self):
+        s = firewalld.rich_summary('rule family="ipv4" source address="203.0.113.5" port port="5432" protocol="tcp" accept')
+        self.assertEqual((s['action'], s['to'], s['from']), ('ALLOW', '5432/tcp', '203.0.113.5'))
+        self.assertEqual(firewalld.rich_summary('rule port port="23" protocol="tcp" drop')['action'], 'DENY')
+
+    def test_build_rich(self):
+        self.assertEqual(firewalld.build_rich('deny', '23/tcp'), 'rule port port="23" protocol="tcp" drop')
+        self.assertIn('limit value="6/m"', firewalld.build_rich('limit', '22/tcp'))
+        self.assertIn('family="ipv4" source address="10.0.0.0/24"', firewalld.build_rich('allow', '5432/tcp', '10.0.0.0/24'))
+        self.assertIn('6000-6010', firewalld.build_rich('allow', '6000:6010/udp', '2001:db8::/32'))
+        with self.assertRaises(ValueError):
+            firewalld.build_rich('allow', 'abc/tcp')
+
+    def test_status_and_commands(self):
+        calls = []
+
+        def fake(*args, check=True, timeout=30):
+            calls.append(args)
+            if args == ('--state',):
+                return 'running'
+            if args == ('--get-default-zone',):
+                return 'public'
+            if args[1:] == ('--list-all',):
+                return self.ZONE
+            return ''
+        with patch.object(firewalld, '_cmd', fake):
+            st = firewalld.status()
+            self.assertTrue(st['active'])
+            self.assertEqual(st['defaults']['incoming'], 'reject')
+            keys = [r['key'] for r in st['rules']]
+            self.assertIn('service:ssh', keys)
+            self.assertIn('port:80/tcp', keys)
+            self.assertEqual(len(keys), 6)
+            firewalld.add_rule('allow', '8443/tcp')
+            self.assertIn(('--permanent', '--zone=public', '--add-port=8443/tcp'), calls)
+            firewalld.remove_rule('port:80/tcp')
+            self.assertIn(('--permanent', '--zone=public', '--remove-port=80/tcp'), calls)
+            with self.assertRaises(ValueError):
+                firewalld.remove_rule('rich:not-a-rule')
+            firewalld.set_default('deny')
+            self.assertIn(('--permanent', '--zone=public', '--set-target=DROP'), calls)
+
+
+class ContainerTests(unittest.TestCase):
+    def test_run_arguments_defaults_to_localhost_and_validates(self):
+        args = containers.run_arguments(containers.ContainerIn(image='nginx:1.27', name='web', ports=['8080:80'], env={'A': 'b'}, volumes=['dados:/data'], memory='256m'))
+        self.assertIn('127.0.0.1:8080:80', args)
+        self.assertIn('no-new-privileges:true', args)
+        self.assertEqual(args[:3], ['docker', 'run', '-d'])
+        for bad in [dict(image='nginx; rm -rf /', name='web'), dict(image='nginx', name='Web Caps'), dict(image='nginx', name='web', ports=['abc']),
+                    dict(image='nginx', name='web', volumes=['/var/run/docker.sock:/s']), dict(image='nginx', name='web', volumes=['/:/host']),
+                    dict(image='nginx', name='web', env={'1BAD': 'x'}), dict(image='nginx', name='web', memory='lots')]:
+            with self.assertRaises(ValueError, msg=str(bad)):
+                containers.run_arguments(containers.ContainerIn(**bad))
+
+    def test_compose_lint(self):
+        cfg = {'services': {'app': {'privileged': True}, 'db': {'network_mode': 'host'}, 'x': {'cap_add': ['SYS_ADMIN']},
+                            'y': {'volumes': [{'type': 'bind', 'source': '/var/run/docker.sock', 'target': '/s'}]},
+                            'ok': {'ports': [{'published': '8080', 'host_ip': '127.0.0.1'}]}, 'pub': {'ports': [{'published': '9000'}]}}}
+        errors, warnings = containers.lint(cfg)
+        self.assertEqual(len(errors), 4)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('9000', warnings[0])
+        self.assertEqual(containers.lint({'services': {'a': {'volumes': ['dados:/data']}}}), ([], []))
+
+
+class DbUserTests(unittest.TestCase):
+    def test_grants(self):
+        pg = dbusers.grant_statements('postgresql', 'loja', 'app', 'readonly')
+        self.assertTrue(any('GRANT SELECT ON ALL TABLES' in s for s in pg))
+        self.assertFalse(any('INSERT' in s for s in pg))
+        self.assertTrue(any('INSERT' in s for s in dbusers.grant_statements('postgresql', 'loja', 'app', 'readwrite')))
+        my = dbusers.grant_statements('mariadb', 'loja', 'app', 'owner')
+        self.assertIn("GRANT ALL PRIVILEGES ON `loja`.* TO 'app'@'localhost';", my)
+        for engine, user in [('postgresql', 'x"; DROP ROLE y; --'), ('mariadb', "a'b"), ('oracle', 'ok')]:
+            with self.assertRaises(ValueError):
+                dbusers.grant_statements(engine, 'loja', user, 'owner')
+
+    def test_password_rules(self):
+        self.assertEqual(dbusers.check_password('Forte-Palavra_123'), 'Forte-Palavra_123')
+        for bad in ['curta', "com'aspas-12345", 'com espaco 123456', 'x' * 200, 'barra\\invertida12']:
+            with self.assertRaises(ValueError):
+                dbusers.check_password(bad)
+
+
+class FileManagerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name) / 'sub.exemplo.pt' / 'public_html'
+        cls.root.mkdir(parents=True)
+
+    def patched(self):
+        return patch.object(files, 'root_for', lambda kind, ident: (self.root, 'sub.exemplo.pt', None))
+
+    def test_resolve_blocks_escapes(self):
+        from fastapi import HTTPException
+        for bad in ['..', '../x', 'a/../../x', '/etc/passwd', 'a\\b']:
+            with self.assertRaises(HTTPException, msg=bad):
+                files.resolve(self.root, bad, must_exist=False)
+
+    def test_upload_list_rename_delete(self):
+        with self.patched():
+            r = self.client.put('/api/files/domain/sub.exemplo.pt/upload?name=index.html', content=b'<h1>ola</h1>', headers=self.headers)
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual((self.root / 'index.html').read_bytes(), b'<h1>ola</h1>')
+            self.assertEqual(self.client.post('/api/files/domain/sub.exemplo.pt/mkdir', json={'path': '', 'name': 'img'}, headers=self.headers).status_code, 200)
+            self.assertEqual(self.client.put('/api/files/domain/sub.exemplo.pt/upload?path=img&name=a.png', content=b'PNG', headers=self.headers).status_code, 200)
+            names = [e['name'] for e in self.client.get('/api/files/domain/sub.exemplo.pt').json()['entries']]
+            self.assertEqual(names, ['img', 'index.html'])
+            self.assertEqual(self.client.put('/api/files/domain/sub.exemplo.pt/upload?name=../fuga.txt', content=b'x', headers=self.headers).status_code, 400)
+            self.assertEqual(self.client.put('/api/files/domain/sub.exemplo.pt/upload?path=../..&name=x.txt', content=b'x', headers=self.headers).status_code, 400)
+            self.assertEqual(self.client.post('/api/files/domain/sub.exemplo.pt/rename', json={'path': 'index.html', 'name': 'home.html'}, headers=self.headers).status_code, 200)
+            self.assertTrue((self.root / 'home.html').exists())
+            self.assertEqual(self.client.delete('/api/files/domain/sub.exemplo.pt?path=img', headers=self.headers).status_code, 200)
+            self.assertFalse((self.root / 'img').exists())
+            self.assertEqual(self.client.delete('/api/files/domain/sub.exemplo.pt?path=', headers=self.headers).status_code, 400)
+            self.assertEqual(self.client.get('/api/files/domain/sub.exemplo.pt/download?path=home.html').content, b'<h1>ola</h1>')
+            self.assertEqual([p.name for p in self.root.iterdir() if p.name.endswith('.part')], [])
+
+    def test_upload_size_limit(self):
+        with self.patched(), patch.object(files, 'MAX_UPLOAD', 10):
+            r = self.client.put('/api/files/domain/sub.exemplo.pt/upload?name=grande.bin', content=b'x' * 50, headers=self.headers)
+            self.assertEqual(r.status_code, 413)
+            self.assertFalse((self.root / 'grande.bin').exists())
+
+    def test_only_folder_domains_have_a_file_manager(self):
+        self.assertEqual(self.client.get('/api/files/domain/nao-existe.pt').status_code, 404)
+
+
+class BackupTests(unittest.TestCase):
+    def test_remote_commands_are_argument_lists(self):
+        p = Path('/x/loja-20260101.sql')
+        cmd = backups.remote_command({'kind': 'rclone', 'target': 'b2:backups/xdc'}, p)
+        self.assertEqual(cmd[:2], ['rclone', 'copyto'])
+        self.assertTrue(cmd[-1].endswith('/loja-20260101.sql'))
+        cmd = backups.remote_command({'kind': 'sftp', 'target': 'backup@10.0.0.2:/dados', 'port': 2222, 'key': '/root/.ssh/id_ed25519'}, p)
+        self.assertIn('StrictHostKeyChecking=yes', cmd)
+        self.assertIn('2222', cmd)
+        for bad in [{'kind': 'rclone', 'target': 'b2:x; rm -rf /'}, {'kind': 'sftp', 'target': 'a@b:/c', 'key': 'relative'}, {'kind': 'sftp', 'target': '$(x)@b:/c', 'key': '/k'}, {'kind': 'none'}]:
+            with self.assertRaises(ValueError, msg=str(bad)):
+                backups.remote_command(bad, p)
+
+    def test_due_logic(self):
+        cfg = {**backups.DEFAULT, 'enabled': True, 'every_hours': 6}
+        now = time.time()
+        self.assertTrue(backups.due(cfg, None, now))
+        self.assertFalse(backups.due(cfg, {'time': now - 3600}, now))
+        self.assertTrue(backups.due(cfg, {'time': now - 7 * 3600}, now))
+        self.assertFalse(backups.due({**cfg, 'enabled': False}, None, now))
+
+    def test_retention_keeps_newest_per_database(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(backups, 'root', lambda: Path(tmp)):
+            for i in range(5):
+                f = Path(tmp) / f'loja-2026010{i}-120000-aaaaa{i}.sql'
+                f.write_text('x')
+                import os
+                os.utime(f, (1_000_000 + i, 1_000_000 + i))
+            (Path(tmp) / 'loja-pre-restore-20260101-120000-bbbbbb.sql').write_text('x')
+            backups.apply_retention(2, log=lambda m: None)
+            left = sorted(p.name for p in Path(tmp).glob('*.sql'))
+            self.assertEqual(len(left), 3)  # 2 mais recentes + o pre-restore intocado
+            self.assertIn('loja-pre-restore-20260101-120000-bbbbbb.sql', left)
+
+    def test_commands_per_engine(self):
+        self.assertEqual(backups.dump_command('PostgreSQL', 'loja')[:5], ['runuser', '-u', 'postgres', '--', 'pg_dump'])
+        self.assertIn('exec', backups.restore_command('PostgreSQL', 'loja', 'pg1', 'app'))
+        self.assertIn('ON_ERROR_STOP=1', backups.restore_command('PostgreSQL', 'loja'))
+
+
+class AlertTests(unittest.TestCase):
+    def test_cooldown_and_levels(self):
+        cfg = {**alerts.DEFAULT, 'levels': ['warning', 'danger'], 'cooldown_hours': 6}
+        items = [{'id': 'a', 'level': 'warning'}, {'id': 'b', 'level': 'update'}, {'id': 'c', 'level': 'danger'}]
+        now = 1_000_000
+        due = alerts.pending_alerts(items, cfg, {'c': now - 3600}, now)
+        self.assertEqual([i['id'] for i in due], ['a'])
+        due = alerts.pending_alerts(items, cfg, {'c': now - 7 * 3600}, now)
+        self.assertEqual([i['id'] for i in due], ['a', 'c'])
+
+    def test_api_never_returns_secrets(self):
+        s = shared_session()
+        c, h = s['client'], {'x-csrf-token': s['csrf']}
+        body = {'enabled': True, 'levels': ['danger'], 'cooldown_hours': 3,
+                'email': {'enabled': True, 'host': 'smtp.exemplo.pt', 'port': 587, 'security': 'starttls', 'username': 'u', 'sender': 'a@exemplo.pt', 'to': 'b@exemplo.pt', 'password': 'smtp-pass-123456'},
+                'telegram': {'enabled': True, 'chat_id': '123', 'token': '123456:ABC-telegram-token'}}
+        r = c.post('/api/alerts', json=body, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotIn('smtp-pass', r.text)
+        self.assertNotIn('telegram-token', r.text)
+        self.assertTrue(r.json()['smtp_password_set'])
+        raw = store.query("SELECT value FROM settings WHERE key='alerts:smtp_password'")[0]['value']
+        self.assertNotIn('smtp-pass', raw)
+        with patch.object(alerts, 'send_email') as mail, patch.object(alerts, 'send_telegram') as tg:
+            self.assertEqual(c.post('/api/alerts/test', json={'channel': 'email'}, headers=h).status_code, 200)
+            self.assertEqual(c.post('/api/alerts/test', json={'channel': 'telegram'}, headers=h).status_code, 200)
+            mail.assert_called_once()
+            tg.assert_called_once()
+        c.post('/api/alerts', json={**body, 'enabled': False}, headers=h)
+
+
+class SiteRuntimeTests(unittest.TestCase):
+    def test_python_and_docker_sites(self):
+        ok = deploy.validate(site_config(runtime='python', start_command='.venv/bin/gunicorn app:app --bind 127.0.0.1:$PORT'))
+        self.assertEqual(ok['runtime'], 'python')
+        for bad in ['', '.venv/bin/gunicorn app:app; rm -rf /', 'python -c "import os"', '$(whoami)']:
+            with self.assertRaises(ValueError, msg=bad):
+                deploy.validate(site_config(runtime='python', start_command=bad))
+        self.assertEqual(deploy.validate(site_config(runtime='docker', compose_file='docker-compose.yml'))['runtime'], 'docker')
+        with self.assertRaises(ValueError):
+            deploy.validate(site_config(runtime='docker', compose_file='../evil.yml'))
+
+    def test_nginx_proxies_python_and_docker(self):
+        for runtime in ('python', 'docker', 'node'):
+            text = deploy.nginx_text(site_config(runtime=runtime, port=4100))
+            self.assertIn('proxy_pass http://127.0.0.1:4100', text)
+
+    def test_python_unit_runs_validated_command(self):
+        with patch.object(deploy.shutil, 'which', return_value=None):
+            site = site_config(runtime='python', start_command='.venv/bin/uvicorn main:app --port $PORT')
+            self.assertIn('exec .venv/bin/uvicorn', deploy._exec_start(site).replace('$$', '$'))
+
+
+class WildcardTests(unittest.TestCase):
+    def test_wildcard_certificate_covers_subdomains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            live = Path(tmp)
+            (live / 'wildcard.exemplo.pt').mkdir()
+            for name in ('fullchain.pem', 'privkey.pem'):
+                (live / 'wildcard.exemplo.pt' / name).write_text('x')
+            with patch.object(nginx, 'LIVE', live):
+                self.assertIsNotNone(nginx.cert_paths('loja.exemplo.pt'))
+                self.assertIsNotNone(nginx.cert_paths('a.b.exemplo.pt'))
+                self.assertIsNone(nginx.cert_paths('outro.com'))
+                self.assertIn('wildcard.exemplo.pt', str(nginx.cert_paths('loja.exemplo.pt')[0]))
+                self.assertIn('listen 443 ssl', nginx.server(['loja.exemplo.pt'], '    location / { return 200; }', 'sub-loja'))
+
+    def test_exact_certificate_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            live = Path(tmp)
+            for d in ('loja.exemplo.pt', 'wildcard.exemplo.pt'):
+                (live / d).mkdir()
+                for name in ('fullchain.pem', 'privkey.pem'):
+                    (live / d / name).write_text('x')
+            with patch.object(nginx, 'LIVE', live):
+                self.assertIn('loja.exemplo.pt', str(nginx.cert_paths('loja.exemplo.pt')[0]))
+
+    def test_certificate_endpoint_requires_cloudflare_mode(self):
+        s = shared_session()
+        c, h = s['client'], {'x-csrf-token': s['csrf']}
+        store.execute('INSERT OR REPLACE INTO zones VALUES (?,?)', ('wild.pt', json.dumps({'name': 'wild.pt', 'mode': 'wildcard'})))
+        self.assertEqual(c.post('/api/zones/wild.pt/certificate', headers=h).status_code, 400)
+        store.execute('DELETE FROM zones WHERE name=?', ('wild.pt',))
+
+
+
+class HardwareTests(unittest.TestCase):
+    def test_temperature_levels_use_sensor_limits(self):
+        from server import hardware as hw
+        self.assertEqual(hw.level(40), 'ok')
+        self.assertEqual(hw.level(65), 'warm')
+        self.assertEqual(hw.level(78), 'hot')
+        self.assertEqual(hw.level(92), 'critical')
+        self.assertEqual(hw.level(61, high=60, critical=70), 'hot')
+        self.assertEqual(hw.level(71, high=60, critical=70), 'critical')
+
+    def test_parsers(self):
+        from server import hardware as hw
+        gpus = hw.parse_nvidia('NVIDIA GeForce RTX 3060, 54, 31, 28.40, 3, 812, 12288\n')
+        self.assertEqual(gpus[0]['temperature'], 54.0)
+        self.assertEqual(gpus[0]['memory_total'], 12288.0)
+        self.assertEqual(hw.parse_nvidia('garbage'), [])
+        self.assertEqual(hw.parse_smart_temperature('{"temperature":{"current":41}}'), 41.0)
+        self.assertEqual(hw.parse_smart_temperature('{"ata_smart_attributes":{"table":[{"id":194,"raw":{"value":36}}]}}'), 36.0)
+        self.assertIsNone(hw.parse_smart_temperature('nope'))
+        disks = hw.parse_lsblk(json.dumps({'blockdevices': [
+            {'name': 'nvme0n1', 'type': 'disk', 'size': '512110190592', 'model': 'Samsung SSD 970 ', 'rota': False, 'rm': False, 'tran': 'nvme',
+             'children': [{'name': 'nvme0n1p1', 'type': 'part', 'mountpoints': ['/boot', None]}, {'name': 'nvme0n1p2', 'type': 'part', 'mountpoints': ['/']}]},
+            {'name': 'sda', 'type': 'disk', 'size': '2000398934016', 'model': 'WDC', 'rota': True, 'rm': False, 'tran': 'sata'},
+            {'name': 'loop0', 'type': 'loop'}]}))
+        self.assertEqual([d['kind'] for d in disks], ['NVMe', 'HDD'])
+        self.assertEqual(disks[0]['mounts'], ['/boot', '/'])
+        slots = hw.parse_dmidecode_memory('Memory Device\n\tSize: 16 GB\n\tLocator: DIMM_A1\n\tType: DDR4\n\tConfigured Memory Speed: 3200 MT/s\n\nMemory Device\n\tSize: No Module Installed\n\tLocator: DIMM_B1\n')
+        self.assertEqual(slots[0]['size'], 16 * 1024 ** 3)
+        self.assertIsNone(slots[1]['size'])
+
+    def test_tuning_plan_and_sysctl_file(self):
+        from server import hardware as hw
+        values = {'vm.swappiness': '60', 'net.core.somaxconn': '4096', 'fs.file-max': '1000', 'net.ipv4.tcp_syncookies': '1',
+                  'net.ipv4.tcp_congestion_control': 'cubic', 'net.ipv4.tcp_available_congestion_control': 'reno cubic bbr'}
+        plan = {p['id']: p for p in hw.build_plan(read=lambda k: values.get(k, ''), facts={'ram': 4 << 30, 'swap': 0, 'ntp': False, 'systemd': True, 'apt': True, 'linux': True})}
+        self.assertEqual(plan['swappiness']['status'], 'todo')
+        self.assertEqual(plan['somaxconn']['status'], 'ok')
+        self.assertEqual(plan['file-max']['status'], 'todo')
+        self.assertEqual(plan['syncookies']['status'], 'ok')
+        self.assertEqual(plan['inotify']['status'], 'na')
+        self.assertEqual(plan['bbr']['status'], 'todo')
+        self.assertEqual(plan['swapfile']['status'], 'todo')
+        self.assertEqual(plan['ntp']['status'], 'todo')
+        self.assertEqual(plan['ssh-root']['op'], 'manual')
+        text = hw.render_sysctl({'vm.swappiness': '10', 'net.ipv4.tcp_congestion_control': 'bbr'})
+        self.assertIn('vm.swappiness = 10', text)
+        self.assertIn('net.core.default_qdisc = fq', text)
+
+    def test_endpoints_are_safe_on_any_platform(self):
+        s = shared_session()
+        c, h = s['client'], {'x-csrf-token': s['csrf']}
+        t = c.get('/api/temperatures').json()
+        self.assertIn('sensors', t)
+        self.assertIn('thresholds', t)
+        hw = c.get('/api/hardware').json()
+        self.assertIn('cpu', hw)
+        self.assertIn('disks', hw)
+        self.assertIn('plan', c.get('/api/tuning').json())
+        with patch('server.hardware.system.LINUX', False):
+            self.assertEqual(c.post('/api/tuning/apply', json={'ids': ['swappiness']}, headers=h).status_code, 409)
+
+
+
+class GithubLinkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def test_flow_requires_client_id_and_never_exposes_device_code(self):
+        from server import githublink as gl
+        self.client.post('/api/git/oauth/config', json={'client_id': ''}, headers=self.headers)
+        self.assertEqual(self.client.get('/api/git/oauth').json()['client_id'], gl.DEFAULT_CLIENT_ID)
+        with patch.object(gl, 'DEFAULT_CLIENT_ID', ''):
+            self.assertEqual(self.client.post('/api/git/oauth/start', json={'scope': 'repo'}, headers=self.headers).status_code, 409)
+        self.assertEqual(self.client.post('/api/git/oauth/config', json={'client_id': 'bad id!'}, headers=self.headers).status_code, 400)
+        self.assertTrue(self.client.post('/api/git/oauth/config', json={'client_id': 'Ov23liExampleClient'}, headers=self.headers).json()['configured'])
+        calls = []
+
+        def fake(url, data):
+            calls.append((url, data))
+            if url == gl.DEVICE_URL:
+                return {'device_code': 'SECRET-DEVICE-CODE', 'user_code': 'ABCD-1234', 'verification_uri': 'https://github.com/login/device', 'expires_in': 900, 'interval': 0}
+            return {'error': 'authorization_pending'}
+        with patch.object(gl, '_post', fake):
+            started = self.client.post('/api/git/oauth/start', json={'scope': 'repo'}, headers=self.headers)
+            self.assertEqual(started.status_code, 200, started.text)
+            self.assertNotIn('SECRET-DEVICE-CODE', started.text)
+            self.assertEqual(started.json()['user_code'], 'ABCD-1234')
+            self.assertIn('repo', calls[0][1]['scope'])
+            flow = started.json()['flow']
+            self.assertEqual(self.client.post('/api/git/oauth/poll', json={'flow': flow}, headers=self.headers).json()['status'], 'pending')
+            self.assertEqual(self.client.post('/api/git/oauth/poll', json={'flow': 'nope'}, headers=self.headers).json()['status'], 'expired')
+
+    def test_poll_success_stores_encrypted_credential_and_denied(self):
+        from server import githublink as gl, gitops
+        responses = iter([{'device_code': 'D', 'user_code': 'WXYZ-9999', 'expires_in': 900, 'interval': 0},
+                          {'access_token': 'gho_' + 'a' * 36, 'token_type': 'bearer'}])
+        with patch.object(gl, '_post', lambda url, data: next(responses)), \
+             patch.object(gitops, 'gh', lambda path, token=None, params=None, timeout=12: type('R', (), {'status_code': 200, 'headers': {'x-oauth-scopes': 'repo'}, 'json': lambda self: {'login': 'octo', 'avatar_url': 'x'}})()):
+            flow = self.client.post('/api/git/oauth/start', json={'scope': 'repo'}, headers=self.headers).json()['flow']
+            done = self.client.post('/api/git/oauth/poll', json={'flow': flow, 'label': 'Minha conta'}, headers=self.headers).json()
+        self.assertEqual(done['status'], 'ok')
+        self.assertEqual(done['credential']['login'], 'octo')
+        self.assertNotIn('gho_', json.dumps(done))
+        raw = store.query("SELECT value FROM settings WHERE key=?", ('git:token:' + done['credential']['id'],))[0]['value']
+        self.assertNotIn('gho_', raw)
+        with patch.object(gl, '_post', lambda url, data: {'device_code': 'D', 'user_code': 'Q', 'expires_in': 900, 'interval': 0} if url == gl.DEVICE_URL else {'error': 'access_denied'}):
+            flow = self.client.post('/api/git/oauth/start', json={'scope': 'public'}, headers=self.headers).json()['flow']
+            self.assertEqual(self.client.post('/api/git/oauth/poll', json={'flow': flow}, headers=self.headers).json()['status'], 'denied')
+        cid = done['credential']['id']
+        fake_pages = [[{'name': f'r{i}', 'full_name': f'octo/r{i}', 'owner': {'login': 'octo'}, 'private': i % 2 == 0, 'html_url': f'https://github.com/octo/r{i}', 'default_branch': 'main', 'language': 'Python'} for i in range(100)],
+                      [{'name': 'ultimo', 'full_name': 'org/ultimo', 'owner': {'login': 'org'}, 'private': True, 'html_url': 'https://github.com/org/ultimo', 'default_branch': 'dev'}]]
+        pages = iter(fake_pages)
+        gl._repo_cache.clear()
+        with patch.object(gitops, 'gh', lambda path, token=None, params=None, timeout=12: type('R', (), {'status_code': 200, 'headers': {}, 'json': lambda self: next(pages)})()):
+            r = self.client.get(f'/api/git/repos?credential={cid}').json()
+        self.assertEqual(r['total'], 101)
+        self.assertEqual(self.client.get(f'/api/git/repos?credential={cid}&q=ultimo').json()['repos'][0]['full_name'], 'org/ultimo')
+        self.assertEqual(self.client.get('/api/git/repos?credential=inexistente').status_code, 400)
+        gitops.delete_credential(cid)
+
+    def test_operator_cannot_configure_oauth(self):
+        from server import accounts
+        self.assertIsNotNone(accounts.forbidden_for('operator', 'POST', '/api/git/oauth/start'))
+        self.assertIsNone(accounts.forbidden_for('operator', 'GET', '/api/git/repos'))
+
+
+class LiveUpdateTests(unittest.TestCase):
+    def test_revision_changes_when_github_status_or_jobs_change(self):
+        from server import app as module
+        before = module.revision()
+        store.set_setting('git:status:site:demo', {'checked': time.time(), 'current': 'a' * 40, 'remote': {'sha': 'b' * 40}, 'behind': True})
+        after = module.revision()
+        self.assertNotEqual(before, after)
+        self.assertEqual(module.revision(), after)  # estável sem alterações
+        store.set_setting('git:status:site:demo', {'checked': time.time() + 500, 'current': 'a' * 40, 'remote': {'sha': 'b' * 40}, 'behind': True})
+        self.assertEqual(module.revision(), after)  # só o relógio mudou: a revisão não
+        store.set_setting('git:status:site:demo', {'checked': time.time(), 'current': 'b' * 40, 'remote': {'sha': 'b' * 40}, 'behind': False})
+        self.assertNotEqual(module.revision(), after)
+        store.execute("DELETE FROM settings WHERE key='git:status:site:demo'")
+
+    def test_live_payload_carries_revision(self):
+        s = shared_session()
+        self.assertEqual(len(s['client'].get('/api/live').json()['rev']), 12)
+
+    def test_unchanged_remote_uses_etag_and_keeps_status(self):
+        from server import gitops
+        cfg = {'id': 'demo', 'repository': 'https://github.com/o/r', 'branch': 'main', 'commit': 'a' * 40}
+        store.set_setting(gitops.status_key('site', 'demo'), {'checked': 0, 'current': 'a' * 40, 'remote': {'sha': 'a' * 40}, 'behind': False, 'etag': 'W/"abc"'})
+        seen = {}
+
+        def fake(path, token=None, params=None, timeout=12, headers=None):
+            seen['headers'] = headers
+            return type('R', (), {'status_code': 304, 'headers': {}, 'json': lambda self: {}})()
+        with patch.object(gitops, 'gh', fake):
+            out = gitops.project_status('site', cfg)
+        self.assertEqual(seen['headers'], {'If-None-Match': 'W/"abc"'})
+        self.assertFalse(out['behind'])
+        self.assertEqual(out['remote']['sha'], 'a' * 40)
+        store.execute("DELETE FROM settings WHERE key=?", (gitops.status_key('site', 'demo'),))
+
+
+class ProjectAnalysisTests(unittest.TestCase):
+    def analyze(self, files, **contents):
+        from server import gitops
+        return gitops.analyze_from(files, lambda p: contents.get(p))
+
+    def test_frameworks_are_recognised_with_the_right_defaults(self):
+        pk = lambda deps, scripts=None: json.dumps({'dependencies': deps, 'scripts': scripts or {'build': 'x', 'start': 'y'}})
+        c = self.analyze(['package.json', 'src'], **{'package.json': pk({'next': '14', 'react': '18'})})[0]
+        self.assertEqual((c['id'], c['runtime'], c['build']), ('nextjs', 'node', 'npm'))
+        c = self.analyze(['package.json'], **{'package.json': pk({'react': '18', 'vite': '5'})})[0]
+        self.assertEqual((c['label'], c['runtime'], c['public_dir']), ('React (Vite)', 'static', 'dist'))
+        c = self.analyze(['package.json'], **{'package.json': pk({'react-scripts': '5'})})[0]
+        self.assertEqual(c['public_dir'], 'build')
+        c = self.analyze(['package.json'], **{'package.json': pk({'express': '4'})})[0]
+        self.assertEqual((c['id'], c['runtime']), ('node-server', 'node'))
+        c = self.analyze(['composer.json', 'artisan'], **{'composer.json': json.dumps({'require': {'laravel/framework': '^11'}})})[0]
+        self.assertEqual((c['id'], c['runtime'], c['public_dir']), ('laravel', 'php', 'public'))
+        self.assertEqual(self.analyze(['wp-content', 'wp-config-sample.php'])[0]['id'], 'wordpress')
+        self.assertEqual(self.analyze(['index.php'])[0]['runtime'], 'php')
+        c = self.analyze(['requirements.txt', 'main.py'], **{'requirements.txt': 'fastapi\nuvicorn'})[0]
+        self.assertEqual((c['id'], c['runtime']), ('fastapi', 'python'))
+        self.assertIn('uvicorn', c['start_command'])
+        self.assertEqual(c['notes'], [])
+        c = self.analyze(['requirements.txt'], **{'requirements.txt': 'flask'})[0]
+        self.assertTrue(any('gunicorn' in n for n in c['notes']))
+        self.assertEqual(self.analyze(['manage.py', 'requirements.txt'], **{'requirements.txt': 'django'})[0]['id'], 'django')
+        c = self.analyze(['docker-compose.yml'])[0]
+        self.assertEqual((c['runtime'], c['compose_file']), ('docker', 'docker-compose.yml'))
+        self.assertEqual(self.analyze(['index.html', 'style.css'])[0]['runtime'], 'static')
+        self.assertEqual(self.analyze(['README.md'])[0]['id'], 'static-unknown')
+
+    def test_mixed_repository_ranks_and_offers_alternatives(self):
+        cands = self.analyze(['package.json', 'docker-compose.yml', 'index.html'], **{'package.json': json.dumps({'dependencies': {'vite': '5'}, 'scripts': {'build': 'x'}})})
+        self.assertEqual([c['id'] for c in cands][:2], ['vite', 'docker'])
+        self.assertEqual(len({c['id'] for c in cands}), len(cands))
+        self.assertTrue(all({'runtime', 'build', 'public_dir', 'confidence', 'reason', 'notes'} <= set(c) for c in cands))
+
+    def test_bad_package_json_does_not_crash(self):
+        self.assertTrue(self.analyze(['package.json'], **{'package.json': '{not json'}))
+
+
+class SiteAccessTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def test_manual_site_by_ip_port(self):
+        cfg = deploy.validate(site_config(source='manual', access='ip', ip_port=8123, domain='', repository=''))
+        self.assertEqual((cfg['source'], cfg['access'], cfg['ip_port'], cfg['domain']), ('manual', 'ip', 8123, ''))
+        text = deploy.nginx_text(cfg)
+        self.assertIn('listen 8123;', text)
+        self.assertIn('server_name _;', text)
+        self.assertNotIn('listen 80;', text)
+        self.assertIn('listen 80;', deploy.nginx_text(deploy.validate(site_config())))
+        for bad in [dict(source='manual', access='ip', ip_port=80, domain='', repository=''), dict(source='manual', access='ip', ip_port=None, domain=''),
+                    dict(source='manual', runtime='node', access='domain'), dict(access='ip', ip_port=70000), dict(source='nope'), dict(access='nope')]:
+            with self.assertRaises(ValueError, msg=str(bad)):
+                deploy.validate(site_config(**bad))
+
+    def test_create_and_change_access_with_conflict_detection(self):
+        body = lambda **k: {'id': 'acesso-um', 'name': 'Acesso', 'source': 'manual', 'runtime': 'static', 'access': 'ip', 'ip_port': 8201, **k}
+        r = self.client.post('/api/sites', json=body(), headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.client.post('/api/sites', json=body(id='acesso-dois'), headers=self.headers).status_code, 409)  # porta repetida
+        self.assertEqual(self.client.post('/api/sites', json=body(id='acesso-tres', ip_port=8095), headers=self.headers).status_code, 409)  # porta do painel
+        two = self.client.post('/api/sites', json=body(id='acesso-dois', ip_port=8202), headers=self.headers)
+        self.assertEqual(two.status_code, 200, two.text)
+        bad = self.client.post('/api/sites/acesso-um/access', json={'access': 'ip', 'ip_port': 8202}, headers=self.headers)
+        self.assertEqual(bad.status_code, 409)
+        ok = self.client.post('/api/sites/acesso-um/access', json={'access': 'domain', 'domain': 'novo.exemplo.pt'}, headers=self.headers)
+        self.assertEqual(ok.status_code, 200, ok.text)
+        saved = store.site('acesso-um')
+        self.assertEqual((saved['access'], saved['domain'], saved['ip_port']), ('domain', 'novo.exemplo.pt', None))
+        self.assertEqual(self.client.post('/api/sites/acesso-um/access', json={'access': 'domain', 'domain': 'x'}, headers=self.headers).status_code, 400)
+        self.assertEqual(self.client.post('/api/sites/inexistente/access', json={'access': 'ip', 'ip_port': 8300}, headers=self.headers).status_code, 404)
+        for sid in ('acesso-um', 'acesso-dois'):
+            store.execute('DELETE FROM sites WHERE id=?', (sid,))
+
+    def test_manual_site_file_manager_points_at_www(self):
+        from server import files
+        store.save_site(deploy.validate(site_config(id='manual-fm', source='manual', access='ip', ip_port=8333, domain='', repository='')))
+        base, _, _ = files.root_for('site', 'manual-fm')
+        self.assertEqual(base.name, 'www')
+        store.execute('DELETE FROM sites WHERE id=?', ('manual-fm',))
+
+
+class GithubWebFlowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def test_web_flow_needs_own_app_and_validates_state(self):
+        from server import githublink as gl, gitops
+        self.client.post('/api/git/oauth/config', json={'client_id': '', 'client_secret': ''}, headers=self.headers)
+        self.assertFalse(self.client.get('/api/git/oauth').json()['web_ready'])
+        self.assertEqual(self.client.post('/api/git/oauth/web/start', json={'scope': 'repo'}, headers=self.headers).status_code, 409)
+        self.assertEqual(self.client.post('/api/git/oauth/config', json={'client_id': 'Ov23liMinhaApp12345', 'client_secret': 'curto'}, headers=self.headers).status_code, 400)
+        cfg = self.client.post('/api/git/oauth/config', json={'client_id': 'Ov23liMinhaApp12345', 'client_secret': 'a' * 40}, headers=self.headers).json()
+        self.assertTrue(cfg['web_ready'])
+        self.assertNotIn('a' * 40, json.dumps(cfg))
+        self.assertNotIn('a' * 40, store.query("SELECT value FROM settings WHERE key='github:oauth_client_secret'")[0]['value'])  # cifrado
+        start = self.client.post('/api/git/oauth/web/start', json={'scope': 'repo'}, headers=self.headers).json()
+        self.assertTrue(start['url'].startswith('https://github.com/login/oauth/authorize?client_id=Ov23liMinhaApp12345'))
+        self.assertIn('/api/git/oauth/callback', start['callback_url'])
+        state = start['url'].split('state=')[1].split('&')[0]
+        anonymous = TestClient(__import__('server.app', fromlist=['app']).app)
+        bad = anonymous.get('/api/git/oauth/callback?code=x&state=errado')
+        self.assertEqual(bad.status_code, 200)
+        self.assertIn('expirado', bad.text)
+        responses = [{'access_token': 'gho_' + 'b' * 36}]
+        with patch.object(gl, '_post', lambda url, data: responses[0]), \
+             patch.object(gitops, 'gh', lambda path, token=None, params=None, timeout=12, headers=None: type('R', (), {'status_code': 200, 'headers': {}, 'json': lambda self: {'login': 'webuser', 'avatar_url': ''}})()):
+            ok = anonymous.get(f'/api/git/oauth/callback?code=abc&state={state}')
+            self.assertIn('data-result', ok.text)
+            self.assertIn('webuser', ok.text)
+            self.assertNotIn('gho_', ok.text)
+            replay = anonymous.get(f'/api/git/oauth/callback?code=abc&state={state}')
+            self.assertIn('expirado', replay.text)  # o state é de uso único
+        cred = next(c for c in gitops.credentials() if c['login'] == 'webuser')
+        gitops.delete_credential(cred['id'])
+        denied = self.client.post('/api/git/oauth/web/start', json={'scope': 'public', 'popup': False}, headers=self.headers).json()
+        state2 = denied['url'].split('state=')[1].split('&')[0]
+        redirect = anonymous.get(f'/api/git/oauth/callback?error=access_denied&state={state2}', follow_redirects=False)
+        self.assertEqual(redirect.status_code, 302)
+        self.assertIn('github_error', redirect.headers['location'])
+        self.client.post('/api/git/oauth/config', json={'client_id': '', 'client_secret': ''}, headers=self.headers)
+
+
+class PanelUpdateSafetyTests(unittest.TestCase):
+    def test_unsigned_commit_is_refused_when_signatures_are_required(self):
+        from server import gitops
+        store.set_setting('panel:update', {**gitops.PANEL_DEFAULT, 'require_verified': True})
+        sha = 'c' * 40
+        try:
+            with patch.object(gitops, 'head', lambda *a, **k: {'sha': sha, 'message': 'x', 'verified': False}), patch.object(system, 'require_linux', lambda: None):
+                with self.assertRaises(gitops.GitError) as ctx:
+                    gitops.panel_apply(lambda m: None, sha)
+            self.assertIn('assinatura', str(ctx.exception))
+            with patch.object(gitops, 'head', lambda *a, **k: {'sha': 'd' * 40, 'message': 'x', 'verified': True}), patch.object(system, 'require_linux', lambda: None):
+                with self.assertRaises(gitops.GitError) as ctx:
+                    gitops.panel_apply(lambda m: None, sha)
+            self.assertIn('mais recente', str(ctx.exception))  # a proposta já não é a mais recente
+        finally:
+            store.set_setting('panel:update', {})
+
+    def test_update_only_touches_code_never_data(self):
+        from server import gitops
+        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md'})
+        self.assertNotIn(str(store.DATA), [str(gitops.PANEL_ROOT / n) for n in gitops.PANEL_FILES])
+
+    def test_safe_extract_rejects_traversal_and_links(self):
+        import io, tarfile
+        from server import gitops
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+            for name, data in [('repo-abc/server/app.py', b'x'), ('repo-abc/../escape.txt', b'bad'), ('/abs.txt', b'bad')]:
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            link = tarfile.TarInfo('repo-abc/link')
+            link.type = tarfile.SYMTYPE
+            link.linkname = '/etc/passwd'
+            tar.addfile(link)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = gitops._safe_extract(buf.getvalue(), tmp)
+            self.assertTrue((root / 'server' / 'app.py').exists())
+            self.assertFalse((Path(tmp).parent / 'escape.txt').exists())
+            self.assertFalse((root / 'link').exists())
+
+
+class BootstrapTests(unittest.TestCase):
+    def test_installer_token_becomes_the_panel_update_credential(self):
+        from server import bootstrap, gitops
+        fake = type('R', (), {'status_code': 200, 'headers': {'x-oauth-scopes': ''}, 'json': lambda self: {'login': 'dono', 'avatar_url': ''}})()
+        try:
+            with patch.object(gitops, 'gh', lambda *a, **k: fake):
+                cred = bootstrap.run('github_pat_' + 'a' * 60, 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'main')
+            cfg = gitops.panel_config()
+            self.assertEqual(cfg['credential'], cred['id'])
+            self.assertEqual(gitops.token_for(cred['id']), 'github_pat_' + 'a' * 60)
+            raw = store.query("SELECT value FROM settings WHERE key=?", ('git:token:' + cred['id'],))[0]['value']
+            self.assertNotIn('github_pat_', raw)
+            with self.assertRaises(ValueError):
+                bootstrap.run('github_pat_' + 'a' * 60, 'http://evil.example/x.git', 'main')
+        finally:
+            store.set_setting('panel:update', {})
+
+if __name__ == '__main__':
+    unittest.main()
