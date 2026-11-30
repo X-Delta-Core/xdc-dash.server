@@ -341,7 +341,7 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(logo.status_code, 200)
         self.assertIn("default-src 'none'", logo.headers['content-security-policy'])
         self.client.delete('/api/branding/logo', headers=self.headers)
-        self.client.post('/api/branding', json={'name': 'XDC Control', 'subtitle': 'X-DELTA CORE'}, headers=self.headers)
+        self.client.post('/api/branding', json={'name': 'XDC Control', 'subtitle': 'X DELTA CORE'}, headers=self.headers)
 
     def test_password_change_requires_current_password(self):
         r = self.client.post('/api/auth/password', json={'current': 'wrong-password-123', 'new': 'another-password-456'}, headers=self.headers)

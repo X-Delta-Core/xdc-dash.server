@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import deploy, store, system
+from . import accounts, deploy, store, system
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
 VERSION = '3.1'
@@ -42,6 +42,8 @@ async def collector():
             store.execute('INSERT OR REPLACE INTO metric_points VALUES (?,?,?,?,?,?,?,?)',
                           (m['time'], m['cpu'], m['memory']['percent'], m['disk']['percent'], m['network']['rx'], m['network']['tx'], m['io']['read'], m['io']['write']))
             store.execute('DELETE FROM metric_points WHERE time<?', (time.time() - 7 * 86400,))
+            from . import hardware
+            await asyncio.get_running_loop().run_in_executor(telemetry_pool, hardware.record_temperatures)
         except Exception:
             import logging
             logging.exception('Falha na recolha de métricas')
@@ -71,6 +73,20 @@ async def usage_flusher():
             logging.exception('Falha a gravar contadores do gateway')
 
 
+async def maintenance():
+    """Alertas por email/Telegram e backups agendados, avaliados uma vez por minuto."""
+    from . import alerts, backups
+    await asyncio.sleep(30)
+    while True:
+        for job in (alerts.evaluate_once, backups.tick):
+            try:
+                await asyncio.get_running_loop().run_in_executor(telemetry_pool, job)
+            except Exception:
+                import logging
+                logging.exception('Falha na manutenção periódica (%s)', job.__name__)
+        await asyncio.sleep(60)
+
+
 async def process_collector():
     global cached_processes, processes_updated
     while True:
@@ -89,7 +105,7 @@ async def lifespan(app):
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
-    background = [asyncio.create_task(usage_flusher())]
+    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
     await asyncio.to_thread(system.host)
@@ -108,12 +124,16 @@ app = FastAPI(title='XDC Server API', docs_url=None, redoc_url=None, openapi_url
 @app.middleware('http')
 async def security(request: Request, call_next):
     path = request.url.path
-    public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo'} or path.startswith('/api/hooks/')
+    public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo', '/api/git/oauth/callback'} or path.startswith('/api/hooks/')
     if path.startswith('/api/') and not public:
         token = request.cookies.get('xdc_session', '')
         sessions = store.query('SELECT * FROM sessions WHERE token=? AND expires>?', (hashlib.sha256(token.encode()).hexdigest(), time.time()))
         if not sessions:
             return JSONResponse({'detail': 'Inicia sessão para continuar.'}, status_code=401)
+        user = accounts.user_for_token_hash(hashlib.sha256(token.encode()).hexdigest())
+        denied = accounts.forbidden_for((user or {}).get('role') or 'admin', request.method, path)
+        if denied:
+            return JSONResponse({'detail': denied}, status_code=403)
         if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
             if not hmac.compare_digest(request.headers.get('x-csrf-token', ''), sessions[0]['csrf']):
                 return JSONResponse({'detail': 'Sessão inválida. Atualiza a página.'}, status_code=403)
@@ -148,16 +168,17 @@ class Credentials(BaseModel):
     username: str = Field(min_length=3, max_length=64)
     password: str = Field(min_length=12, max_length=256)
     setup_token: str = ''
+    otp: str = Field('', max_length=20)
 
 
-def session_response(request=None):
+def session_response(request=None, user_id=None):
     token, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
     store.execute('DELETE FROM sessions WHERE expires<?', (time.time(),))
     ip = request.client.host if request and request.client else 'local'
     agent = (request.headers.get('user-agent', '') if request else '')[:200]
     hours = int(store.setting('session_hours', 8) or 8)
-    store.execute('INSERT INTO sessions(token,csrf,expires,created,ip,agent) VALUES (?,?,?,?,?,?)',
-                  (hashlib.sha256(token.encode()).hexdigest(), csrf, time.time() + hours * 3600, time.time(), ip, agent))
+    store.execute('INSERT INTO sessions(token,csrf,expires,created,ip,agent,user_id) VALUES (?,?,?,?,?,?,?)',
+                  (hashlib.sha256(token.encode()).hexdigest(), csrf, time.time() + hours * 3600, time.time(), ip, agent, user_id))
     response = JSONResponse({'ok': True, 'csrf': csrf})
     response.set_cookie('xdc_session', token, httponly=True, secure=os.environ.get('XDC_SECURE_COOKIE', '0') == '1', samesite='strict', max_age=hours * 3600)
     return response
@@ -196,10 +217,10 @@ def setup(data: Credentials, request: Request):
         if not path.exists() or not hmac.compare_digest(data.setup_token, path.read_text().strip()):
             raise HTTPException(403, 'Token de instalação inválido. Consulta o ficheiro setup-token no servidor.')
         salt = secrets.token_hex(16)
-        store.execute('INSERT INTO users(username,salt,password) VALUES (?,?,?)', (data.username, salt, store.password_hash(data.password, salt)))
+        store.execute('INSERT INTO users(username,salt,password,role,created) VALUES (?,?,?,?,?)', (data.username, salt, store.password_hash(data.password, salt), 'admin', time.time()))
         path.unlink(missing_ok=True)
     store.audit('admin.created', data.username)
-    return session_response(request)
+    return session_response(request, store.query('SELECT id FROM users WHERE username=?', (data.username,))[0]['id'])
 
 
 @app.post('/api/auth/login')
@@ -210,8 +231,13 @@ def login(data: Credentials, request: Request):
     calculated = store.password_hash(data.password, salt)
     if not users or not hmac.compare_digest(calculated, users[0]['password']):
         raise HTTPException(401, 'Utilizador ou palavra-passe incorretos.')
-    store.audit('session.login', request.client.host if request.client else 'local')
-    return session_response(request)
+    if users[0].get('totp_enabled') and not data.otp.strip():
+        return JSONResponse({'detail': 'Indica o código de 6 dígitos da tua aplicação de autenticação.', 'otp_required': True}, status_code=401)
+    if not accounts.verify_second_factor(users[0], data.otp):
+        return JSONResponse({'detail': 'Código de verificação incorreto.', 'otp_required': True}, status_code=401)
+    store.execute('UPDATE users SET last_login=? WHERE id=?', (time.time(), users[0]['id']))
+    store.audit('session.login', request.client.host if request.client else 'local', actor=users[0]['username'])
+    return session_response(request, users[0]['id'])
 
 
 @app.post('/api/auth/logout')
@@ -256,10 +282,25 @@ def overview():
             'sites_count': len(store.sites()), 'jobs': store.query('SELECT * FROM jobs ORDER BY created DESC LIMIT 5')}
 
 
+def revision():
+    """Muda sempre que o estado do GitHub, do painel ou das operações muda; o navegador compara-a e atualiza-se sozinho."""
+    rows = store.query("SELECT key, value FROM settings WHERE key LIKE 'git:status:%' OR key IN ('panel:status','panel:dismissed') ORDER BY key")
+    seen = []
+    for r in rows:
+        try:
+            v = json.loads(r['value']) or {}
+        except ValueError:
+            v = {}
+        seen.append((r['key'], (v.get('remote') or v.get('latest') or {}).get('sha') if isinstance(v, dict) else None, bool(v.get('behind') or v.get('available')) if isinstance(v, dict) else None, v.get('current') if isinstance(v, dict) else None))
+    job = store.query('SELECT COUNT(*) AS n, MAX(finished) AS f, SUM(status IN (\'running\',\'queued\')) AS r FROM jobs')[0]
+    sites = [(s['id'], s.get('commit'), s.get('status')) for s in store.sites()]
+    return hashlib.sha1(json.dumps([seen, job, sites], default=str).encode()).hexdigest()[:12]
+
+
 @app.get('/api/live')
 def live():
     data = overview()
-    data.update(processes=cached_processes[:10], processes_updated=processes_updated, sites=store.sites(), version=VERSION)
+    data.update(processes=cached_processes[:10], processes_updated=processes_updated, sites=store.sites(), version=VERSION, rev=revision())
     return data
 
 
@@ -344,8 +385,11 @@ def install(name: str):
 class SiteConfig(BaseModel):
     id: str
     name: str = Field(min_length=1, max_length=80)
-    domain: str
-    repository: str
+    domain: str = ''
+    repository: str = ''
+    source: str = 'git'
+    access: str = 'domain'
+    ip_port: int | None = None
     branch: str = 'main'
     runtime: str = 'static'
     port: int = 3000
@@ -354,6 +398,8 @@ class SiteConfig(BaseModel):
     php_socket: str = '/run/php/php8.3-fpm.sock'
     credential: str | None = None
     auto_deploy: bool = False
+    start_command: str = ''
+    compose_file: str = 'docker-compose.yml'
 
 
 @app.get('/api/sites')
@@ -366,10 +412,15 @@ def sites():
 def create_site(data: SiteConfig):
     config = deploy.validate(data.model_dump())
     with operation_lock:
+        panel_port = int(os.environ.get('XDC_PORT', '8095'))
+        if config['access'] == 'ip' and config['ip_port'] == panel_port:
+            raise HTTPException(409, 'Essa porta é a do painel. Escolhe outra.')
         for site in store.sites():
-            if site['id'] == config['id'] or site['domain'] == config['domain']:
+            if site['id'] == config['id'] or (config['access'] == 'domain' and site.get('domain') == config['domain']):
                 raise HTTPException(409, 'Já existe um site com esta pasta ou domínio.')
-            if config['runtime'] == 'node' and site['runtime'] == 'node' and site['port'] == config['port']:
+            if config['access'] == 'ip' and (site.get('ip_port') == config['ip_port'] or (site.get('runtime') in deploy.PROXIED and site.get('port') == config['ip_port'])):
+                raise HTTPException(409, 'Essa porta já está a ser usada por outro site.')
+            if config['runtime'] in deploy.PROXIED and site['runtime'] in deploy.PROXIED and site['port'] == config['port']:
                 raise HTTPException(409, 'Esta porta já está reservada para outro site.')
         config.update(status='pending', created_at=time.time())
         store.save_site(config)
@@ -385,6 +436,39 @@ def site_detail(site_id: str):
     return {'site': site, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site),
             'webhook_enabled': bool(store.setting('hook:' + site_id)), 'git': store.setting(f'git:status:site:{site_id}'),
             'jobs': store.query('SELECT * FROM jobs WHERE kind LIKE ? ORDER BY created DESC LIMIT 15', ('site.' + site_id + '.%',))}
+
+
+class AccessIn(BaseModel):
+    access: str
+    domain: str = ''
+    ip_port: int | None = None
+
+
+@app.post('/api/sites/{site_id}/access')
+def change_access(site_id: str, data: AccessIn):
+    """Muda a forma de aceder ao site (domínio ou IP:porta) sem perder ficheiros nem releases."""
+    with operation_lock:
+        site = store.site(site_id)
+        if not site:
+            raise HTTPException(404, 'Site não encontrado.')
+        cfg = {**site, 'access': data.access, 'domain': data.domain.strip().lower() if data.access == 'domain' else '', 'ip_port': data.ip_port if data.access == 'ip' else None}
+        deploy.validate(cfg)
+        panel_port = int(os.environ.get('XDC_PORT', '8095'))
+        if cfg['access'] == 'ip' and cfg['ip_port'] == panel_port:
+            raise HTTPException(409, 'Essa porta é a do painel. Escolhe outra.')
+        for other in store.sites():
+            if other['id'] == site_id:
+                continue
+            if cfg['access'] == 'domain' and other.get('domain') == cfg['domain']:
+                raise HTTPException(409, 'Esse domínio já está a ser usado por outro site.')
+            if cfg['access'] == 'ip' and (other.get('ip_port') == cfg['ip_port'] or (other.get('runtime') in deploy.PROXIED and other.get('port') == cfg['ip_port'])):
+                raise HTTPException(409, 'Essa porta já está a ser usada por outro site.')
+        store.save_site(cfg)
+    store.audit('site.access', f"{site_id} · {cfg['access']} · {cfg['domain'] or cfg['ip_port']}")
+    if not cfg.get('deployed_at'):
+        return {'ok': True, 'site': cfg, 'applied': False}
+    job = enqueue(f'site.{site_id}.access', lambda log: (deploy.rewrite_nginx(cfg), log('Acesso atualizado. Abre a porta na firewall se for um acesso por IP.')))
+    return {'ok': True, 'site': cfg, 'applied': True, **job}
 
 
 @app.post('/api/sites/{site_id}/deploy')
@@ -659,7 +743,8 @@ def logs(service: str = 'nginx'):
 
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
-for module in (features, apis, zones, panel):
+from . import alerts, backups, containers, dbusers, files, githublink, hardware, netsec  # noqa: E402
+for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

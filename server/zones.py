@@ -221,7 +221,7 @@ def _body(d):
     check = f'    location = /.well-known/xdc-check {{ default_type text/plain; return 200 "{hashlib.sha256(d["name"].encode()).hexdigest()[:16]}"; }}\n'
     if d['target'] == 'redirect':
         return check + f"    location / {{ return 301 {d['redirect'].rstrip('/')}$request_uri; }}"
-    if d['target'] == 'proxy' or (d['target'] == 'site' and (store.site(d['site']) or {}).get('runtime') == 'node'):
+    if d['target'] == 'proxy' or (d['target'] == 'site' and (store.site(d['site']) or {}).get('runtime') in deploy.PROXIED):
         port = d['port'] if d['target'] == 'proxy' else store.site(d['site'])['port']
         return check + f'''    location / {{
         proxy_pass http://127.0.0.1:{port};
@@ -260,7 +260,7 @@ def sub_create(name: str, data: SubIn):
     if not LABEL.fullmatch(sub) or sub == 'www':
         raise HTTPException(400, 'Subdomínio inválido (ex.: loja, api, blog).')
     fqdn = f'{sub}.{name}'
-    taken = {d['name'] for d in _features().domains_all()} | {s['domain'] for s in store.sites()}
+    taken = {d['name'] for d in _features().domains_all()} | {s['domain'] for s in store.sites() if s.get('domain')}
     if fqdn in taken:
         raise HTTPException(409, 'Este subdomínio já existe.')
     if data.target not in TARGETS:
@@ -316,7 +316,10 @@ def sub_create(name: str, data: SubIn):
                 log(f'Pasta criada: {folder}')
         nginx.write(f'xdc-sub--{fqdn}', nginx.server([fqdn], _body(d), f'sub-{fqdn}'))
         log('Virtual host Nginx ativo.')
-        if d['https']:
+        if d['https'] and nginx.cert_paths(fqdn):
+            nginx.write(f'xdc-sub--{fqdn}', nginx.server([fqdn], _body(d), f'sub-{fqdn}'))
+            log('HTTPS ativo com o certificado wildcard do domínio (sem emitir um certificado novo).')
+        elif d['https']:
             features = _features()
             for attempt in range(24):
                 if features.domain_propagation(fqdn)['http_ok']:
@@ -333,6 +336,30 @@ def sub_create(name: str, data: SubIn):
         d['status'] = 'active'
         store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (fqdn, json.dumps(d)))
     return _core().enqueue(f'domain.{fqdn}.create', perform)
+
+
+@router.post('/zones/{name}/certificate')
+def zone_wildcard_certificate(name: str):
+    """Emite um certificado wildcard por DNS-01 (Cloudflare). Os subdomínios novos e existentes passam a usá-lo."""
+    z = get_zone(name)
+    if z['mode'] != 'cloudflare':
+        raise HTTPException(400, 'O certificado wildcard por DNS-01 exige o domínio ligado no modo Cloudflare.')
+    token = store.setting('cf:token:' + name, '')
+    if not token:
+        raise HTTPException(409, 'Token Cloudflare em falta. Volta a ligar o domínio.')
+
+    def perform(log):
+        nginx.issue_wildcard(name, token, '', log)
+        z['wildcard_cert'] = {'issued': time.time(), 'name': 'wildcard.' + name}
+        save_zone(z)
+        for d in subdomains(name):
+            if d.get('https', True):
+                d['https'] = True
+                nginx.write(f"xdc-sub--{d['name']}", nginx.server([d['name']], _body(d), f"sub-{d['name']}"))
+                store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (d['name'], json.dumps(d)))
+                log(f"{d['name']} passou a usar o certificado wildcard.")
+    store.audit('zone.wildcard_cert', name)
+    return _core().enqueue(f'zone.{name}.wildcard-cert', perform)
 
 
 @router.post('/domains/{fqdn}/https')

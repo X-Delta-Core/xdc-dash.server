@@ -25,8 +25,9 @@ REPO_RE = re.compile(r'https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(
 BRANCH_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,100}')
 PANEL_ROOT = Path(__file__).resolve().parents[1]
 PANEL_DEFAULT = {'repository': 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'branch': 'main', 'credential': None,
-                 'auto_check': True, 'interval': 30}
-PANEL_FILES = ['server', 'web', 'scripts', 'docs', 'requirements.txt', 'README.md']
+                 'auto_check': True, 'interval': 5, 'require_verified': False}
+# Só o código do painel é substituído numa atualização; dados, sites, domínios, bases de dados e definições vivem fora (XDC_DATA, /srv/xdc).
+PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md']
 _lock = threading.Lock()
 
 
@@ -61,9 +62,9 @@ def _headers(token=None):
     return h
 
 
-def gh(path, token=None, params=None, timeout=12):
+def gh(path, token=None, params=None, timeout=12, headers=None):
     try:
-        r = httpx.get(GITHUB + path, headers=_headers(token), params=params, timeout=timeout)
+        r = httpx.get(GITHUB + path, headers={**_headers(token), **(headers or {})}, params=params, timeout=timeout, follow_redirects=True)
     except httpx.HTTPError as exc:
         raise GitError('Sem ligação ao GitHub: ' + exc.__class__.__name__) from exc
     if r.status_code == 401:
@@ -126,17 +127,21 @@ def _commit(c):
     commit = c.get('commit', {})
     return {'sha': c.get('sha'), 'message': (commit.get('message') or '').split('\n')[0][:200],
             'author': (commit.get('author') or {}).get('name') or (c.get('author') or {}).get('login'),
-            'date': (commit.get('author') or {}).get('date'), 'url': c.get('html_url')}
+            'date': (commit.get('author') or {}).get('date'), 'url': c.get('html_url'),
+            'verified': bool((commit.get('verification') or {}).get('verified'))}
 
 
-def head(repository, branch, token=None):
+def head(repository, branch, token=None, etag=None):
+    """Último commit da branch. Com `etag`, o GitHub responde 304 (que não conta para o limite da API) se nada mudou."""
     owner, repo = parse(repository)
-    r = gh(f'/repos/{owner}/{repo}/commits/{branch}', token)
+    r = gh(f'/repos/{owner}/{repo}/commits/{branch}', token, headers={'If-None-Match': etag} if etag else None)
+    if r.status_code == 304:
+        return {'not_modified': True}
     if r.status_code == 404 or r.status_code == 422:
         raise GitError(f'Branch "{branch}" não encontrada ou repositório sem acesso.')
     if r.status_code != 200:
         raise GitError(f'GitHub respondeu {r.status_code}.')
-    return _commit(r.json())
+    return {**_commit(r.json()), 'etag': r.headers.get('etag')}
 
 
 def compare(repository, base, head_sha, token=None):
@@ -180,7 +185,122 @@ def verify(repository, branch=None, credential=None):
             'default_branch': info.get('default_branch'), 'branches': branches, 'branch': branch, 'branch_ok': branch in branches,
             'branch_fallback': bool(requested) and requested != branch, 'requested_branch': requested,
             'language': info.get('language'), 'pushed_at': info.get('pushed_at'), 'commit': commit, 'auth': bool(token),
-            'archived': info.get('archived'), 'detected': detect_files(files)}
+            'archived': info.get('archived'), 'detected': detect_files(files),
+            'candidates': _safe_candidates(files, owner, repo, branch, token)}
+
+
+def analyze_from(names, read):
+    """Analisa a raiz de um repositório e devolve os tipos de projeto possíveis, do mais provável para o menos provável.
+    `names` são os nomes na raiz; `read(path)` devolve o texto de um ficheiro (ou None). Cada candidato traz tudo o que o
+    assistente precisa: runtime, build, pasta pública, comando de arranque, confiança, motivo e avisos."""
+    n = set(names)
+    out = []
+
+    def add(**c):
+        out.append({'notes': [], 'build': 'none', 'public_dir': '.', 'start_command': '', 'compose_file': 'docker-compose.yml', 'framework': c.get('label'), **c})
+
+    def load_json(path):
+        try:
+            data = json.loads(read(path) or '{}')
+            return data if isinstance(data, dict) else {}
+        except ValueError:
+            return {}
+
+    if 'package.json' in n:
+        pkg = load_json('package.json')
+        deps = {**(pkg.get('dependencies') or {}), **(pkg.get('devDependencies') or {})}
+        scripts = pkg.get('scripts') or {}
+        has = lambda *k: any(x in deps for x in k)
+        build = 'npm' if 'build' in scripts else 'none'
+        if has('next'):
+            add(id='nextjs', label='Next.js', runtime='node', build='npm', confidence=95, reason='«next» em package.json', notes=['Corre com npm start e escuta na porta PORT.'])
+        elif has('nuxt', 'nuxt3'):
+            add(id='nuxt', label='Nuxt', runtime='node', build='npm', confidence=92, reason='«nuxt» em package.json', notes=['Usa o preset node-server; corre com npm start.'])
+        elif has('@sveltejs/kit'):
+            add(id='sveltekit', label='SvelteKit', runtime='node', build='npm', confidence=88, reason='«@sveltejs/kit» em package.json', notes=['Requer @sveltejs/adapter-node.'])
+        elif has('astro'):
+            add(id='astro', label='Astro', runtime='static', build='npm', public_dir='dist', confidence=90, reason='«astro» em package.json')
+        elif has('gatsby'):
+            add(id='gatsby', label='Gatsby', runtime='static', build='npm', public_dir='public', confidence=90, reason='«gatsby» em package.json')
+        elif has('@angular/core'):
+            add(id='angular', label='Angular', runtime='static', build='npm', public_dir='dist', confidence=88, reason='«@angular/core» em package.json',
+                notes=['Angular 17 ou superior publica em dist/<nome>/browser: ajusta a pasta pública se for o caso.'])
+        elif has('react-scripts'):
+            add(id='cra', label='React (Create React App)', runtime='static', build='npm', public_dir='build', confidence=92, reason='«react-scripts» em package.json')
+        elif has('vite'):
+            label = 'React (Vite)' if has('react') else 'Vue (Vite)' if has('vue') else 'Svelte (Vite)' if has('svelte') else 'Vite'
+            add(id='vite', label=label, runtime='static', build='npm', public_dir='dist', confidence=92, reason='«vite» em package.json')
+        elif has('express', 'fastify', 'koa', '@nestjs/core', 'hono', '@hapi/hapi', 'restify'):
+            add(id='node-server', label='Node.js (servidor)', runtime='node', build=build, confidence=88, reason='Framework de servidor em package.json',
+                notes=['O servidor deve escutar em process.env.PORT (127.0.0.1).'] + ([] if 'start' in scripts else ['Falta o script «start» em package.json.']))
+        elif 'start' in scripts:
+            add(id='node', label='Node.js', runtime='node', build=build, confidence=70, reason='Script «start» em package.json')
+        else:
+            add(id='static-build', label='Site estático (com build)', runtime='static', build=build, public_dir='dist', confidence=55, reason='package.json sem framework conhecido')
+    if 'composer.json' in n:
+        require = load_json('composer.json').get('require') or {}
+        if 'laravel/framework' in require:
+            add(id='laravel', label='Laravel', runtime='php', public_dir='public', confidence=96, reason='«laravel/framework» em composer.json', notes=['Define APP_KEY e as variáveis em Ambiente.', 'Corre composer install automaticamente.'])
+        elif any(k.startswith('symfony/') for k in require) and 'symfony/framework-bundle' in require:
+            add(id='symfony', label='Symfony', runtime='php', public_dir='public', confidence=92, reason='«symfony/framework-bundle» em composer.json')
+        else:
+            add(id='php-composer', label='PHP (Composer)', runtime='php', confidence=78, reason='composer.json')
+    elif 'wp-content' in n or 'wp-config-sample.php' in n or 'wp-config.php' in n:
+        add(id='wordpress', label='WordPress', runtime='php', confidence=92, reason='Pastas e ficheiros do WordPress', notes=['Precisa de uma base de dados MariaDB e do wp-config.php em Ambiente.'])
+    elif 'index.php' in n:
+        add(id='php', label='PHP', runtime='php', confidence=85, reason='index.php na raiz')
+    py = ((read('requirements.txt') or '') + '\n' + (read('pyproject.toml') or '') + '\n' + (read('Pipfile') or '')).lower() if {'requirements.txt', 'pyproject.toml', 'Pipfile'} & n else ''
+    if py or 'manage.py' in n:
+        need = lambda pkg: [] if pkg in py else [f'Acrescenta «{pkg}» ao requirements.txt.']
+        if 'django' in py or 'manage.py' in n:
+            add(id='django', label='Django', runtime='python', start_command='.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:$PORT', confidence=90, reason='manage.py / django nas dependências',
+                notes=['Troca «config» pelo nome do teu projeto Django (a pasta com wsgi.py).', 'Define ALLOWED_HOSTS e DJANGO_SETTINGS_MODULE em Ambiente.'] + need('gunicorn'))
+        elif 'fastapi' in py:
+            add(id='fastapi', label='FastAPI', runtime='python', start_command='.venv/bin/uvicorn main:app --host 127.0.0.1 --port $PORT', confidence=90, reason='«fastapi» nas dependências', notes=need('uvicorn'))
+        elif 'flask' in py:
+            add(id='flask', label='Flask', runtime='python', start_command='.venv/bin/gunicorn app:app --bind 127.0.0.1:$PORT', confidence=90, reason='«flask» nas dependências', notes=need('gunicorn'))
+        else:
+            add(id='python', label='Python', runtime='python', start_command='.venv/bin/gunicorn app:app --bind 127.0.0.1:$PORT', confidence=60, reason='Dependências Python', notes=['Confirma o comando de arranque.'])
+    compose = next((c for c in ('docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml') if c in n), None)
+    if compose:
+        add(id='docker', label='Docker Compose', runtime='docker', compose_file=compose, confidence=90 if not out else 72, reason=f'{compose} na raiz',
+            notes=['Publica a porta como 127.0.0.1:${PORT}:porta-do-container.', 'Privilégios elevados e o socket do Docker são recusados.'])
+    elif 'Dockerfile' in n:
+        add(id='dockerfile', label='Dockerfile (sem Compose)', runtime='docker', confidence=35, reason='Dockerfile sem docker-compose.yml', notes=['Acrescenta um docker-compose.yml que use este Dockerfile.'])
+    if 'index.html' in n:
+        add(id='static', label='Site estático (HTML)', runtime='static', confidence=82 if not out else 40, reason='index.html na raiz')
+    elif not out:
+        folder = next((d for d in ('dist', 'build', 'public', 'docs', 'www', 'site') if d in n), None)
+        if folder:
+            add(id='static-folder', label=f'Site estático (pasta {folder})', runtime='static', public_dir=folder, confidence=45, reason=f'Pasta «{folder}» na raiz')
+    if not out:
+        add(id='static-unknown', label='Site estático', runtime='static', confidence=25, reason='Nada reconhecido; assumido como ficheiros estáticos', notes=['Confirma a pasta pública depois da primeira publicação.'])
+    seen, ordered = set(), []
+    for c in sorted(out, key=lambda c: -c['confidence']):
+        if c['id'] not in seen:
+            seen.add(c['id'])
+            ordered.append(c)
+    return ordered
+
+
+def fetch_text(owner, repo, path, ref, token=None, limit=300_000):
+    r = gh(f'/repos/{owner}/{repo}/contents/{path}', token, {'ref': ref})
+    if r.status_code != 200:
+        return None
+    data = r.json()
+    if not isinstance(data, dict) or data.get('encoding') != 'base64' or data.get('size', 0) > limit:
+        return None
+    try:
+        return base64.b64decode(data.get('content', '')).decode('utf8', errors='replace')
+    except ValueError:
+        return None
+
+
+def _safe_candidates(files, owner, repo, branch, token):
+    try:
+        return analyze_from(files, lambda p: fetch_text(owner, repo, p, branch, token))
+    except (GitError, ValueError, OSError):
+        return []
 
 
 def detect_files(names):
@@ -209,12 +329,20 @@ def status_key(kind, pid):
 def project_status(kind, cfg, force=False):
     key = status_key(kind, cfg['id'])
     cached = store.setting(key)
-    if cached and not force and time.time() - cached.get('checked', 0) < 600:
+    token_ok = bool(cfg.get('credential'))
+    # Com conta ligada (5000 pedidos/h) verifica a cada 90 s; sem conta (60/h) a cada 5 min. O ETag poupa quota.
+    if cached and not force and time.time() - cached.get('checked', 0) < (90 if token_ok else 300) and cached.get('current') == cfg.get('commit'):
         return cached
     out = {'checked': time.time(), 'current': cfg.get('commit'), 'remote': None, 'behind': False, 'error': None, 'compare': None}
     try:
         token = token_for(cfg.get('credential'))
-        out['remote'] = head(cfg['repository'], cfg.get('branch', 'main'), token)
+        remote = head(cfg['repository'], cfg.get('branch', 'main'), token, etag=(cached or {}).get('etag') if cached and cached.get('current') == cfg.get('commit') and not force else None)
+        if remote.get('not_modified') and cached:
+            out = {**cached, 'checked': time.time(), 'error': None}
+            store.set_setting(key, out)
+            return out
+        out['etag'] = remote.pop('etag', None)
+        out['remote'] = remote
         out['behind'] = bool(cfg.get('commit')) and out['remote']['sha'] != cfg.get('commit')
         if out['behind']:
             out['compare'] = compare(cfg['repository'], cfg['commit'], out['remote']['sha'], token)
@@ -246,14 +374,23 @@ def panel_status(force=False):
     cfg = panel_config()
     cached = store.setting('panel:status')
     current = panel_current()
-    fresh = cached and time.time() - cached.get('checked', 0) < max(5, cfg['interval']) * 60 and cached.get('current') == current
+    fresh = cached and time.time() - cached.get('checked', 0) < max(1, cfg['interval']) * 60 and cached.get('current') == current
     if fresh and not force:
         out = cached
     else:
         out = {'checked': time.time(), 'current': current, 'latest': None, 'available': False, 'compare': None, 'error': None}
         try:
             token = token_for(cfg.get('credential'))
-            out['latest'] = head(cfg['repository'], cfg['branch'], token)
+            latest = head(cfg['repository'], cfg['branch'], token, etag=(cached or {}).get('etag') if cached and cached.get('current') == current and not force else None)
+            if latest.get('not_modified') and cached:
+                cached['checked'] = time.time()
+                cached['error'] = None
+                store.set_setting('panel:status', cached)
+                out = cached
+                latest = out['latest']
+            else:
+                out['etag'] = latest.pop('etag', None)
+            out['latest'] = latest
             out['available'] = out['latest']['sha'] != current
             if current and out['available']:
                 out['compare'] = compare(cfg['repository'], current, out['latest']['sha'], token)
@@ -264,7 +401,7 @@ def panel_status(force=False):
         store.set_setting('panel:status', out)
     caps = system.capabilities()
     dismissed = store.setting('panel:dismissed')
-    return {**out, 'config': {k: cfg[k] for k in ['repository', 'branch', 'credential', 'auto_check', 'interval']},
+    return {**out, 'config': {k: cfg[k] for k in ['repository', 'branch', 'credential', 'auto_check', 'interval', 'require_verified']},
             'dismissed': bool(out.get('latest')) and dismissed == out['latest']['sha'],
             'can_apply': bool(caps['privileged'] and caps['systemd']), 'root': str(PANEL_ROOT), 'backups': panel_backups()}
 
@@ -343,7 +480,11 @@ def panel_apply(log, sha=None):
     system.require_linux()
     cfg = panel_config()
     token = token_for(cfg.get('credential'))
-    target = head(cfg['repository'], cfg['branch'], token) if not sha else {'sha': sha, 'message': ''}
+    target = head(cfg['repository'], cfg['branch'], token)
+    if sha and target['sha'] != sha:
+        raise GitError('Há um commit mais recente na branch; revê a proposta de atualização.')
+    if cfg.get('require_verified') and not target.get('verified'):
+        raise GitError('Atualização recusada: o commit não tem assinatura verificada pelo GitHub e a definição «Exigir commits assinados» está ativa.')
     owner, repo = parse(cfg['repository'])
     log(f"A descarregar {owner}/{repo}@{target['sha'][:12]}…")
     try:
