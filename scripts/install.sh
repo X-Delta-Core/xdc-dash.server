@@ -35,8 +35,8 @@ fi
 # ---------------------------------------------------------------- dependências
 say 'A preparar o sistema…'
 export DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
-if command -v apt-get >/dev/null;   then apt-get update -qq && apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates >/dev/null
-elif command -v dnf >/dev/null;     then dnf install -y -q python3 python3-pip git curl ca-certificates shadow-utils
+if command -v apt-get >/dev/null;   then apt-get update -qq && apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates cron >/dev/null
+elif command -v dnf >/dev/null;     then dnf install -y -q python3 python3-pip git curl ca-certificates shadow-utils cronie
 elif command -v pacman >/dev/null;  then pacman -S --needed --noconfirm python python-pip git curl ca-certificates
 elif command -v apk >/dev/null;     then apk add --no-cache python3 py3-pip git curl ca-certificates shadow
 else die 'Distribuição não suportada. Instala Python 3.11+, venv, pip, git e curl e volta a executar.'; fi
@@ -97,7 +97,7 @@ XDC_SITES=/srv/xdc/sites
 XDC_APIS=/srv/xdc/apis
 XDC_WWW=/srv/xdc/www
 XDC_STACKS=/srv/xdc/stacks
-XDC_BIND=${XDC_BIND:-127.0.0.1}
+XDC_BIND=${XDC_BIND:-0.0.0.0}   # o painel só responde por túnel SSH enquanto «Acesso só por túnel» estiver ligado (Definições → Segurança)
 XDC_PORT=${XDC_PORT:-8095}
 XDC_SECURE_COOKIE=0
 PYTHONOPTIMIZE=1
@@ -138,10 +138,21 @@ if [[ -n ${XDC_GITHUB_TOKEN:-} ]]; then
 fi
 ok "XDC Control instalado${COMMIT:+ (commit ${COMMIT:0:12})} e a responder em 127.0.0.1:$PORT"
 echo
-echo "  Acesso por túnel SSH:  ssh -L $PORT:127.0.0.1:$PORT utilizador@este-servidor   →   http://127.0.0.1:$PORT"
+echo '  ┌─ COMO ABRIR O PAINEL ─────────────────────────────────────────────────'
+echo '  │ Por segurança o painel só abre por túnel SSH (Port Forwarding).'
+echo '  │ Sem o túnel aberto, o painel NÃO é acessível pela rede.'
+echo '  │'
+echo '  │ 1. No teu computador, abre um terminal e corre:'
+echo "  │      ssh -L $PORT:127.0.0.1:$PORT UTILIZADOR@IP-DESTE-SERVIDOR"
+echo '  │ 2. Deixa esse terminal aberto e abre no navegador:'
+echo "  │      http://127.0.0.1:$PORT"
+echo '  │ (Para permitir acesso direto: Definições → Segurança → Acesso ao painel.)'
+echo '  └────────────────────────────────────────────────────────────────────────'
+echo
 if [[ -f $DATA/setup-token ]]; then
-    echo '  Token da primeira instalação:'
+    echo '  CHAVE DE INSTALAÇÃO (cola-a no ecrã «Vamos preparar o servidor»):'
     echo "    $(cat $DATA/setup-token)"
+    echo '  Depois de criares o administrador esta chave deixa de existir.'
 else
     echo '  Atualização concluída: dados, sites e definições foram mantidos.'
 fi

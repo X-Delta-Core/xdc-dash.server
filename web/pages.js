@@ -323,7 +323,7 @@ Pages.server = {
   html(ctx) {
     const { tab, sys, procs } = ctx.state, h = sys.host, x = sys.extra || {};
     const ips = h.addresses.filter(a => !a.address.startsWith('127.') && a.address !== '::1' && !a.address.startsWith('fe80')).slice(0, 2).map(a => a.address).join(' · ');
-    return `<div class="page-head"><div class="row">${H.tile('server', 'info', 'lg')}<div><h1>${esc(h.hostname)}</h1><p>${esc(h.os)} · kernel ${esc(h.kernel)} · ${esc(h.arch)}${ips ? ' · ' + esc(ips) : ''}</p></div></div><div class="head-actions">${x.reboot_required ? badge('warn', 'Reinício pendente') : ''}<span class="badge ok">Ligado há ${fmt.duration(Date.now() / 1000 - sys.boot_time)}</span>${H.btn('Exportar inventário', 'export-system', 'download')}</div></div>`
+    return `<div class="page-head"><div class="row">${H.tile('server', 'info', 'lg')}<div><h1>${esc(h.hostname)}</h1><p>${esc(h.os)} · kernel ${esc(h.kernel)} · ${esc(h.arch)}${ips ? ' · ' + esc(ips) : ''}</p></div></div><div class="head-actions">${x.reboot_required ? badge('warn', 'Reinício pendente') : ''}<span class="badge ok">Ligado há ${fmt.duration(Date.now() / 1000 - sys.boot_time)}</span>${H.btn('Exportar inventário', 'export-system', 'download')}${H.btn('Reiniciar', 'power-open', 'power', 'danger')}</div></div>`
       + `<div class="tabs" role="tablist">${SERVER_TABS.map(([id, l]) => `<a href="#server/${id}" role="tab" class="${id === tab ? 'active' : ''}" aria-selected="${id === tab}">${l}</a>`).join('')}</div>`
       + `<div id="server-tab">${ctx.state.extra?.error ? H.notice(esc(ctx.state.extra.error), 'danger') : ServerTabs[tab](sys, procs, ctx.state)}</div>`;
   },
@@ -332,7 +332,7 @@ Pages.server = {
       if (UI.stack.length || App.paused) return;
       try {
         if (ctx.state.tab === 'processos') UI.updateTable('procs', await api('/processes', { force: true }));
-        else { ctx.state.sys = await api('/system'); if (ServerLoad[ctx.state.tab] && ctx.state.tab !== 'hardware' && ctx.state.tab !== 'ajustes') ctx.state.extra = await ServerLoad[ctx.state.tab](); patchInto($('#content'), Pages.server.html(ctx)); UI.mountTables($('#content')); }
+        else { ctx.state.sys = await api('/system'); if (ServerLoad[ctx.state.tab] && !['hardware', 'ajustes', 'manutencao', 'cron', 'acessos', 'uptime'].includes(ctx.state.tab)) ctx.state.extra = await ServerLoad[ctx.state.tab](); patchInto($('#content'), Pages.server.html(ctx)); UI.mountTables($('#content')); }
       } catch { }
     });
   },

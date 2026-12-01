@@ -14,7 +14,7 @@ def run(token, repository=None, branch=None):
     store.init()
     if repository:
         gitops.parse(repository)  # valida antes de guardar qualquer segredo
-    credential = gitops.add_credential('Atualizações do painel', token)
+    credential = gitops.add_credential('Atualizações do painel', token, purpose='panel')
     cfg = gitops.panel_config()
     cfg.update(credential=credential['id'])
     if repository:

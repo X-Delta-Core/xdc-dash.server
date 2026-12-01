@@ -2,6 +2,7 @@
 GitHub credentials and repository verification, project Git status and the panel's own
 update channel (check → propose → accept/decline → apply with backup → rollback)."""
 import base64
+import os
 import hashlib
 import hmac
 import re
@@ -143,7 +144,8 @@ def password_change(data: PasswordIn, request: Request):
 # ---------------------------------------------------------------- GitHub
 @router.get('/git/credentials')
 def git_credentials():
-    return [{**c, 'used_by': gitops.credential_usage(c['id'])} for c in gitops.credentials()]
+    # A credencial das atualizações do painel (purpose = 'panel') nunca é listada nem escolhível: é interna.
+    return [{**c, 'used_by': gitops.credential_usage(c['id'])} for c in gitops.credentials() if c.get('purpose') != 'panel']
 
 
 class CredentialIn(BaseModel):
@@ -203,13 +205,54 @@ class PanelConfigIn(BaseModel):
     require_verified: bool = False
 
 
+class AccessData(BaseModel):
+    tunnel_only: bool
+    password: str = Field('', max_length=256)
+
+
+def _bind_info():
+    host = os.environ.get('XDC_BIND', '127.0.0.1')
+    return host, host in {'127.0.0.1', '::1', 'localhost'}
+
+
+@router.get('/panel/access')
+def panel_access(request: Request):
+    from . import app as core
+    peer = request.client.host if request.client else ''
+    host, loopback_bind = _bind_info()
+    return {'tunnel_only': core.tunnel_only(), 'forced_open': os.environ.get('XDC_ALLOW_REMOTE') == '1', 'via_tunnel': core.is_loopback(peer), 'your_ip': peer,
+            'bind': host, 'bind_loopback': loopback_bind, 'port': int(os.environ.get('XDC_PORT', '8095')), 'https': request.url.scheme == 'https',
+            'origin': os.environ.get('XDC_ORIGIN') or '', 'secure_cookie': os.environ.get('XDC_SECURE_COOKIE') == '1'}
+
+
+@router.post('/panel/access')
+def panel_access_set(data: AccessData, request: Request):
+    """Liga/desliga a exigência de túnel SSH. Desligar pede a palavra-passe do administrador e fica na auditoria."""
+    from . import accounts, app as core
+    token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+    user = accounts.user_for_token_hash(token)
+    if not user:
+        raise HTTPException(401, 'Inicia sessão para continuar.')
+    if not data.tunnel_only:
+        if not data.password or not hmac.compare_digest(store.password_hash(data.password, user['salt']), user['password']):
+            raise HTTPException(403, 'Palavra-passe incorreta. É necessária para permitir o acesso direto pela rede.')
+    store.set_setting('panel:access', {'tunnel_only': data.tunnel_only})
+    core._access_cache['at'] = 0
+    store.audit('panel.access', 'túnel SSH obrigatório' if data.tunnel_only else 'acesso direto permitido', actor=user['username'])
+    return panel_access(request)
+
+
 @router.post('/panel/config')
 def panel_config_set(data: PanelConfigIn):
     gitops.parse(data.repository)
     if not gitops.BRANCH_RE.fullmatch(data.branch):
         raise HTTPException(400, 'Branch inválida.')
-    gitops.token_for(data.credential)
-    store.set_setting('panel:update', data.model_dump())
+    config = data.model_dump()
+    previous = gitops.panel_config().get('credential')
+    if not data.credential and previous and any(c['id'] == previous and c.get('purpose') == 'panel' for c in gitops.credentials()):
+        config['credential'] = previous  # a credencial interna não se perde ao guardar o formulário
+    gitops.token_for(config['credential'])
+    store.set_setting('panel:update', config)
     store.set_setting('panel:status', None)
     store.audit('panel.update.config', f'{data.repository}@{data.branch}')
     return gitops.panel_status(force=True)

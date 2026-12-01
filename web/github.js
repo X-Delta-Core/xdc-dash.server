@@ -88,27 +88,40 @@ const GithubLink = {
     });
   },
 
-  /** Lista os repositórios da conta e devolve {url, branch, credential, name, private} do escolhido. */
+  /** Contas que servem para escolher repositórios: a credencial criada só para atualizar o painel nunca entra. */
+  usable(creds) { return creds.filter(c => c.purpose !== 'panel' && c.label !== 'Atualizações do painel'); },
+  best(creds) { const u = GithubLink.usable(creds); return u.find(c => (c.scopes || '').includes('repo')) || u.find(c => c.kind === 'classic') || u[0] || null; },
+
+  /** Lista todos os repositórios da conta (públicos, privados e de organizações) e devolve {url, branch, credential, name, private} do escolhido. */
   async pick(credential) {
-    const creds = await GitCheck.load(true);
-    if (!creds.length) { const c = await GitCheck.connect(); if (!c) return null; credential = c.id; await GitCheck.load(true); }
-    credential = credential || creds[0].id;
+    let creds = await GitCheck.load(true);
+    if (!GithubLink.usable(creds).length) { const c = await GitCheck.connect(); if (!c) return null; creds = await GitCheck.load(true); credential = c.id; }
+    const usable = GithubLink.usable(creds);
+    credential = usable.find(c => c.id === credential)?.id || GithubLink.best(creds).id;
     return new Promise(resolve => {
-      let picked = null, repos = [], cred = credential;
+      let picked = null, repos = [], cred = credential, account = null, owner = '', visibility = 'all';
       const h = UI.dialog({ title: 'Escolher repositório', icon: 'github', size: 'lg', body: H.skeleton(), onClose: () => resolve(picked) });
-      const draw = q => {
-        const needle = (q || '').trim().toLowerCase();
-        const rows = repos.filter(r => !needle || r.full_name.toLowerCase().includes(needle) || (r.description || '').toLowerCase().includes(needle) || (r.language || '').toLowerCase().includes(needle)).slice(0, 120);
-        $('[data-gh-list]', h.el).innerHTML = rows.length ? rows.map((r, i) => `<button type="button" class="repo-row" data-gh-repo="${esc(r.full_name)}"><span class="repo-name"><strong>${esc(r.full_name)}</strong>${r.private ? badge('warn', 'Privado') : badge('info', 'Público')}${r.fork ? badge('mute', 'Fork') : ''}${r.archived ? badge('mute', 'Arquivado') : ''}</span><small class="muted">${esc(r.description || 'Sem descrição')}</small><span class="repo-meta">${r.language ? `<span>${esc(r.language)}</span>` : ''}<span>${esc(r.default_branch || '')}</span>${r.pushed_at ? `<span>${fmt.ago(Date.parse(r.pushed_at) / 1000)}</span>` : ''}</span></button>`).join('') : H.empty('Sem resultados', 'Nenhum repositório corresponde à pesquisa.', 'search');
-        setText('[data-gh-count]', `${rows.length} de ${repos.length} repositórios`, h.el);
+      const draw = () => {
+        const needle = ($('[data-gh-search]', h.el)?.value || '').trim().toLowerCase();
+        const rows = repos.filter(r => (!owner || r.owner === owner) && (visibility === 'all' || (visibility === 'private') === r.private) && (!needle || r.full_name.toLowerCase().includes(needle) || (r.description || '').toLowerCase().includes(needle) || (r.language || '').toLowerCase().includes(needle))).slice(0, 150);
+        $('[data-gh-list]', h.el).innerHTML = rows.length ? rows.map(r => `<button type="button" class="repo-row" data-gh-repo="${esc(r.full_name)}"><span class="repo-name"><strong>${esc(r.full_name)}</strong>${r.private ? badge('warn', 'Privado') : badge('info', 'Público')}${r.fork ? badge('mute', 'Fork') : ''}${r.archived ? badge('mute', 'Arquivado') : ''}</span><small class="muted">${esc(r.description || 'Sem descrição')}</small><span class="repo-meta">${r.language ? `<span>${esc(r.language)}</span>` : ''}<span>${esc(r.default_branch || '')}</span>${r.pushed_at ? `<span>${fmt.ago(Date.parse(r.pushed_at) / 1000)}</span>` : ''}</span></button>`).join('') : H.empty('Sem resultados', 'Nenhum repositório corresponde ao filtro.', 'search');
+        setText('[data-gh-count]', `${rows.length} de ${repos.length} repositórios · ${account.private} privados · ${account.public} públicos`, h.el);
       };
       const load = async refresh => {
-        h.setBody(`<div class="repo-picker"><div class="row">${creds.length > 1 ? `<select data-gh-cred aria-label="Conta GitHub">${creds.map(c => `<option value="${esc(c.id)}" ${c.id === cred ? 'selected' : ''}>@${esc(c.login)}</option>`).join('')}</select>` : `<span class="muted">@${esc(creds.find(c => c.id === cred)?.login || '')}</span>`}<label class="search-field grow2">${icon('search')}<input type="search" data-gh-search placeholder="Pesquisar por nome, descrição ou linguagem…" autocomplete="off" aria-label="Pesquisar repositórios"></label><button type="button" class="icon-button" data-gh-refresh aria-label="Atualizar lista">${icon('refresh')}</button></div><div class="repo-list" data-gh-list>${H.skeleton()}</div><small class="faint" data-gh-count></small></div>`);
-        try { repos = (await api(`/git/repos?credential=${encodeURIComponent(cred)}${refresh ? '&refresh=true' : ''}`, { force: true })).repos; draw(''); }
-        catch (e) { $('[data-gh-list]', h.el).innerHTML = H.notice(esc(e.message), 'danger'); }
-        $('[data-gh-search]', h.el).oninput = e => draw(e.target.value);
+        h.setBody(H.skeleton());
+        try { const r = await api(`/git/repos?credential=${encodeURIComponent(cred)}${refresh ? '&refresh=true' : ''}`, { force: true }); repos = r.repos; account = r.account; }
+        catch (e) { h.setBody(H.notice(esc(e.message), 'danger')); return; }
+        const owners = Object.entries(account.owners).sort((x, y) => y[1] - x[1]);
+        const limited = !account.private_access ? H.notice(`<strong>Esta ligação não vê repositórios privados.</strong> Foi autorizada só para repositórios públicos. <button type="button" class="button tiny primary" data-gh-upgrade>${icon('github')}Autorizar repositórios privados</button>`, 'warning', 'lock') : '';
+        const orgHint = `<small class="muted">Falta uma organização? Um dono da organização tem de aprovar a app em ${'<a href="https://github.com/settings/connections/applications/' + esc(account.client_id) + '" target="_blank" rel="noopener">GitHub → Authorized OAuth Apps</a>'} (botão «Grant» ao lado da organização).</small>`;
+        h.setBody(`<div class="repo-picker">${limited}<div class="row">${usable.length > 1 ? `<select data-gh-cred aria-label="Conta GitHub">${usable.map(c => `<option value="${esc(c.id)}" ${c.id === cred ? 'selected' : ''}>@${esc(c.login)} · ${esc(c.label)}</option>`).join('')}</select>` : `<span class="muted">@${esc(account.login)}</span>`}<select data-gh-owner aria-label="Dono"><option value="">Todos os donos (${repos.length})</option>${owners.map(([o, n]) => `<option value="${esc(o)}" ${o === owner ? 'selected' : ''}>${esc(o)} (${n})</option>`).join('')}</select><select data-gh-vis aria-label="Visibilidade">${[['all', 'Todos'], ['private', 'Privados'], ['public', 'Públicos']].map(([v, l]) => `<option value="${v}" ${v === visibility ? 'selected' : ''}>${l}</option>`).join('')}</select><button type="button" class="icon-button" data-gh-refresh aria-label="Atualizar lista">${icon('refresh')}</button></div><label class="search-field">${icon('search')}<input type="search" data-gh-search placeholder="Pesquisar por nome, descrição ou linguagem…" autocomplete="off" aria-label="Pesquisar repositórios"></label><div class="repo-list" data-gh-list></div><small class="faint" data-gh-count></small>${orgHint}</div>`);
+        draw();
+        $('[data-gh-search]', h.el).oninput = draw;
+        $('[data-gh-owner]', h.el).onchange = e => { owner = e.target.value; draw(); };
+        $('[data-gh-vis]', h.el).onchange = e => { visibility = e.target.value; draw(); };
         $('[data-gh-refresh]', h.el).onclick = () => load(true);
-        const sel = $('[data-gh-cred]', h.el); if (sel) sel.onchange = () => { cred = sel.value; load(); };
+        $('[data-gh-cred]', h.el)?.addEventListener('change', e => { cred = e.target.value; owner = ''; load(); });
+        $('[data-gh-upgrade]', h.el)?.addEventListener('click', async () => { const c = await GithubLink.login(); if (c) { await GitCheck.load(true); cred = c.id; load(true); } });
         $('[data-gh-search]', h.el).focus();
       };
       h.el.addEventListener('click', e => {
@@ -136,12 +149,12 @@ GitCheck.connect = async function () {
   return choice === 'oauth' ? GithubLink.login() : GitCheck.connectToken();
 };
 const gitFields = GitCheck.fields, gitMount = GitCheck.mount;
-GitCheck.fields = st => gitFields.call(GitCheck, st).replace('<div class="form-grid">', `<div class="form-grid"><div class="wide git-pick-row"><button type="button" class="button" data-git-pick>${icon('github')}Escolher dos meus repositórios</button><small class="muted">ou cola o URL abaixo</small></div>`);
+GitCheck.fields = st => gitFields.call(GitCheck, { ...st }).replace('<div class="form-grid">', `<div class="form-grid"><div class="wide git-pick-row"><button type="button" class="button" data-git-pick>${icon('github')}Escolher dos meus repositórios</button><small class="muted">ou cola o URL abaixo</small></div>`);
 GitCheck.mount = function (body, st, ctl, onDetected) {
   gitMount.call(GitCheck, body, st, ctl, onDetected);
   const pick = $('[data-git-pick]', body); if (!pick) return;
   pick.onclick = async () => {
-    const r = await GithubLink.pick(st.credential || null);
+    const r = await GithubLink.pick(st.credential || GithubLink.best(GitCheck.credentials || [])?.id || null);
     if (!r) return;
     st.repository = r.url; st.credential = r.credential; st.branch = r.branch || 'main'; st.verify = null; st.branches = null;
     if (!st.name) { st.name = r.name; st.id = slugify(r.name); }

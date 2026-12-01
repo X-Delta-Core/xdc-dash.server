@@ -25,6 +25,10 @@ PACKAGES = {
     'ufw': {k: ['ufw'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
     'certbot-cloudflare': {'apt-get': ['python3-certbot-dns-cloudflare'], 'dnf': ['python3-certbot-dns-cloudflare'], 'pacman': ['certbot-dns-cloudflare']},
     'nodejs': {'apt-get': ['nodejs', 'npm'], 'dnf': ['nodejs', 'npm'], 'apk': ['nodejs', 'npm'], 'pacman': ['nodejs', 'npm']},
+    'docker': {'apt-get': ['docker.io', 'docker-compose-v2'], 'dnf': ['docker', 'docker-compose-plugin'], 'pacman': ['docker', 'docker-compose']},
+    'python-venv': {'apt-get': ['python3-venv', 'python3-pip'], 'dnf': ['python3-pip'], 'apk': ['py3-pip'], 'pacman': ['python-pip']},
+    'composer': {'apt-get': ['composer'], 'dnf': ['composer'], 'apk': ['composer'], 'pacman': ['composer']},
+    'build-tools': {'apt-get': ['build-essential', 'python3'], 'dnf': ['gcc-c++', 'make', 'python3'], 'apk': ['build-base', 'python3'], 'pacman': ['base-devel', 'python']},
     'php': {'apt-get': ['php-fpm', 'php-cli', 'php-mysql'], 'dnf': ['php-fpm', 'php-cli', 'php-mysqlnd'], 'apk': ['php83-fpm', 'php83', 'php83-mysqli'], 'pacman': ['php-fpm']},
 }
 

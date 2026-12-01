@@ -141,7 +141,14 @@ const SiteWizard2 = {
             s.source === 'git' ? ['Último commit', s.verify?.commit ? `<code>${esc(s.verify.commit.sha.slice(0, 7))}</code> ${esc(s.verify.commit.message)}` : '—'] : null,
             PROXIED_RT.includes(s.runtime) ? ['Porta interna', s.port] : ['Pasta pública', `<code>${esc(s.public_dir)}</code>`],
             s.runtime === 'python' ? ['Arranque', `<code>${esc(s.start_command)}</code>`] : s.runtime === 'docker' ? ['Compose', `<code>${esc(s.compose_file)}</code>`] : s.source === 'git' && s.runtime !== 'php' ? ['Build', s.build === 'npm' ? 'npm ci + npm run build' : 'Sem build'] : null,
-            s.source === 'git' ? ['Deploy automático', s.auto_deploy ? 'Sim' : 'Não'] : null, ['Publicar agora', s.deploy_now ? 'Sim' : 'Não']])}` },
+            s.source === 'git' ? ['Deploy automático', s.auto_deploy ? 'Sim' : 'Não'] : null, ['Publicar agora', s.deploy_now ? 'Sim' : 'Não']])}<div data-needs></div>`,
+          async mount(body, s) {
+            const box = $('[data-needs]', body); if (!box) return;
+            try {
+              const r = await api(`/ops/needs?runtime=${encodeURIComponent(s.runtime || '')}&build=${encodeURIComponent(s.build || 'none')}`, { force: true });
+              box.innerHTML = r.needs.length ? H.notice(`<strong>O painel vai instalar sozinho:</strong> ${r.needs.map(n => `<code>${esc(n)}</code>`).join(', ')}. Cada passo aparece no log da publicação.`, 'info', 'download') : H.notice('Este servidor já tem tudo o que o projeto precisa.', 'success', 'check-circle');
+            } catch { }
+          } },
       ],
       async onSubmit(s) {
         const proxied = PROXIED_RT.includes(s.runtime), domain = SiteWizard2.fqdn(s);
@@ -154,6 +161,7 @@ const SiteWizard2 = {
         await post('/sites', payload);
         if (s.access === 'sub') { try { const r = await post(`/zones/${encodeURIComponent(s.zone)}/records`, { name: domain }); if (r.message) UI.toast(r.message, { type: 'info', title: 'DNS' }); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'DNS' }); } }
         UI.toast(s.deploy_now ? 'A primeira publicação está em curso.' : 'Já podes fazer o primeiro deploy.', { type: 'success', title: 'Projeto criado' });
+        if (s.access === 'ip') setTimeout(() => askOpenPort(Number(s.ip_port), s.name.trim()), 400);
         App.go(`sites/${s.id}${s.source === 'manual' ? '?tab=ficheiros' : ''}`);
         if (s.deploy_now) { try { const r = await post('/sites/' + s.id + '/deploy'); Jobs.track(r.job_id, 'Primeira publicação'); if (s.source === 'git') Jobs.open(r.job_id); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Deploy' }); } }
       },
@@ -161,6 +169,15 @@ const SiteWizard2 = {
   },
 };
 SiteWizard.open = () => SiteWizard2.open();
+
+/** Pergunta se a porta de um projeto com acesso por IP deve ser aberta na firewall (e abre-a se o utilizador aceitar). */
+const askOpenPort = async (port, name) => {
+  let fw; try { fw = await api('/firewall', { force: true }); } catch { return; }
+  if (!fw.engine || !fw.active) { UI.toast(`A firewall está inativa, por isso a porta ${port} já fica acessível.`, { type: 'info', title: 'Porta' }); return; }
+  if (fw.rules.some(r => String(r.to).split(' ')[0].replace('/tcp', '') === String(port) && r.action === 'ALLOW')) return;
+  const yes = await UI.confirm({ title: `Abrir a porta ${port} na firewall?`, icon: 'shield', confirmLabel: 'Abrir a porta', cancelLabel: 'Agora não', message: `O projeto <strong>${esc(name)}</strong> vai responder em <code>IP:${port}</code>. Com a firewall ativa, a porta fica fechada até a abrires. Abrir expõe esta aplicação à Internet (só HTTP, sem cifra).`, action: () => post('/firewall/rules', { action: 'allow', port: `/tcp`, source: 'any', comment: ('Site ' + name).slice(0, 50) }) });
+  if (yes) { UI.toast(`Porta ${port} aberta na firewall.`, { type: 'success', title: 'Firewall' }); if (yes.job_id) Jobs.track(yes.job_id, 'Abrir porta ' + port); } else UI.toast(`Porta ${port} continua fechada: abre-a quando quiseres em Rede e firewall.`, { type: 'info' });
+};
 
 /* ---------------- change how a project is reached (domain or IP:port), any time after creation ---------------- */
 Object.assign(ACTIONS, {
@@ -175,7 +192,7 @@ Object.assign(ACTIONS, {
         { name: 'domain', label: 'Domínio', mono: true, wide: true, placeholder: 'app.exemplo.pt', showIf: d => d.access === 'domain' },
         { name: 'ip_port', label: 'Porta de acesso', type: 'number', min: 1024, max: 65535, mono: true, wide: true, showIf: d => d.access === 'ip', help: 'Abre-a em Rede e firewall.' },
       ],
-      async onSubmit(v) { const r = await post(`/sites/${site.id}/access`, { access: v.access, domain: v.domain || '', ip_port: v.access === 'ip' ? Number(v.ip_port) : null }); if (r.job_id) Jobs.track(r.job_id, 'Acesso de ' + site.name); UI.toast('Acesso atualizado.', { type: 'success' }); App.refreshSoon(); },
+      async onSubmit(v) { const r = await post(`/sites/${site.id}/access`, { access: v.access, domain: v.domain || '', ip_port: v.access === 'ip' ? Number(v.ip_port) : null }); if (r.job_id) Jobs.track(r.job_id, 'Acesso de ' + site.name); UI.toast('Acesso atualizado.', { type: 'success' }); if (v.access === 'ip') setTimeout(() => askOpenPort(Number(v.ip_port), site.name), 400); App.refreshSoon(); },
     });
   },
 });

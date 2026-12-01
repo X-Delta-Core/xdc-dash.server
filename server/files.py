@@ -39,6 +39,9 @@ def root_for(kind, ident):
             return inside_roots(d['path']), d['name'], None
         except ValueError as exc:
             raise HTTPException(400, str(exc))
+    if kind == 'server':
+        # Navegador de ficheiros do servidor inteiro (como o SFTP): só administradores (ver accounts.ADMIN_READ).
+        return Path(os.path.abspath(os.sep)), 'Servidor', None
     if kind == 'site':
         site = store.site(ident)
         if not site:
@@ -66,6 +69,18 @@ def resolve(base: Path, relative: str, must_exist=True):
     return target
 
 
+SYSTEM_DIRS = {'bin', 'boot', 'dev', 'etc', 'lib', 'lib32', 'lib64', 'libx32', 'proc', 'root', 'run', 'sbin', 'sys', 'usr', 'var', 'home', 'opt', 'srv', 'mnt', 'media', 'tmp', 'snap', 'lost+found'}
+
+
+def _protect(kind, target: Path):
+    """No navegador do servidor, as pastas de topo do sistema (/etc, /usr, /var…) não se apagam nem renomeiam daqui."""
+    if kind != 'server':
+        return
+    parts = target.resolve().parts
+    if len(parts) <= 2 and (len(parts) < 2 or parts[1] in SYSTEM_DIRS):
+        raise HTTPException(400, 'Recusado: esta é uma pasta essencial do sistema. Usa o terminal se tiveres mesmo a certeza.')
+
+
 def _entry(p: Path, base: Path):
     try:
         st = p.lstat()
@@ -84,7 +99,7 @@ def listing(kind: str, ident: str, path: str = ''):
     if not target.is_dir():
         raise HTTPException(400, 'Isto não é uma pasta.')
     entries = [e for e in (_entry(p, base) for p in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))[:1000]) if e]
-    used = sum(f.stat().st_size for f in target.rglob('*') if f.is_file() and not f.is_symlink()) if len(entries) < 500 else None
+    used = sum(f.stat().st_size for f in target.rglob('*') if f.is_file() and not f.is_symlink()) if len(entries) < 500 and kind != 'server' else None
     return {'path': path.strip('/'), 'label': label, 'root': str(base), 'entries': entries, 'exists': True, 'used': used, 'max_upload': MAX_UPLOAD}
 
 
@@ -162,6 +177,7 @@ def rename(kind: str, ident: str, data: RenameIn):
     source = resolve(base, data.path)
     if source == base:
         raise HTTPException(400, 'A raiz não pode ser renomeada.')
+    _protect(kind, source)
     target = source.parent / data.name
     if target.exists():
         raise HTTPException(409, 'Já existe um item com esse nome.')
@@ -176,6 +192,7 @@ def delete(kind: str, ident: str, path: str):
     target = resolve(base, path)
     if target.resolve() == base.resolve():
         raise HTTPException(400, 'A raiz não pode ser apagada.')
+    _protect(kind, target)
     if target.is_symlink() or target.is_file():
         target.unlink()
     else:
