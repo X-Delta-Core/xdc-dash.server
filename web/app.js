@@ -123,7 +123,7 @@ const App = {
     Notify.start();
     api('/sessions').then(s => { const me = s.find(x => x.current); if (me) App.sessionEnds = me.expires; App.updateSession(); }).catch(() => { });
   },
-  updateSession() { if (App.sessionEnds) { const left = App.sessionEnds - Date.now() / 1000; setText('#session-left', left > 0 ? `Sessão termina em ${fmt.duration(left).replace(/ \d+ s$/, '')}` : 'Sessão expirada'); } },
+  updateSession() { if (App.sessionEnds) { const left = App.sessionEnds - Date.now() / 1000; setText('#session-left', left > 0 ? `Expira em ${fmt.duration(left).replace(/ \d+ s$/, '').replace(/ /g, ' ')}` : 'Sessão expirada'); } },
 
   /* ---------- live stream ---------- */
   setLive(data) {

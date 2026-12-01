@@ -733,7 +733,7 @@ class PanelUpdateSafetyTests(unittest.TestCase):
 
     def test_update_only_touches_code_never_data(self):
         from server import gitops
-        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CONTRIBUTING.md'})
+        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md'})
         self.assertNotIn(str(store.DATA), [str(gitops.PANEL_ROOT / n) for n in gitops.PANEL_FILES])
 
     def test_safe_extract_rejects_traversal_and_links(self):
@@ -1170,6 +1170,24 @@ class OpsTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/ops/maintenance/clean', json={'ids': ['apt']}, headers=self.headers).status_code, 409)
         self.assertTrue(accounts.forbidden_for('operator', 'GET', '/api/ops/access'))
 
+    def test_audit_export_is_complete_admin_only_and_safe_for_spreadsheets(self):
+        from server import accounts, store
+        self.assertTrue(accounts.forbidden_for('operator', 'GET', '/api/audit/export'))
+        self.assertIsNone(accounts.forbidden_for('admin', 'GET', '/api/audit/export'))
+        for i in range(250):
+            store.audit('test.export', f'linha {i}')
+        store.audit('test.export', '=HYPERLINK("http://x")')
+        client = self.client
+        r = client.get('/api/audit/export')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('attachment', r.headers['content-disposition'])
+        lines = r.text.lstrip('﻿').splitlines()
+        self.assertEqual(lines[0], 'time_utc,actor,action,detail')
+        self.assertGreater(len(lines), 250)  # mais do que as 200 linhas do ecrã
+        self.assertNotIn('=HYPERLINK', ''.join(l for l in lines if l.startswith('=')))
+        self.assertIn("'=HYPERLINK", r.text)
+        self.assertEqual(client.get('/api/audit/export?format=json').status_code, 200)
+
     def test_maintenance_listing_survives_slow_commands(self):
         """Num servidor com discos enormes o `du` pode exceder o tempo: a página continua a abrir (regressão vista no CI em Linux)."""
         from server import ops
@@ -1292,6 +1310,20 @@ class InstallerScriptTests(unittest.TestCase):
     def test_uninstall_runs_from_a_copy(self):
         self.assertIn('XDC_UNINSTALL_COPY', self.script)
 
+    def test_script_has_no_bom_and_ships_all_docs(self):
+        raw = (Path(__file__).resolve().parent.parent / 'scripts' / 'install.sh').read_bytes()
+        self.assertTrue(raw.startswith(b'#!'))  # um BOM antes do #! estraga o script
+        for doc in ('LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md'):
+            self.assertIn(doc, self.script)
+
+    def test_script_works_when_piped_from_curl(self):
+        """Em `curl | bash` não existe BASH_SOURCE: com `set -u` qualquer uso sem valor por defeito rebenta (visto na VM)."""
+        import re
+        lines = self.script.splitlines()
+        for n, line in enumerate(lines):
+            if re.search(r'\$\{BASH_SOURCE\[0\]\}', line):  # só vale logo a seguir a confirmar que o ficheiro existe
+                self.assertIn('-f ${BASH_SOURCE[0]:-}', ' '.join(lines[max(0, n - 2):n + 1]))
+
 
 class ProvenanceTests(unittest.TestCase):
     """A assinatura do autor em cada ficheiro e a travagem do arranque quando é removida (LICENSE, secção 2e)."""
@@ -1357,11 +1389,33 @@ class ProvenanceTests(unittest.TestCase):
 
     def test_update_ships_license_files_and_refuses_unsigned_release(self):
         from server import gitops
-        for name in ('LICENSE', 'NOTICE', 'CONTRIBUTING.md'):
+        for name in ('LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md'):
             self.assertIn(name, gitops.PANEL_FILES)
         source = (self.root / 'server' / 'gitops.py').read_text(encoding='utf-8')
         self.assertIn('provenance.problems(source)', source)
         self.assertLess(source.index('provenance.problems(source)'), source.index('        _install_tree(source, log)'))
+
+
+class VersionTests(unittest.TestCase):
+    root = Path(__file__).resolve().parent.parent
+
+    def test_version_is_pre_1_0_and_consistent_everywhere(self):
+        import re
+        from server import app as core
+        self.assertRegex(core.VERSION, r'^0\.\d+\.\d+$')  # fase 0.x até o instalador estar validado em várias distribuições
+        html = (self.root / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn(f'v{core.VERSION}', html)
+        self.assertEqual(set(re.findall(r'\?v=([\d.]+)', html)), {core.VERSION})  # evita cache velha dos ficheiros do painel
+        changelog = (self.root / 'CHANGELOG.md').read_text(encoding='utf-8')
+        self.assertRegex(changelog.split('## ', 2)[1], rf'^{re.escape(core.VERSION)} ·')  # a entrada mais recente é a versão atual
+        self.assertIn('## 0.1.0', changelog)
+        self.assertNotRegex(changelog, r'(?m)^## [1-9]\.')
+
+    def test_installer_restores_previous_version_when_verification_fails(self):
+        script = (self.root / 'scripts' / 'install.sh').read_text(encoding='utf-8')
+        self.assertIn('BACKUP_FILE', script)
+        self.assertIn('tar -xzf "$BACKUP_FILE"', script)
+        self.assertIn('PANEL_VERSION', script)  # a mensagem final mostra a versão
 
 
 class GlassThemeTests(unittest.TestCase):
