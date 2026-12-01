@@ -1170,6 +1170,18 @@ class OpsTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/ops/maintenance/clean', json={'ids': ['apt']}, headers=self.headers).status_code, 409)
         self.assertTrue(accounts.forbidden_for('operator', 'GET', '/api/ops/access'))
 
+    def test_maintenance_listing_survives_slow_commands(self):
+        """Num servidor com discos enormes o `du` pode exceder o tempo: a página continua a abrir (regressão vista no CI em Linux)."""
+        from server import ops
+
+        def slow(*a, **k):
+            raise RuntimeError('timed out')
+        ops._top_cache.update(at=0, rows=[])
+        with patch.object(system, 'LINUX', True), patch.object(system, 'run', slow), patch.object(ops, '_rotated_logs', lambda: []), patch.object(ops, '_linux_root', lambda: False):
+            r = self.client.get('/api/ops/maintenance')
+        ops._top_cache.update(at=0, rows=[])
+        self.assertEqual(r.status_code, 200, r.text)
+
 
 class SiteUserHomeTests(unittest.TestCase):
     def test_old_users_with_home_in_slash_home_are_migrated_and_repaired(self):
