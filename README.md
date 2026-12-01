@@ -1,10 +1,12 @@
+<p align="right"><b>🇵🇹 Português</b> · <a href="README.en.md">🇬🇧 English</a></p>
+
 # XDC Control
 
 **Painel de gestão para servidores Linux, instalado na própria máquina.** Vê o servidor em tempo real, publica sites e aplicações a partir do GitHub, gere domínios e HTTPS, bases de dados, containers e firewall, e até abre um terminal e um navegador de ficheiros no navegador — tudo numa interface leve, em português, que nunca muda nada sem a tua confirmação.
 
 ![Visão geral do painel](docs/screenshots/01-visao-geral.jpg)
 
-> **Estado: versão 0.4 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+> **Estado: versão 0.5 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
 
 ## Instalar (um comando)
 
@@ -14,7 +16,7 @@
 curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
 ```
 
-> Sem tokens nem contas: o repositório é público. (Só se um dia o tornares privado é que o instalador precisa de um token de leitura: ver [Criar o token](#criar-o-token-de-leitura).)
+> Sem tokens nem contas: o repositório é público. (Só num espelho ou fork privado é preciso um token de leitura: ver [Criar o token](#criar-o-token-de-leitura-só-para-repositórios-privados).)
 
 O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, cria a **conta Linux da consola** (`xdcadmin`, com sudo, sem palavra-passe e sem login por SSH), aplica as otimizações seguras do sistema e confirma que o painel responde. Se algo falhar numa atualização, **repõe sozinho a versão anterior**. No fim aparece **«TUDO PRONTO — DASHBOARD ATIVO»** com a versão instalada, o comando de Port Forwarding já preenchido (utilizador e IP do servidor), o endereço a abrir e a **chave de instalação**.
 
@@ -37,8 +39,10 @@ Preferes abrir o painel diretamente, sem túnel? Em **Definições → Seguranç
 
 ### Criar o token de leitura (só para repositórios privados)
 
+Se usas um espelho ou fork privado:
+
 1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
-2. **Resource owner:** a conta ou organização dona do repositório. **Repository access:** *Only select repositories* → `xdc-dash.server`.
+2. **Resource owner:** a conta ou organização dona do repositório. **Repository access:** *Only select repositories* → o teu repositório.
 3. **Permissions:** `Contents: Read-only`. Validade à tua escolha.
 
 O token é guardado **cifrado** no servidor, só serve para as atualizações do painel e não aparece em lado nenhum da interface. Revoga-o no GitHub se o colares num sítio onde não devias.
@@ -73,7 +77,11 @@ O `--purge` apaga o painel, os dados, os sites e APIs que ele publicou (serviço
 | **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e wildcard. |
 | **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban e uma **configuração recomendada** que analisa o servidor. |
 | **Consola** | Terminal real e navegador de ficheiros estilo SFTP. |
-| **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria. |
+| **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria e **idioma da interface** (Português, English, Español, Français, Deutsch). |
+
+### Idiomas
+
+A interface existe em **português, inglês, espanhol, francês e alemão**. Muda em **Definições → Geral**; a escolha fica guardada no navegador e não pesa no servidor (a tradução é feita no navegador, a partir de uma tabela pequena). O que ainda não estiver traduzido aparece em português.
 
 ### Gráficos ao vivo
 
@@ -112,7 +120,7 @@ Um terminal completo no navegador (cores, `vim`, `htop`, histórico), com **copi
 
 ### Tour guiado
 
-O botão da bússola no topo abre um **tour completo**: o painel inteiro, cada página e cada janela (assistentes, formulários, firewall, consola, log de operações), com destaque animado e explicação de cada botão, ícone e cor. Dentro de qualquer janela há um botão **?** que explica o que estás a ver.
+O botão da bússola no topo abre um **tour completo**: o painel inteiro, cada página e subpágina e cada janela (assistentes, formulários, firewall, consola, log de operações), com destaque animado e explicação de cada botão, ícone e cor. Dentro de qualquer janela há um botão **?** que explica o que estás a ver.
 
 ![Tour guiado](docs/screenshots/12-tour.jpg)
 

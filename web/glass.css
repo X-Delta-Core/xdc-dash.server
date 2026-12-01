@@ -152,6 +152,24 @@ dialog.ui-dialog.drawer[open] { animation: drawer-in .42s var(--spring); }
 .palette-item, .palette-item.active { border-radius: 12px; }
 .palette-foot { background: transparent; }
 
+/* ---------- tour guiado: fica sempre por cima, também dentro de janelas ---------- */
+dialog.ui-dialog.tour-on { backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; transform: none; filter: none; overflow: visible; background: var(--surface); }
+.tour-layer { z-index: 2147483000; }
+.tour-card { background: color-mix(in srgb, var(--surface) 86%, transparent); backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8); border: 0; border-radius: 22px; box-shadow: 0 0 0 1px var(--glass-line), 0 1px 0 var(--glass-hi) inset, 0 40px 90px -20px #000c; }
+:root.t-claro .tour-card { background: color-mix(in srgb, #fff 92%, transparent); }
+.tour-nav .button.sm, .tour-actions .button { border-radius: var(--r-pill); }
+
+/* ---------- Manutenção: cartão de reinício ---------- */
+.restart-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 22px 24px; }
+.restart-text { display: grid; gap: 6px; min-width: 0; }
+.restart-text h2 { margin: 0; font-size: 1.05rem; letter-spacing: -.2px; }
+.restart-text p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.6; max-width: 62ch; }
+.restart-facts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.restart-facts li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: var(--r-pill); background: var(--glass-2); box-shadow: 0 0 0 1px var(--glass-line) inset; font-size: 12px; color: var(--text-2); }
+.restart-facts svg { width: 14px; height: 14px; color: var(--acc2); flex: none; }
+.restart-actions { display: flex; gap: 8px; }
+@media (max-width: 720px) { .restart-card { grid-template-columns: auto minmax(0, 1fr); } .restart-actions { grid-column: 1 / -1; } .restart-actions .button { width: 100%; justify-content: center; } }
+
 /* ---------- tabelas e listas ---------- */
 table thead th { background: transparent; }
 tbody tr { transition: background .2s; }
@@ -161,10 +179,17 @@ tbody tr:hover { background: color-mix(in srgb, #fff 4%, transparent); }
 .theme-card:hover, .choice:hover { transform: translateY(-1px); }
 .theme-card.on { box-shadow: 0 0 0 2px var(--acc), 0 12px 28px -14px var(--acc-glow); background: var(--brand-soft); }
 .notice { border-radius: 16px; }
+.update-banner { border: 0; border-radius: var(--r-card); box-shadow: var(--lift); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); background: linear-gradient(90deg, var(--brand-soft), transparent 70%), var(--glass); }
 
 /* ---------- barras de deslocação discretas ---------- */
 * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, #fff 18%, transparent) transparent; }
 :root.t-claro * { scrollbar-color: #1a2a5a33 transparent; }
+
+/* ---------- superfícies do navegador: seleção e foco com a cor do painel ---------- */
+::selection { background: color-mix(in srgb, var(--acc) 38%, transparent); }
+.tour-card :focus-visible, .restart-card :focus-visible, select[data-lang-select]:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+dialog.ui-dialog.tour-on .modal-head { border-radius: 26px 26px 0 0; }
+.restart-facts li, .tour-step { font-variant-numeric: tabular-nums; }
 
 /* ---------- entrada suave das páginas ---------- */
 .page > * { animation: glass-rise .5s var(--spring) both; }
@@ -175,13 +200,16 @@ tbody tr:hover { background: color-mix(in srgb, #fff 4%, transparent); }
 @media (max-width: 760px) {
   :root { --r-card: 18px; }
   .tabs { display: flex; overflow-x: auto; }
+  .update-banner { gap: 10px 12px; }
+  .update-banner .grow2 { flex: 1 1 0; min-width: 160px; }
+  .update-banner .button { flex: 1 1 40%; justify-content: center; }
   dialog.ui-dialog, dialog.ui-dialog.drawer { border-radius: 22px 22px 0 0; }
   h1 { font-size: 1.5rem; }
 }
 
 /* ---------- preferências do sistema ---------- */
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .panel, .metric-card, .host-strip, .statusbar, .topbar, .sidebar, dialog.ui-dialog, .popover, .toast, .palette, .button, .tabs, .seg, .theme-dots { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
+  .panel, .metric-card, .host-strip, .statusbar, .topbar, .sidebar, dialog.ui-dialog, .popover, .toast, .palette, .tour-card, .button, .tabs, .seg, .theme-dots { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
   body::before { display: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

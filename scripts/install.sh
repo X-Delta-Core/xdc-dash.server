@@ -113,7 +113,7 @@ if [[ -f "$TARGET/server/app.py" ]]; then
     install -d -m 700 "$DATA/panel-backups"
     BACKUP_FILE="$DATA/panel-backups/$(date +%Y%m%d-%H%M%S)-$(cut -c1-12 "$TARGET/.xdc-commit" 2>/dev/null || echo manual).tar.gz"
     tar -czf "$BACKUP_FILE" \
-        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md LICENSE NOTICE CLA.md CONTRIBUTING.md CHANGELOG.md .xdc-commit 2>/dev/null) 2>/dev/null || true
+        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md LICENSE NOTICE CLA.md CONTRIBUTING.md CHANGELOG.md README.en.md CONTRIBUTING.en.md CHANGELOG.en.md .xdc-commit 2>/dev/null) 2>/dev/null || true
     ls -1t "$DATA"/panel-backups/*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
 fi
 for item in server web scripts; do
@@ -122,7 +122,7 @@ for item in server web scripts; do
     rm -rf "$TARGET/$item" && mv "$TARGET/.$item.next" "$TARGET/$item"
 done
 cp "$SOURCE/requirements.txt" "$TARGET/requirements.txt"
-for doc in README.md LICENSE NOTICE CLA.md CONTRIBUTING.md CHANGELOG.md; do [[ -f "$SOURCE/$doc" ]] && cp "$SOURCE/$doc" "$TARGET/$doc"; done || true
+for doc in README.md LICENSE NOTICE CLA.md CONTRIBUTING.md CHANGELOG.md README.en.md CONTRIBUTING.en.md CHANGELOG.en.md; do [[ -f "$SOURCE/$doc" ]] && cp "$SOURCE/$doc" "$TARGET/$doc"; done || true
 if [[ -n "$COMMIT" ]]; then echo "$COMMIT" > "$TARGET/.xdc-commit"; else rm -f "$TARGET/.xdc-commit"; fi  # sem git não há commit: o marcador antigo ficaria a mentir
 find "$TARGET" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 

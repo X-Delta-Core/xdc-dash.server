@@ -733,7 +733,7 @@ class PanelUpdateSafetyTests(unittest.TestCase):
 
     def test_update_only_touches_code_never_data(self):
         from server import gitops
-        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md'})
+        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'README.en.md', 'CONTRIBUTING.en.md', 'CHANGELOG.en.md'})
         self.assertNotIn(str(store.DATA), [str(gitops.PANEL_ROOT / n) for n in gitops.PANEL_FILES])
 
     def test_safe_extract_rejects_traversal_and_links(self):
@@ -1443,6 +1443,47 @@ class AuthScreenTests(unittest.TestCase):
         self.assertNotIn('auth-side', self.html)
         for element in ('auth-form', 'auth-title', 'auth-description', 'auth-submit', 'auth-error', 'auth-badge', 'auth-foot', 'auth-steps', 'setup-label', 'otp-label', 'password-meter'):
             self.assertIn(f'id="{element}"', self.html)
+
+
+class LanguageAndDocsTests(unittest.TestCase):
+    root = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        global re, gitops
+        import re
+        from server import gitops
+
+    def test_languages_are_complete_and_light(self):
+        js = (self.root / 'web' / 'i18n.js').read_text(encoding='utf-8')
+        html = (self.root / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('/assets/i18n.js', html)
+        self.assertLess(html.index('i18n.js'), html.index('app.js'))
+        rows = re.findall(r"^  \[('(?:[^'\\]|\\.)*'(?:, '(?:[^'\\]|\\.)*'){4})\],?$", js, re.M)
+        self.assertGreater(len(rows), 90)
+        for row in rows:                      # cada linha tem pt, en, es, fr e de
+            self.assertEqual(len(re.findall(r"'(?:[^'\\]|\\.)*'", row)), 5, row[:60])
+        self.assertLess(len(js), 30000)       # leve: sem ficheiros por idioma nem bibliotecas
+        self.assertIn('data-lang-select', (self.root / 'web' / 'pages-system.js').read_text(encoding='utf-8') + js)
+
+    def test_tour_stays_above_dialogs_and_visits_subpages(self):
+        css = (self.root / 'web' / 'glass.css').read_text(encoding='utf-8')
+        self.assertIn('dialog.ui-dialog.tour-on', css)
+        tour = (self.root / 'web' / 'tour.js').read_text(encoding='utf-8')
+        for route in ('server/cpu', 'network/f2b', 'containers/volumes', 'settings/auditoria', 'services/catalogo'):
+            self.assertIn(f"go: '{route}'", tour)
+        self.assertIn("classList.add('tour-on')", tour)
+
+    def test_docs_have_a_language_switch_and_are_shipped(self):
+        for pt, en in (('README.md', 'README.en.md'), ('CONTRIBUTING.md', 'CONTRIBUTING.en.md'), ('CHANGELOG.md', 'CHANGELOG.en.md')):
+            self.assertIn(en, (self.root / pt).read_text(encoding='utf-8'))
+            self.assertIn(pt, (self.root / en).read_text(encoding='utf-8'))
+            self.assertIn(en, gitops.PANEL_FILES)
+
+    def test_restart_card_is_a_proper_component(self):
+        ops = (self.root / 'web' / 'pages-ops.js').read_text(encoding='utf-8')
+        self.assertIn('restart-card', ops)
+        self.assertNotIn('panel pad row"><div class="grow">', ops)
+        self.assertIn('.restart-card', (self.root / 'web' / 'glass.css').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':
