@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:26b641d36b81fc18 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Data & infrastructure: database explorer, containers, services, domains & SSL. */
 
@@ -76,11 +77,33 @@ const sqlLit = v => v === '' || v == null ? 'NULL' : /^-?\d+(\.\d+)?$/.test(v) ?
 const sqlId = (eng, n) => eng === 'postgresql' ? `"${String(n).replace(/"/g, '""')}"` : '`' + String(n).replace(/`/g, '``') + '`';
 
 /* ---------------- containers ---------------- */
+/* ---------------- serviço vs container: onde corre cada coisa ---------------- */
+const WHERE_TECH = [['Nginx', /^nginx/, /nginx/i], ['PostgreSQL', /^postgresql/, /postgres/i], ['MariaDB / MySQL', /^(mariadb|mysql)/, /(mariadb|mysql)/i], ['Redis', /^redis/, /redis/i], ['PHP', /^php.*fpm/, /(^|\/)php/i], ['Fail2ban', /^fail2ban/, null], ['Docker (motor)', /^docker$/, null]];
+const WhereRun = {
+  guide() {
+    const card = (ico, tone, title, what, good, bad, where) => `<div class="cmp-card">${H.tile(ico, tone, 'sm')}<div><strong>${title}</strong><p>${what}</p><ul><li><b>Bom para:</b> ${good}</li><li><b>Atenção:</b> ${bad}</li></ul>${where}</div></div>`;
+    return `<div class="cmp-grid">`
+      + card('layers', 'info', 'Serviço (systemd)', 'Programa instalado <em>no próprio sistema</em> (apt, dnf…), que arranca com o servidor. É o que vês em <strong>Serviços</strong>: Nginx, PostgreSQL, Redis, Fail2ban…', 'produção, bases de dados e tudo o que deve ser leve e estável.', 'uma só versão por servidor; atualiza-se com o sistema.', '<a class="section-link" href="#services">Ver serviços</a>')
+      + card('box', 'ok', 'Container (Docker)', 'Programa que corre <em>isolado dentro do Docker</em>, com a sua própria versão e ficheiros. É o que vês em <strong>Containers</strong>.', 'experimentar, várias versões lado a lado, apps que já vêm prontas (Uptime Kuma, n8n…).', 'um pouco mais de memória; os dados vivem em volumes, não os apagues sem copiar.', '<a class="section-link" href="#containers">Ver containers</a>')
+      + `</div>`;
+  },
+  section(svc, containers) {
+    const rows = WHERE_TECH.map(([name, s, im]) => ({ name, sv: svc.filter(x => s.test(x.name)), ct: im ? containers.filter(c => im.test(c.Image || '')) : [] })).filter(r => r.sv.length || r.ct.length);
+    const chip = (kind, label, state, href) => `<a class="where-chip ${kind}" href="${href}">${icon(kind === 'svc' ? 'layers' : 'box')}<span>${kind === 'svc' ? 'Serviço' : 'Container'} · ${esc(label)}</span>${badge(state === 'active' || state === 'running' ? 'ok' : state === 'failed' ? 'bad' : 'mute', STATUS[state] || state)}</a>`;
+    const table = rows.length ? `<div class="where-list">${rows.map(r => {
+      const both = r.sv.some(x => x.active === 'active') && r.ct.some(c => c.State === 'running');
+      return `<div class="where-row"><strong>${esc(r.name)}</strong><div class="where-chips">${r.sv.map(x => chip('svc', x.name, x.active, '#services')).join('')}${r.ct.map(c => chip('ct', c.Names, c.State, '#containers/' + c.ID)).join('')}</div>${both ? `<small class="warn-text">${icon('warning')}Está ativo como serviço <b>e</b> como container: confirma que não usam a mesma porta.</small>` : ''}</div>`;
+    }).join('')}</div>` : '<p class="muted">Ainda não há software conhecido (Nginx, bases de dados, Redis…) instalado como serviço nem como container.</p>';
+    const others = { svc: svc.filter(x => !WHERE_TECH.some(([, s]) => s.test(x.name))).length, ct: containers.filter(c => !WHERE_TECH.some(([, , im]) => im && im.test(c.Image || ''))).length };
+    return `<section class="panel"><details class="disclose" open><summary><span><strong>Serviço ou container? Onde corre cada coisa</strong></span><small class="muted">${svc.length} serviços · ${containers.length} containers</small></summary><div class="panel-body stack">${WhereRun.guide()}<h3 class="mini-title">No teu servidor</h3>${table}${others.svc || others.ct ? `<small class="muted">Mais ${others.svc} serviços do sistema e ${others.ct} containers que não são software conhecido.</small>` : ''}</div></details></section>`;
+  },
+};
 Pages.containers = {
   title: 'Containers',
   mount(ctx) { ctx.every(15000, () => { if (!App.paused && !ctx.id) App.patch(); }); },
   async render(ctx) {
     if (ctx.id && !['imagens', 'volumes', 'redes', 'stacks'].includes(ctx.id)) return ContainerDetail.render(ctx);
+    const svcInfo = await api('/services/detail').catch(() => ({ services: [] }));
     const [data, res, stats, managed] = await Promise.all([api('/containers', { force: ctx.forced }), api('/docker/resources').catch(() => ({ images: [], volumes: [], networks: [], stacks: [] })), api('/docker/stats').catch(() => []), api('/stacks', { force: true }).catch(() => ({ installed: false, stacks: [] }))]);
     ctx.state.stacksData = managed.stacks;
     const tab = ctx.id || 'containers', running = data.containers.filter(c => c.State === 'running').length;
@@ -100,7 +123,7 @@ Pages.containers = {
     if (tab === 'imagens') return head + simple('img', res.images, [{ key: 'Repository', label: 'Repositório', render: (i, q) => `<strong>${highlight(i.Repository, q)}</strong>` }, { key: 'Tag', label: 'Tag', render: i => `<code>${esc(i.Tag)}</code>` }, { key: 'ID', label: 'ID', render: i => `<span class="mono">${esc(i.ID)}</span>` }, { key: 'Size', label: 'Tamanho', align: 'right' }, { key: 'CreatedSince', label: 'Criada' }]);
     if (tab === 'volumes') return head + simple('vol', res.volumes, [{ key: 'Name', label: 'Volume', render: (v, q) => `<strong class="mono">${highlight(v.Name, q)}</strong>` }, { key: 'Driver', label: 'Driver' }, { key: 'Mountpoint', label: 'Ponto de montagem', render: v => `<code class="break">${esc(v.Mountpoint || '—')}</code>` }]);
     if (tab === 'redes') return head + simple('net', res.networks, [{ key: 'Name', label: 'Rede', render: (n, q) => `<strong>${highlight(n.Name, q)}</strong>` }, { key: 'Driver', label: 'Driver' }, { key: 'Scope', label: 'Âmbito' }, { key: 'ID', label: 'ID', render: n => `<span class="mono">${esc(n.ID)}</span>` }]);
-    return head + `<section class="panel">${UI.table({
+    return head + WhereRun.section(svcInfo.services || [], data.containers) + `<section class="panel">${UI.table({
       id: 'containers', rows: data.containers, searchKeys: c => [c.Names, c.Image, c.ID, c.Ports], onRow: c => App.go('containers/' + c.ID),
       filters: { get: c => c.State, options: [...new Set(data.containers.map(c => c.State))].map(s => ({ value: s, label: STATUS[s] || s })) },
       columns: [
@@ -134,14 +157,14 @@ Pages.services = {
   mount(ctx) { ctx.every(10000, () => { if (!App.paused && !UI.stack.length) { Net.cache.clear(); App.patch(); } }); },
   async render(ctx) {
     const tab = ['instalados', 'catalogo', 'atualizacoes'].includes(ctx.id) ? ctx.id : 'instalados';
-    const [data, upd] = await Promise.all([api('/services/detail', { force: ctx.forced }), api('/updates').catch(() => ({ updates: [], manager: null }))]);
+    const [data, upd, cont] = await Promise.all([api('/services/detail', { force: ctx.forced }), api('/updates').catch(() => ({ updates: [], manager: null })), api('/containers').catch(() => ({ installed: false, containers: [] }))]);
     const caps = data.capabilities, svc = data.services;
     const failed = svc.filter(s => s.active === 'failed'), active = svc.filter(s => s.active === 'active');
-    const head = `<div class="page-head"><div><h1>Serviços</h1><p>Programas instalados diretamente no servidor e geridos pelo systemd, com memória, PID e reinícios; catálogo de instalação e atualizações do sistema.</p></div><div class="head-actions">${H.btn('Atualizar', 'page-refresh', 'refresh')}</div></div>`
-      + H.notice('<strong>Serviço ou container?</strong> Um <em>serviço</em> (Nginx, PostgreSQL, Redis) é instalado no próprio sistema, arranca com o servidor e é o mais leve. Um <em>container</em> corre isolado dentro do Docker com a sua própria versão e fácil de apagar. Para uma base de dados em produção usa o serviço; para experimentar ou para apps que trazem tudo, usa um container (<a class="section-link" href="#containers/stacks">modelos prontos</a>).', 'info', 'layers')
+    let head = `<div class="page-head"><div><h1>Serviços</h1><p>Programas instalados diretamente no servidor e geridos pelo systemd, com memória, PID e reinícios; catálogo de instalação e atualizações do sistema.</p></div><div class="head-actions">${H.btn('Atualizar', 'page-refresh', 'refresh')}</div></div>`
       + (!caps.systemd ? H.notice('A gestão de serviços requer Linux com systemd. O catálogo fica disponível para preparar a instalação.', 'warning') : '')
       + `<div class="statusbar panel" role="group">${[['Ativos', active.length, 'play', 'ok'], ['Falhados', failed.length, 'x-circle', failed.length ? 'bad' : 'mute'], ['Memória total', fmt.bytes(active.reduce((a, s) => a + (s.memory || 0), 0)), 'memory', 'info'], ['Atualizações', upd.updates.length, 'download', upd.updates.some(u => u.security) ? 'warn' : 'mute']].map(([k, v, i, t]) => `<div class="sb-item"><small>${k}</small><strong class="${t === 'bad' ? 'bad' : t === 'warn' ? 'warn' : ''}" data-tween>${v}</strong></div>`).join('')}</div>`
       + `<div class="tabs" role="tablist">${[['instalados', 'Instalados', svc.length], ['catalogo', 'Catálogo', data.catalog.length], ['atualizacoes', 'Atualizações', upd.updates.length]].map(([id, l, n]) => `<a href="#services/${id}" class="${id === tab ? 'active' : ''}" role="tab">${l}<span class="count">${n}</span></a>`).join('')}</div>`;
+    if (tab === 'instalados') head += WhereRun.section(svc, cont.containers || []);
     if (tab === 'catalogo') {
       const installed = { nginx: caps.nginx, certbot: caps.certbot, postgresql: svc.some(s => s.name.startsWith('postgresql')), mariadb: svc.some(s => s.name === 'mariadb' || s.name === 'mysql'), redis: svc.some(s => s.name.startsWith('redis')), fail2ban: svc.some(s => s.name === 'fail2ban'), php: svc.some(s => /^php.*fpm$/.test(s.name)) };
       return head + `<div class="g-auto-l">${data.catalog.map(name => { const d = CATALOG[name] || [name, '', 'box']; const ok = installed[name]; return `<section class="panel pad stack"><div class="row">${H.tile(d[2], ok ? 'ok' : 'info', 'lg')}<div class="grow"><strong>${d[0]}</strong><small class="muted"> ${esc(name)}</small></div>${ok ? badge('ok', 'Instalado') : ''}</div><p class="muted">${d[1]}</p>${H.btn(ok ? 'Reinstalar / atualizar' : 'Instalar', 'install', 'download', ok ? 'sm' : 'primary sm', `data-name="${esc(name)}" ${caps.privileged ? '' : 'disabled title="Requer o painel instalado como serviço privilegiado em Linux"'}`)}</section>`; }).join('')}</div>`;

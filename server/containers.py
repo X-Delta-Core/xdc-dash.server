@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:4274536586e57f58 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Containers: criar containers a partir de uma imagem e publicar stacks Docker Compose.
 
 Segurança por omissão: as portas publicam-se em 127.0.0.1 (a exposição pública passa pelo Nginx), não se aceita

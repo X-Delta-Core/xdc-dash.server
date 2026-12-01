@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:c24fd74da9849197 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Release based deployments. Repository code always runs as an isolated site user."""
 import hashlib
 import json
@@ -66,7 +67,13 @@ def validate(config):
     return config
 
 
+HOMES = ROOT.parent / 'homes'
+
+
 def user_home(user):
+    """Pasta pessoal dos utilizadores criados pelo painel: sempre /srv/xdc/homes/<utilizador> (o serviço do painel não escreve em /home)."""
+    if user.startswith('xdc-'):
+        return str(HOMES / user)
     try:
         import pwd
         return pwd.getpwnam(user).pw_dir
@@ -75,31 +82,45 @@ def user_home(user):
 
 
 def as_user(user, args, cwd=None, timeout=600, env=None):
+    """Corre um comando como o utilizador isolado, com HOME, caches e configurações numa pasta onde ele pode escrever."""
     env = dict(env or {})
     home = user_home(user)
     if home and 'HOME' not in env:
-        env['HOME'] = home
-        env.setdefault('npm_config_cache', str(Path(home) / '.npm'))
+        env.update({'HOME': home, 'XDG_CONFIG_HOME': f'{home}/.config', 'XDG_CACHE_HOME': f'{home}/.cache', 'npm_config_cache': f'{home}/.npm', 'PIP_CACHE_DIR': f'{home}/.cache/pip',
+                    'COMPOSER_HOME': f'{home}/.composer', 'npm_config_update_notifier': 'false', 'npm_config_fund': 'false', 'npm_config_audit': 'false'})
     return system.run(['runuser', '-u', user, '--', *args], cwd=cwd, timeout=timeout, env=env)
 
 
-HOMES = ROOT.parent / 'homes'
+def _repair_home(user, home):
+    """Cria a pasta pessoal e corrige donos errados (por exemplo caches criadas por uma execução antiga como root)."""
+    home.mkdir(parents=True, exist_ok=True)
+    system.run(['chown', f'{user}:{user}', str(home)], check=False)
+    home.chmod(0o700)
+    if system.run(['find', str(home), '!', '-user', user, '-print', '-quit'], check=False).strip():
+        system.run(['chown', '-R', f'{user}:{user}', str(home)], check=False)
 
 
 def ensure_user(user, home=None):
-    """Utilizador de sistema isolado. A pasta pessoal fica em /srv/xdc/homes (o serviço do painel não pode escrever em /home)."""
+    """Utilizador de sistema isolado. Se já existir com a pasta pessoal em /home (criado por uma versão antiga), muda-a para /srv/xdc/homes
+    e repara as permissões: é isto que evita erros de «Permission denied» no git e na cache do npm."""
+    target = Path(home) if home else HOMES / user
     try:
         system.run(['id', '-u', user])
-        return
+        exists = True
     except RuntimeError:
-        pass
-    home = Path(home) if home else HOMES / user
-    home.parent.mkdir(parents=True, exist_ok=True)
-    system.run(['useradd', '--system', '--user-group', '--no-create-home', '--home-dir', str(home), '--shell', '/usr/sbin/nologin', user])
-    home.mkdir(parents=True, exist_ok=True)
-    system.run(['chown', f'{user}:{user}', str(home)])
-    home.chmod(0o700)
-
+        exists = False
+    if not exists:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        system.run(['useradd', '--system', '--user-group', '--no-create-home', '--home-dir', str(target), '--shell', '/usr/sbin/nologin', user])
+    else:
+        try:
+            import pwd
+            if pwd.getpwnam(user).pw_dir != str(target):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                system.run(['usermod', '--home', str(target), user])
+        except (ImportError, KeyError):
+            pass
+    _repair_home(user, target)
 
 def prepare_release(cfg, base, user, log, private=False):
     """Clone cfg['repository'] at cfg['branch'] into base/releases/<ns> as `user` and build it.

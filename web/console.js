@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:53d9e93f70618d10 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Consola do servidor: terminal completo no navegador (emulador VT100/xterm próprio, sem dependências), navegador de ficheiros
    estilo SFTP e reinício do servidor. A saída chega por Server-Sent Events e a entrada por POST (ver server/terminal.py). */
@@ -362,9 +363,9 @@ const Consola = {
     return UI.form({
       title: 'Abrir consola', icon: 'terminal', submitLabel: 'Abrir consola',
       intro: H.notice(info.root ? 'A consola abre um terminal real no servidor, com os mesmos poderes do utilizador escolhido. Fica registada na auditoria e fecha sozinha após ' + info.idle_minutes + ' minutos sem teclas.' : 'O painel não corre como administrador: o terminal abre com o utilizador do serviço.', 'warning'),
-      values: { user: users[0] },
+      values: { user: info.default_user || users[0] },
       fields: [
-        { name: 'user', label: 'Entrar como', type: 'select', wide: true, options: users.map(u => ({ value: u, label: u === 'root' ? 'root (administrador)' : u })) },
+        { name: 'user', label: 'Entrar como', type: 'select', wide: true, options: users.map(u => ({ value: u, label: u === 'root' ? 'root (administrador)' : u === info.console_user ? ` (conta da consola · sudo)` : u })), help: 'A conta da consola foi criada pelo instalador, tem sudo e não aceita login por SSH.' },
         { name: 'password', label: 'Confirma a tua palavra-passe do painel', type: 'password', required: true, wide: true, autocomplete: 'current-password' },
         { name: 'otp', label: 'Código 2FA (se tiveres ativo)', wide: true, mono: true, placeholder: '123456' },
       ],
@@ -379,7 +380,14 @@ const Consola = {
   },
 };
 
-const CONSOLE_PLACES = [['Raiz', ''], ['Sites (/srv/xdc)', 'srv/xdc'], ['Web (/var/www)', 'var/www'], ['Configuração (/etc)', 'etc'], ['Registos (/var/log)', 'var/log'], ['Pastas pessoais (/home)', 'home'], ['Temporário (/tmp)', 'tmp']];
+const CONSOLE_PLACES = [['server', 'Raiz do servidor', ''], ['globe', 'Sites e apps', 'srv/xdc'], ['globe', 'Web', 'var/www'], ['settings', 'Configuração', 'etc'], ['terminal', 'Registos', 'var/log'], ['user', 'Pastas pessoais', 'home'], ['folder', 'Temporário', 'tmp']];
+
+/* A página da consola ocupa exatamente o ecrã: quem rola é a informação (terminal e lista de ficheiros), nunca a página. */
+function fitConsole() {
+  const el = $('#console-page'); if (!el) return;
+  const top = el.getBoundingClientRect().top + scrollY, h = Math.max(360, innerHeight - top - (innerWidth < 760 ? 12 : 20));
+  el.style.setProperty('height', h + 'px');
+}
 
 Pages.console = {
   title: 'Consola',
@@ -387,24 +395,25 @@ Pages.console = {
     Consola.info = await api('/terminal/info', { force: true }).catch(() => ({ supported: false, users: [], max: 3 }));
     const view = ctx.id === 'ficheiros' ? 'files' : Consola.view;
     Consola.view = view;
-    const actions = H.btn('Reiniciar servidor', 'power-open', 'power', 'danger');
-    return H.head('Consola do servidor', 'Terminal completo e navegador de ficheiros do servidor. Só para administradores; tudo fica registado na auditoria.', actions)
-      + `<div class="tabs" role="tablist"><button type="button" role="tab" data-console-view="terminal" class="${view === 'terminal' ? 'active' : ''}">${icon('terminal')}Terminal</button><button type="button" role="tab" data-console-view="files" class="${view === 'files' ? 'active' : ''}">${icon('folder')}Ficheiros (SFTP)</button></div>`
-      + `<section class="panel console-panel" id="console-terminal" ${view === 'terminal' ? '' : 'hidden'}>`
-      + (Consola.info.supported ? `<div class="console-bar"><div class="ct-tabs" id="console-tabs" role="tablist"></div><span class="spacer"></span><small class="muted">Clique direito: copiar e colar · Ctrl+Shift+C / Ctrl+V · Shift+PgUp para o histórico</small></div>` : '')
-      + `<div class="console-stage" id="console-stage"><div class="console-empty" id="console-empty">${Consola.info.supported ? H.empty('Nenhuma consola aberta', 'Abre um terminal real no servidor. Vais precisar da tua palavra-passe do painel.', 'terminal', H.btn('Abrir consola', 'console-new', 'terminal', 'primary')) : H.empty('Consola disponível em Linux', 'Num servidor Linux o painel abre aqui um terminal real, com cores, vim, htop, histórico e colar com o botão direito.', 'terminal')}</div></div></section>`
-      + `<section class="panel console-panel" id="console-files" ${view === 'files' ? '' : 'hidden'}><div class="panel-head"><div><h2>Ficheiros do servidor</h2><p>Navega por todas as pastas, cria pastas, envia, descarrega, renomeia e apaga, como num cliente SFTP. As pastas essenciais do sistema estão protegidas.</p></div></div><div class="console-places">${CONSOLE_PLACES.map(([l, p]) => `<button type="button" class="chip" data-console-place="${esc(p)}">${esc(l)}</button>`).join('')}</div><div class="panel-body" id="console-files-host"></div></section>`;
+    const supported = Consola.info.supported;
+    return `<div class="console-page" id="console-page"><div class="console-top"><div class="ct-title"><h1>Consola</h1><small>Terminal e ficheiros do servidor · só administradores · registado na auditoria</small></div>`
+      + `<div class="seg" role="tablist"><button type="button" role="tab" data-console-view="terminal" class="${view === 'terminal' ? 'active' : ''}">${icon('terminal')}Terminal</button><button type="button" role="tab" data-console-view="files" class="${view === 'files' ? 'active' : ''}">${icon('folder')}Ficheiros (SFTP)</button></div>`
+      + `<span class="spacer"></span>${H.btn('Reiniciar', 'power-open', 'power', 'danger sm')}</div>`
+      + `<section class="console-panel" id="console-terminal" ${view === 'terminal' ? '' : 'hidden'}>`
+      + (supported ? `<div class="console-bar"><div class="ct-tabs" id="console-tabs" role="tablist"></div><span class="spacer"></span><small class="muted">Botão direito: copiar e colar · Ctrl+Shift+C / Ctrl+V · Shift+PgUp histórico</small></div>` : '')
+      + `<div class="console-stage" id="console-stage"><div class="console-empty" id="console-empty">${supported ? H.empty('Nenhuma consola aberta', 'Abre um terminal real no servidor. Pedimos a tua palavra-passe do painel.', 'terminal', H.btn('Abrir consola', 'console-new', 'terminal', 'primary')) : H.empty('Consola disponível em Linux', 'Num servidor Linux o painel abre aqui um terminal real, com cores, vim, htop, histórico e colar com o botão direito.', 'terminal')}</div></div></section>`
+      + `<section class="console-panel sftp" id="console-files" ${view === 'files' ? '' : 'hidden'}><aside class="sftp-side"><h2>Locais</h2>${CONSOLE_PLACES.map(([i, l, p]) => `<button type="button" class="sftp-place" data-console-place="${esc(p)}">${icon(i)}<span>${esc(l)}</span><small>/${esc(p)}</small></button>`).join('')}<p class="muted">As pastas essenciais do sistema (/etc, /usr, /var…) não se apagam nem renomeiam aqui.</p></aside><div class="sftp-main" id="console-files-host"></div></section></div>`;
   },
   mount(ctx) {
+    document.body.classList.add('console-mode'); fitConsole();
+    const refit = () => fitConsole(); window.addEventListener('resize', refit);
     $$('[data-console-view]').forEach(b => b.onclick = () => { Consola.view = b.dataset.consoleView; history.replaceState(null, '', '#console' + (Consola.view === 'files' ? '/ficheiros' : '')); Consola.showView(); });
-    $$('[data-console-place]').forEach(b => b.onclick = () => { Consola.folder = b.dataset.consolePlace; const host = $('#console-files-host'); host.dataset.ready = 1; FileManager.mount(host, 'server', 'root', Consola.folder); });
-    const bar = $('#console-tabs');
-    bar?.addEventListener('click', e => { const c = e.target.closest('[data-ct-close]'); if (c) { Consola.close(c.dataset.ctClose); return; } const t = e.target.closest('[data-ct]'); if (t) { Consola.active = t.dataset.ct; Consola.show(); } });
+    $$('[data-console-place]').forEach(b => b.onclick = () => { Consola.folder = b.dataset.consolePlace; $$('[data-console-place]').forEach(x => x.classList.toggle('on', x === b)); const host = $('#console-files-host'); host.dataset.ready = 1; FileManager.mount(host, 'server', 'root', Consola.folder); });
+    $('#console-tabs')?.addEventListener('click', e => { const c = e.target.closest('[data-ct-close]'); if (c) { Consola.close(c.dataset.ctClose); return; } const t = e.target.closest('[data-ct]'); if (t) { Consola.active = t.dataset.ct; Consola.show(); } });
     Consola.showView();
-    ctx.onLeave(() => { /* as sessões continuam abertas; o ecrã é recriado ao voltar */ Consola.tabs.forEach(t => t.host.remove()); });
+    ctx.onLeave(() => { window.removeEventListener('resize', refit); document.body.classList.remove('console-mode'); Consola.tabs.forEach(t => t.host.remove()); });
   },
 };
-
 /* ---------- reiniciar / desligar ---------- */
 const Power = {
   async open() {

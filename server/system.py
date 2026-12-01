@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:eafc9875b384aa8a - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Host introspection and bounded Linux operations (no shell from HTTP input)."""
 import collections
 import json

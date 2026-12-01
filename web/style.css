@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:38209389d34d250d - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 /* XDC Control — design system v3 (matches the canvas prototype).
    Theme model from Stephanie: dark themes share one graphite base and only the accent changes;
    "claro" has its own palette; "custom" sets --acc via CSSOM. No inline style attributes (CSP). */
@@ -70,22 +71,6 @@ i { display: inline-flex; font-style: normal; }
 .break { white-space: normal; overflow-wrap: anywhere; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- auth ---------- */
-.auth-screen { min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; }
-.auth-story { background: var(--side-bg); color: #fff; padding: 44px 60px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
-.auth-story::before { content: ""; position: absolute; inset: -30%; background: radial-gradient(circle at 20% 80%, #4c5fe63d, transparent 45%), radial-gradient(circle at 85% 15%, #0d9e8b26, transparent 40%); pointer-events: none; }
-.auth-story > * { position: relative; }
-.auth-story h1 { font-size: 3.2rem; line-height: 1.12; letter-spacing: -2px; margin: 18px 0; }
-.auth-story p { color: #a6b2ca; line-height: 1.8; }
-.auth-story > small { font-size: .65rem; letter-spacing: 2px; color: #5f6f8e; }
-.auth-terminal { margin-top: 34px; max-width: 400px; border: 1px solid #2a3653; background: #131c2fcc; border-radius: 12px; padding: 16px 20px; font-family: var(--mono); font-size: .82rem; line-height: 2.05; color: #9fb0cf; }
-.auth-terminal .dots { letter-spacing: 4px; color: #4a5875; font-size: .6rem; }
-.auth-terminal b { color: #5bceab; font-weight: 500; }
-.auth-side { display: grid; place-items: center; padding: 40px; background: var(--surface); }
-.auth-card { width: min(380px, 100%); }
-.auth-card h2 { font-size: 1.75rem; letter-spacing: -.8px; margin: 18px 0 10px; }
-.auth-card > p { color: var(--muted); font-size: .875rem; line-height: 1.7; margin-bottom: 26px; }
-.auth-foot { display: block; color: var(--faint); text-align: center; margin-top: 18px; line-height: 1.7; }
 .password-wrap { position: relative; display: block; }
 .password-wrap input { padding-right: 44px; }
 .password-wrap .icon-button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
@@ -630,7 +615,6 @@ dialog.ui-dialog.palette { width: 620px; margin-top: 12vh; }
   main { padding: 20px 14px 32px; }
   .grid-2, .form-grid { grid-template-columns: 1fr; }
   .form-grid > .wide { grid-column: auto; }
-  .auth-screen { grid-template-columns: 1fr; } .auth-story { display: none; } .auth-side { min-height: 100vh; }
   .footer { padding: 12px 14px 20px; flex-direction: column; gap: 4px; }
   .host-strip .host-right { margin-left: 0; }
   .job-meta { grid-template-columns: 1fr 1fr; }

@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:24527346717a5583 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Gestor de ficheiros: listar, enviar (arrastar ou escolher, com progresso), criar pastas, renomear, descarregar e apagar
    nas pastas dos subdomínios e na pasta partilhada dos sites. Sem SFTP. */

@@ -9,13 +9,12 @@
 Num servidor Linux com systemd (Debian, Ubuntu, Fedora, RHEL, Rocky, Alma, Arch ou Alpine), como utilizador com `sudo`:
 
 ```bash
-export XDC_GITHUB_TOKEN=github_pat_COLA_AQUI_O_TEU_TOKEN
-curl -fsSL -H "Authorization: token $XDC_GITHUB_TOKEN" https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo -E bash
+curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
 ```
 
-> O repositório é **privado**, por isso o instalador precisa de um token só de leitura (ver [Criar o token](#criar-o-token-de-leitura)). Se o repositório for público basta: `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash`
+> Sem tokens nem contas: o repositório é público. (Só se um dia o tornares privado é que o instalador precisa de um token de leitura: ver [Criar o token](#criar-o-token-de-leitura).)
 
-O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, aplica as otimizações seguras do sistema, confirma que o painel responde e **imprime a chave de instalação**.
+O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, cria a **conta Linux da consola** (`xdcadmin`, com sudo, sem palavra-passe e sem login por SSH), aplica as otimizações seguras do sistema e confirma que o painel responde. No fim aparece **«TUDO PRONTO — DASHBOARD ATIVO»** com o comando de Port Forwarding já preenchido (utilizador e IP do servidor), o endereço a abrir e a **chave de instalação**.
 
 ### Abrir o painel (Port Forwarding)
 
@@ -34,7 +33,7 @@ Por segurança o painel **só abre por túnel SSH**. Sem o túnel aberto não é
 
 Preferes abrir o painel diretamente, sem túnel? Em **Definições → Segurança → Acesso ao painel** escolhe *Acesso direto* (pede a tua palavra-passe). O login é sempre pedido, e recomenda-se HTTPS e restringir o teu IP na firewall.
 
-### Criar o token de leitura
+### Criar o token de leitura (só para repositórios privados)
 
 1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
 2. **Resource owner:** a conta ou organização dona do repositório. **Repository access:** *Only select repositories* → `xdc-dash.server`.
@@ -42,13 +41,21 @@ Preferes abrir o painel diretamente, sem túnel? Em **Definições → Seguranç
 
 O token é guardado **cifrado** no servidor, só serve para as atualizações do painel e não aparece em lado nenhum da interface. Revoga-o no GitHub se o colares num sítio onde não devias.
 
-| Situação | Como |
+### Comandos úteis
+
+| Situação | Comando |
 |---|---|
-| Atualizar | corre o mesmo comando; dados, sites e definições ficam intactos |
-| Fixar uma versão | `XDC_COMMIT=<sha>` antes do `bash` |
-| Sem otimizações do sistema | `XDC_TUNE=0` |
-| Remover (mantém os dados) | `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall` |
-| Remover tudo | `… --uninstall --purge` |
+| **Instalar ou atualizar** (dados, sites e definições ficam intactos) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
+| Fixar uma versão | `curl -fsSL …/install.sh \| sudo XDC_COMMIT=<sha> bash` |
+| Sem otimizações do sistema | `curl -fsSL …/install.sh \| sudo XDC_TUNE=0 bash` |
+| Ver a chave de instalação (antes de criares o administrador) | `sudo cat /var/lib/xdc-panel/setup-token` |
+| Ver o estado do painel | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
+| Remover o painel (mantém dados e sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
+| **Remover tudo** (o servidor volta ao estado anterior, sem painel) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
+
+`…/install.sh` é o endereço completo do primeiro comando. Com o painel já instalado também podes usar o ficheiro local: `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall --purge`.
+
+O `--purge` apaga o painel, os dados, os sites e APIs que ele publicou (serviços, vhosts do Nginx, containers `xdc-*`), as contas `xdc-*` e `xdcadmin`, as regras de cron, sudo, SSH, Fail2ban e os ajustes de kernel que escreveu. Ficam os pacotes (Nginx, Docker, PHP, Node…) e a firewall; para repor a firewall: `sudo ufw reset`.
 
 ## O que faz
 
@@ -106,9 +113,20 @@ O botão da bússola no topo abre um **tour completo**: o painel inteiro, cada p
 
 ![Tour guiado](docs/screenshots/12-tour.jpg)
 
+## Cópias do painel
+
+Em **Definições → Cópias do painel** crias, descarregas e restauras cópias da base de dados do painel (contas, definições, projetos, domínios), da chave de cifra e, se quiseres, dos ficheiros partilhados dos sites. Podes protegê-las com palavra-passe (cifradas). É criada uma cópia automática antes de cada atualização do painel e ficam as 8 mais recentes.
+
 ## Atualizações do painel
 
-O painel verifica o repositório a cada poucos minutos. Quando há commits novos aparece **Atualização do painel disponível**. Ao aceitares: descarrega o commit exato, faz uma cópia de segurança, substitui só `server/`, `web/` e `scripts/`, testa, reinicia e, se falhar, repõe a cópia sozinho. **Dados, sites, domínios, bases de dados e definições não são tocados.** Podes exigir commits assinados em Definições → Atualizações.
+O painel verifica o repositório público a cada poucos minutos, sem token nem conta (usa ETag para poupar o limite do GitHub). Quando há commits novos aparece **Atualização do painel disponível**, com a lista do que mudou. Ao aceitares:
+
+1. descarrega o commit exato e **recusa-o se faltarem as assinaturas do autor**, sem tocar em nada do que está a correr;
+2. copia os dados do painel e faz uma cópia de segurança do código;
+3. substitui só `server/`, `web/`, `scripts/` e os ficheiros de licença e documentação;
+4. instala dependências novas, testa o arranque, reinicia, e **se algo falhar repõe a cópia sozinho**.
+
+**Dados, sites, domínios, bases de dados e definições não são tocados.** Em *Definições → Atualizações do painel* podes escolher o canal (ramo), exigir commits com assinatura verificada pelo GitHub, repor uma versão anterior com um clique ou, no servidor, correr outra vez o comando de instalação, que faz o mesmo.
 
 ## Configuração
 
@@ -142,8 +160,14 @@ python -m uvicorn server.app:app --port 8095
 python -m unittest discover -s tests
 ```
 
-No Windows o painel mostra dados reais do computador; as operações de Linux (consola, firewall, cron…) ficam indisponíveis. Estrutura: `server/` (FastAPI), `web/` (HTML, CSS e JS sem build), `scripts/` (instalador, serviço systemd, exemplo Nginx, VM de testes), `tests/`, `docs/` (imagens deste README).
+Se acrescentares ficheiros de código numa contribuição, corre `python scripts/sign.py` para lhes dar a assinatura (`--check` só verifica). No Windows o painel mostra dados reais do computador; as operações de Linux (consola, firewall, cron…) ficam indisponíveis. Estrutura: `server/` (FastAPI), `web/` (HTML, CSS e JS sem build; `xdc.css` + `glass.css` são o design), `scripts/` (instalador, serviço systemd, exemplo Nginx, VM de testes, `sign.py`), `tests/`, `docs/` (imagens deste README), `.github/` (CODEOWNERS e testes/CLA automáticos).
 
-## Licença
+## Licença e autoria
 
-Todos os direitos reservados © X-Delta-Core, salvo indicação em contrário.
+O código é **público para qualquer pessoa o ler e usar de graça**, incluindo dentro de uma empresa, sob a [XDC Source-Available License 1.0](LICENSE). Não é open source: **não se pode modificar, revender, redistribuir nem oferecer como serviço**, e as assinaturas do autor não podem ser removidas.
+
+- Cada ficheiro de código leva uma assinatura `XDC-SIG` e o painel confere-as ao arrancar; sem elas **não arranca**.
+- Quem quiser propor melhorias abre um *pull request*: assina o [CLA](CLA.md) uma só vez (um bot pede-o no próprio PR), os testes correm sozinhos e o PR fica pendente até o autor o rever e aceitar (ver [CONTRIBUTING.md](CONTRIBUTING.md)).
+- «X Delta Core», «XDC» e «XDC Control» e o logótipo identificam este produto e não podem ser usados noutro.
+
+© 2026 X Delta Core · autor: [@Leonwardo](https://github.com/Leonwardo).

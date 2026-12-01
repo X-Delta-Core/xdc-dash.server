@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:4a3110fd1b2e86e0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Vários administradores, permissões por função e autenticação em dois passos (TOTP, RFC 6238).
 
 Funções:
@@ -24,7 +25,7 @@ ROLES = ('admin', 'operator', 'viewer')
 ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/api/users', '/api/settings', '/api/branding', '/api/panel', '/api/git/credentials', '/api/git/oauth', '/api/cloudflare',
               '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/tuning')
 # Áreas que nem sequer se podem ler sem ser administrador (consola e ficheiros do servidor).
-ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops')
+ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots')
 # Escritas permitidas a qualquer função autenticada (a sua própria sessão e 2FA).
 SELF_SERVICE = ('/api/auth/logout', '/api/auth/password', '/api/auth/2fa')
 

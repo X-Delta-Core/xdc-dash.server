@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:932b3d83ced19aca - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Reset the panel's first installation: remove administrators and sessions and issue a new setup token.
 
 Sites, APIs, domains, settings and audit history are kept. Run on the server itself:

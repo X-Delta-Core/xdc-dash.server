@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:887927d693ecc110 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 # XDC Control — instalador e atualizador (idempotente).
 #
 #   Instalar / atualizar:  curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
@@ -24,11 +25,51 @@ die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 [[ -d /run/systemd/system ]] || die 'O XDC Control precisa de Linux com systemd.'
 
 if [[ ${1:-} == --uninstall ]]; then
+    # corre a partir de uma cópia: o próprio script vive em /opt/xdc-panel, que vai ser apagado
+    if [[ ${XDC_UNINSTALL_COPY:-} != 1 && -f ${BASH_SOURCE[0]:-} ]]; then
+        COPY=$(mktemp /tmp/xdc-uninstall.XXXXXX); cp "${BASH_SOURCE[0]}" "$COPY"; XDC_UNINSTALL_COPY=1 exec bash "$COPY" "$@"
+    fi
+    PURGE=0; [[ ${2:-} == --purge ]] && PURGE=1
+    CONSOLE=$(grep -s '^XDC_CONSOLE_USER=' "$ENV_FILE" | cut -d= -f2); CONSOLE=${CONSOLE:-xdcadmin}
+    say 'A parar e a remover o painel…'
     systemctl disable --now xdc-panel 2>/dev/null || true
-    rm -f /etc/systemd/system/xdc-panel.service && systemctl daemon-reload
+    rm -f /etc/systemd/system/xdc-panel.service
     rm -rf "$TARGET"
-    if [[ ${2:-} == --purge ]]; then rm -rf "$DATA" /etc/xdc-panel; ok 'Painel e dados removidos.'
-    else ok "Painel removido. Dados mantidos em $DATA e $ENV_FILE (usa --purge para apagar)."; fi
+    if [[ $PURGE == 1 ]]; then
+        say 'A remover tudo o que o painel criou (sites, contas, regras e dados)…'
+        # sites e APIs publicados pelo painel: serviços, vhosts do Nginx e pools PHP marcados como geridos
+        for u in /etc/systemd/system/xdc-site-*.service /etc/systemd/system/xdc-api-*.service; do
+            [[ -f $u ]] || continue; n=$(basename "$u"); systemctl disable --now "$n" >/dev/null 2>&1 || true; rm -f "$u"
+        done
+        if [[ -d /etc/nginx/conf.d ]]; then
+            for c in /etc/nginx/conf.d/*.conf; do [[ -f $c ]] && head -n 3 "$c" | grep -q 'Managed by XDC' && rm -f "$c"; done
+            command -v nginx >/dev/null && nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
+        fi
+        for p in /etc/php/*/fpm/pool.d/xdc-api-*.conf; do [[ -f $p ]] && rm -f "$p"; done
+        if command -v docker >/dev/null 2>&1; then
+            docker ps -a --format '{{.ID}} {{.Label "com.docker.compose.project"}}' 2>/dev/null | awk '$2 ~ /^xdc-/ {print $1}' | xargs -r docker rm -f >/dev/null 2>&1 || true
+        fi
+        # regras e ajustes escritos pelo painel
+        rm -f /etc/cron.d/xdc-panel /etc/sudoers.d/xdc-console /etc/sysctl.d/99-xdc-tuning.conf /etc/systemd/journald.conf.d/99-xdc.conf /etc/fail2ban/jail.d/xdc.local
+        if [[ -f /etc/ssh/sshd_config.d/99-xdc.conf ]]; then
+            rm -f /etc/ssh/sshd_config.d/99-xdc.conf
+            if command -v sshd >/dev/null 2>&1 && sshd -t 2>/dev/null; then systemctl reload ssh >/dev/null 2>&1 || systemctl reload sshd >/dev/null 2>&1 || true; fi
+        fi
+        systemctl is-active --quiet fail2ban 2>/dev/null && systemctl reload fail2ban >/dev/null 2>&1 || true
+        # contas: só as que o painel criou (utilizadores dos sites e a conta da consola)
+        for u in $(getent passwd | awk -F: '$1 ~ /^xdc-/ {print $1}'); do userdel "$u" >/dev/null 2>&1 || true; done
+        if getent passwd "$CONSOLE" | cut -d: -f5 | grep -q 'XDC Control consola'; then pkill -u "$CONSOLE" >/dev/null 2>&1 || true; userdel -r "$CONSOLE" >/dev/null 2>&1 || true; fi
+        rm -rf "$DATA" /etc/xdc-panel /srv/xdc /var/www/xdc-acme
+        systemctl daemon-reload; sysctl --system >/dev/null 2>&1 || true
+        rm -f "${BASH_SOURCE[0]}"
+        echo
+        ok 'Tudo removido: o servidor ficou sem o painel, sem os sites que ele geria e sem as contas que ele criou.'
+        echo '  Ficam os pacotes do sistema (Nginx, Docker, PHP, Node…) e as regras da firewall. Se quiseres voltar ao estado de fábrica da firewall: sudo ufw reset'
+        echo '  Os ajustes de kernel voltam ao predefinido no próximo reinício (sudo reboot).'
+    else
+        systemctl daemon-reload
+        ok "Painel removido. Dados mantidos em $DATA e $ENV_FILE (usa --uninstall --purge para apagar tudo)."
+    fi
     exit 0
 fi
 
@@ -70,7 +111,7 @@ install -d -m 700 "$DATA" /etc/xdc-panel
 if [[ -f "$TARGET/server/app.py" ]]; then
     install -d -m 700 "$DATA/panel-backups"
     tar -czf "$DATA/panel-backups/$(date +%Y%m%d-%H%M%S)-$(cut -c1-12 "$TARGET/.xdc-commit" 2>/dev/null || echo manual).tar.gz" \
-        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md .xdc-commit 2>/dev/null) 2>/dev/null || true
+        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md LICENSE NOTICE CONTRIBUTING.md .xdc-commit 2>/dev/null) 2>/dev/null || true
     ls -1t "$DATA"/panel-backups/*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
 fi
 for item in server web scripts; do
@@ -79,7 +120,7 @@ for item in server web scripts; do
     rm -rf "$TARGET/$item" && mv "$TARGET/.$item.next" "$TARGET/$item"
 done
 cp "$SOURCE/requirements.txt" "$TARGET/requirements.txt"
-[[ -f "$SOURCE/README.md" ]] && cp "$SOURCE/README.md" "$TARGET/README.md"
+for doc in README.md LICENSE NOTICE CONTRIBUTING.md; do [[ -f "$SOURCE/$doc" ]] && cp "$SOURCE/$doc" "$TARGET/$doc"; done || true
 [[ -n "$COMMIT" ]] && echo "$COMMIT" > "$TARGET/.xdc-commit"
 find "$TARGET" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
@@ -89,6 +130,18 @@ say 'A instalar dependências Python (cerca de 30 MB)…'
 "$TARGET/.venv/bin/python" -m pip install -q --no-cache-dir -r "$TARGET/requirements.txt"
 (cd "$TARGET" && XDC_DATA="$DATA" "$TARGET/.venv/bin/python" -c 'import server.app') || die 'A verificação do código falhou; a instalação anterior foi mantida em panel-backups.'
 
+# ---------------------------------------------------------------- conta da consola
+# Conta Linux própria para o terminal do painel: administrador (sudo), sem palavra-passe e sem chave SSH, por isso só serve para a consola.
+CONSOLE_USER=${XDC_CONSOLE_USER:-xdcadmin}
+if ! id "$CONSOLE_USER" >/dev/null 2>&1; then
+    say "A criar a conta da consola ($CONSOLE_USER)…"
+    useradd --create-home --shell /bin/bash --comment 'XDC Control consola' "$CONSOLE_USER"
+fi
+passwd -l "$CONSOLE_USER" >/dev/null 2>&1 || true
+for g in sudo wheel docker adm systemd-journal www-data; do getent group "$g" >/dev/null 2>&1 && usermod -aG "$g" "$CONSOLE_USER" || true; done
+echo "$CONSOLE_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/xdc-console && chmod 440 /etc/sudoers.d/xdc-console
+if command -v visudo >/dev/null && ! visudo -cf /etc/sudoers.d/xdc-console >/dev/null 2>&1; then rm -f /etc/sudoers.d/xdc-console; echo '  (sudoers inválido: a conta da consola ficou sem sudo)'; fi
+
 # ---------------------------------------------------------------- configuração
 if [[ ! -f $ENV_FILE ]]; then
     cat > $ENV_FILE <<ENV
@@ -97,18 +150,22 @@ XDC_SITES=/srv/xdc/sites
 XDC_APIS=/srv/xdc/apis
 XDC_WWW=/srv/xdc/www
 XDC_STACKS=/srv/xdc/stacks
-XDC_BIND=${XDC_BIND:-0.0.0.0}   # o painel só responde por túnel SSH enquanto «Acesso só por túnel» estiver ligado (Definições → Segurança)
+# O painel só responde por túnel SSH enquanto «Acesso só por túnel» estiver ligado (Definições → Segurança).
+XDC_BIND=${XDC_BIND:-0.0.0.0}
 XDC_PORT=${XDC_PORT:-8095}
 XDC_SECURE_COOKIE=0
 PYTHONOPTIMIZE=1
 PYTHONDONTWRITEBYTECODE=0
 MALLOC_ARENA_MAX=2
+XDC_CONSOLE_USER=$CONSOLE_USER
 # XDC_PUBLIC_IPS=203.0.113.10             (se o IP público não for detetado, p.ex. atrás de NAT)
 # XDC_BROWSE_ROOTS=/srv:/var/www:/opt      (pastas visíveis no explorador do painel)
 # Atrás de HTTPS: XDC_ORIGIN=https://painel.exemplo.pt e XDC_SECURE_COOKIE=1
 ENV
     chmod 600 $ENV_FILE
 fi
+sed -i -E 's/^(XDC_[A-Z_]+=[^[:space:]#]*)[[:space:]]+#.*$/\1/' $ENV_FILE   # o systemd não aceita comentários no fim da linha
+grep -q '^XDC_CONSOLE_USER=' $ENV_FILE || echo "XDC_CONSOLE_USER=$CONSOLE_USER" >> $ENV_FILE
 cp "$TARGET/scripts/xdc-panel.service" /etc/systemd/system/xdc-panel.service
 systemctl daemon-reload
 systemctl enable xdc-panel >/dev/null 2>&1
@@ -136,24 +193,42 @@ if [[ -n ${XDC_GITHUB_TOKEN:-} ]]; then
     (set -a; . $ENV_FILE; set +a; cd "$TARGET" && XDC_GITHUB_TOKEN="$XDC_GITHUB_TOKEN" XDC_REPO="$REPO" XDC_BRANCH="$BRANCH" "$TARGET/.venv/bin/python" -m server.bootstrap) \
         || echo '  (token não guardado; liga a conta em Definições → GitHub e escolhe-a em Atualizações do painel)'
 fi
-ok "XDC Control instalado${COMMIT:+ (commit ${COMMIT:0:12})} e a responder em 127.0.0.1:$PORT"
+
+# ---------------------------------------------------------------- mensagem final
+SERVER_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}' || true)
+[[ -n $SERVER_IP ]] || SERVER_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+[[ -n $SERVER_IP ]] || SERVER_IP='IP-DESTE-SERVIDOR'
+SSH_USER=${SUDO_USER:-$(logname 2>/dev/null || true)}
+[[ -n $SSH_USER && $SSH_USER != root ]] || SSH_USER='UTILIZADOR'
+SSH_PORT=$( (sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null) | awk '$1 == "port" {print $2; exit}' || true); SSH_PORT=${SSH_PORT:-22}
+SSH_OPT=''; if [[ $SSH_PORT != 22 ]]; then SSH_OPT=" -p $SSH_PORT"; fi
+G='\033[1;32m'; B='\033[1;34m'; D='\033[2m'; W='\033[1m'; N='\033[0m'
+line() { printf '  %b\n' "$*"; }
+
 echo
-echo '  ┌─ COMO ABRIR O PAINEL ─────────────────────────────────────────────────'
-echo '  │ Por segurança o painel só abre por túnel SSH (Port Forwarding).'
-echo '  │ Sem o túnel aberto, o painel NÃO é acessível pela rede.'
-echo '  │'
-echo '  │ 1. No teu computador, abre um terminal e corre:'
-echo "  │      ssh -L $PORT:127.0.0.1:$PORT UTILIZADOR@IP-DESTE-SERVIDOR"
-echo '  │ 2. Deixa esse terminal aberto e abre no navegador:'
-echo "  │      http://127.0.0.1:$PORT"
-echo '  │ (Para permitir acesso direto: Definições → Segurança → Acesso ao painel.)'
-echo '  └────────────────────────────────────────────────────────────────────────'
+printf '%b\n' "${G}  ╔══════════════════════════════════════════════════════════════════╗${N}"
+printf '%b\n' "${G}  ║   ✓  TUDO PRONTO — DASHBOARD ATIVO                               ║${N}"
+printf '%b\n' "${G}  ╚══════════════════════════════════════════════════════════════════╝${N}"
+line "XDC Control${COMMIT:+ (versão ${COMMIT:0:7})} está a funcionar neste servidor."
+echo
+line "${W}Como abrir o dashboard${N} ${D}(Port Forwarding — o painel só abre por túnel SSH)${N}"
+echo
+line "${B}1.${N} No ${W}teu computador${N} (não neste servidor) abre um terminal e corre:"
+line "     ${W}ssh -L $PORT:127.0.0.1:$PORT${SSH_OPT} $SSH_USER@$SERVER_IP${N}"
+line "   ${D}Deixa essa janela aberta enquanto usas o painel.${N}"
+echo
+line "${B}2.${N} Abre no navegador do teu computador:"
+line "     ${W}http://127.0.0.1:$PORT${N}"
 echo
 if [[ -f $DATA/setup-token ]]; then
-    echo '  CHAVE DE INSTALAÇÃO (cola-a no ecrã «Vamos preparar o servidor»):'
-    echo "    $(cat $DATA/setup-token)"
-    echo '  Depois de criares o administrador esta chave deixa de existir.'
+    line "${B}3.${N} No ecrã «Vamos preparar o servidor» cola esta chave de instalação e cria o administrador:"
+    line "     ${W}$(cat $DATA/setup-token)${N}"
+    line "   ${D}A chave deixa de existir depois de criares o administrador.${N}"
 else
-    echo '  Atualização concluída: dados, sites e definições foram mantidos.'
+    line "${B}3.${N} Entra com o teu utilizador e a tua palavra-passe. ${D}Dados, sites e definições foram mantidos.${N}"
 fi
-echo '  Para expor com HTTPS: scripts/nginx-panel.conf.example (defina XDC_ORIGIN e XDC_SECURE_COOKIE=1 em /etc/xdc-panel/panel.env).'
+echo
+line "${D}Termius / PuTTY: cria um Port Forwarding local, porta $PORT, destino 127.0.0.1:$PORT.${N}"
+line "${D}Acesso direto sem túnel: Definições → Segurança → Acesso ao painel (pede a tua palavra-passe).${N}"
+line "${D}Ver o estado: systemctl status xdc-panel   ·   Remover tudo: sudo bash $TARGET/scripts/install.sh --uninstall --purge${N}"
+echo

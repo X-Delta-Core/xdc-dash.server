@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:0f3cc29ac27f31e7 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Usado pelo instalador quando o repositório é privado: guarda o token de leitura como credencial das atualizações do painel.
 
     XDC_GITHUB_TOKEN=github_pat_… XDC_REPO=https://github.com/dono/repo.git XDC_BRANCH=main python -m server.bootstrap

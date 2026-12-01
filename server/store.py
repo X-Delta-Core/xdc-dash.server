@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:cdec4bafe50b49ad - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Local state. Secrets and sessions stay on the server, never in browser storage."""
 import hashlib
 import json

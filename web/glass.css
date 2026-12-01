@@ -1,0 +1,188 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:1c793dbd76043d79 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Control — camada «glass» (materiais translúcidos, profundidade e movimento suave).
+   Carrega depois de style.css e xdc.css e só refina: cores, tamanhos e comportamento vêm das variáveis existentes (--acc, --surface…).
+   Princípios (Apple HIG): hierarquia por profundidade e não por linhas, materiais translúcidos com contraste garantido, cantos contínuos,
+   alvos de toque confortáveis, movimento curto com mola e respeito por «reduzir movimento» e «reduzir transparência». Sem estilos inline (CSP). */
+
+:root {
+  --glass: color-mix(in srgb, var(--surface) 68%, transparent);
+  --glass-2: color-mix(in srgb, var(--surface-2) 58%, transparent);
+  --glass-hi: color-mix(in srgb, #ffffff 9%, transparent);
+  --glass-line: color-mix(in srgb, #ffffff 10%, transparent);
+  --glass-blur: blur(22px) saturate(1.7);
+  --r-card: 20px; --r-ctl: 12px; --r-pill: 999px;
+  --spring: cubic-bezier(.32, .72, 0, 1);
+  --lift: 0 1px 0 var(--glass-hi) inset, 0 0 0 1px var(--glass-line), 0 18px 40px -22px #000a, 0 2px 6px -2px #0006;
+}
+:root.t-claro {
+  --glass: color-mix(in srgb, #ffffff 72%, transparent);
+  --glass-2: color-mix(in srgb, #ffffff 56%, transparent);
+  --glass-hi: #ffffffe6; --glass-line: #ffffffb3;
+  --lift: 0 1px 0 #fff inset, 0 0 0 1px #1a2a5a14, 0 18px 40px -24px #1a2a5a4d, 0 2px 8px -3px #1a2a5a26;
+}
+
+/* ---------- fundo ambiente: dá algo para o vidro desfocar ---------- */
+html { background: var(--bg); }
+body { background: transparent; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(1000px 620px at 84% -10%, color-mix(in srgb, var(--acc) 30%, transparent), transparent 64%),
+    radial-gradient(820px 560px at 4% 110%, color-mix(in srgb, var(--c4) 22%, transparent), transparent 62%),
+    radial-gradient(640px 440px at 56% 52%, color-mix(in srgb, var(--c2) 9%, transparent), transparent 70%);
+}
+:root.t-claro body::before {
+  background:
+    radial-gradient(900px 560px at 82% -8%, color-mix(in srgb, var(--acc) 14%, transparent), transparent 62%),
+    radial-gradient(760px 520px at 6% 108%, color-mix(in srgb, var(--c4) 9%, transparent), transparent 60%);
+}
+.main-wrap, :root.t-claro .main-wrap { background: transparent; }
+
+/* ---------- barra lateral ---------- */
+.sidebar {
+  background: color-mix(in srgb, var(--side-bg) 93%, transparent); /* o texto é claro: o fundo tem de continuar escuro mesmo no tema claro */
+  backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  border-right: 1px solid var(--glass-line);
+}
+:root.t-claro .sidebar { background: var(--side-bg); }
+.nav-a { min-height: 38px; border-radius: 11px; transition: background .2s var(--spring), color .2s, transform .2s var(--spring); }
+.nav-a:hover { background: color-mix(in srgb, #fff 7%, transparent); transform: translateX(1px); }
+.nav-a.active { background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 26%, transparent), color-mix(in srgb, var(--acc) 14%, transparent)); box-shadow: 0 1px 0 var(--glass-hi) inset, 0 0 0 1px var(--acc-line); }
+.nav-a.active::before { display: none; }
+.nav-label { letter-spacing: 1.4px; }
+
+/* ---------- barra superior ---------- */
+.topbar {
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  backdrop-filter: blur(26px) saturate(1.8); -webkit-backdrop-filter: blur(26px) saturate(1.8);
+  border-bottom: 1px solid var(--glass-line);
+  box-shadow: 0 1px 0 var(--glass-hi) inset;
+}
+@media (min-width: 1100px) {
+  .topbar { flex-wrap: nowrap; }
+  .topbar .breadcrumb { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .topbar .search-field { flex: 1 1 260px; min-width: 180px; max-width: 460px; }
+}
+.search-field { height: 38px; border-radius: var(--r-pill); background: var(--glass-2); border-color: var(--glass-line); padding: 0 14px; }
+.search-field:focus-within { background: var(--glass); }
+.theme-dots { border-radius: var(--r-pill); background: var(--glass-2); border: 1px solid var(--glass-line); }
+.status-pill, .badge, .chip { border-radius: var(--r-pill); }
+
+/* ---------- cartões ---------- */
+.panel, .metric-card, .host-strip, .statusbar, .stat-strip-card {
+  background: linear-gradient(180deg, color-mix(in srgb, #fff 5%, transparent), color-mix(in srgb, #fff 1%, transparent)), var(--glass);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border: 0; border-radius: var(--r-card); box-shadow: var(--lift);
+}
+:root.t-claro .panel, :root.t-claro .metric-card, :root.t-claro .host-strip, :root.t-claro .statusbar { background: linear-gradient(180deg, #ffffffcc, #ffffff99); }
+.panel .panel, .panel .metric-card, .modal-body .panel, dialog .panel { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--glass-2); box-shadow: 0 0 0 1px var(--glass-line); border-radius: 16px; }
+.panel-head { padding: 18px 22px; }
+.panel-head.bordered, .panel-foot, .modal-head, .modal-foot, .stat-strip, .stat-strip > div { border-color: var(--glass-line); }
+.panel-foot, .modal-foot { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+.metric-card { transition: transform .35s var(--spring), box-shadow .35s var(--spring); }
+a.metric-card:hover, button.metric-card:hover, .panel.hoverable:hover { transform: translateY(-2px); box-shadow: var(--lift), 0 24px 44px -24px color-mix(in srgb, var(--acc) 45%, #000); border: 0; }
+.metric-card .level { background: color-mix(in srgb, var(--surface-3) 70%, transparent); }
+.kv > dt, .kv > dd { border-color: color-mix(in srgb, var(--border) 70%, transparent); }
+.empty > i { border-radius: 16px; background: color-mix(in srgb, var(--acc) 16%, transparent); box-shadow: 0 1px 0 var(--glass-hi) inset; }
+
+/* ---------- títulos e ritmo ---------- */
+h1 { font-size: 1.85rem; letter-spacing: -.9px; font-weight: 700; }
+.page-head { margin-bottom: 26px; }
+.page-head p { color: var(--muted); }
+.page > .panel, .page > .grid, .page > .notice { margin-bottom: 22px; }
+
+/* ---------- botões ---------- */
+.button { min-height: 38px; border-radius: var(--r-ctl); background: var(--glass); border: 0; box-shadow: 0 1px 0 var(--glass-hi) inset, 0 0 0 1px var(--glass-line), 0 1px 2px #0004; backdrop-filter: blur(10px); transition: background .2s, box-shadow .2s, transform .25s var(--spring), filter .2s; }
+.button:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-3) 80%, transparent); border: 0; box-shadow: 0 1px 0 var(--glass-hi) inset, 0 0 0 1px color-mix(in srgb, #fff 18%, transparent), 0 6px 16px -8px #0009; }
+.button:active:not(:disabled) { transform: scale(.975); }
+.button.primary { background: linear-gradient(180deg, color-mix(in srgb, var(--acc-solid) 88%, #fff), var(--acc-solid)) var(--acc-solid); box-shadow: 0 1px 0 #ffffff55 inset, 0 0 0 1px color-mix(in srgb, var(--acc-solid) 70%, #000), 0 10px 22px -10px var(--acc-glow); border: 0; backdrop-filter: none; }
+.button.primary:hover:not(:disabled) { filter: brightness(1.07); background: linear-gradient(180deg, color-mix(in srgb, var(--acc-solid) 88%, #fff), var(--acc-solid)) var(--acc-solid); }
+.button.danger { box-shadow: 0 1px 0 var(--glass-hi) inset, 0 0 0 1px color-mix(in srgb, var(--danger) 38%, transparent); }
+.button.danger.solid { background: linear-gradient(180deg, color-mix(in srgb, var(--danger) 88%, #fff), var(--danger)) var(--danger); box-shadow: 0 1px 0 #ffffff44 inset, 0 8px 18px -10px var(--danger); }
+.button.ghost { background: transparent; box-shadow: none; backdrop-filter: none; }
+.button.ghost:hover:not(:disabled) { background: color-mix(in srgb, #fff 7%, transparent); box-shadow: none; }
+.button.sm, .button.tiny { border-radius: 10px; }
+:root.t-claro .button { box-shadow: 0 1px 0 #fff inset, 0 0 0 1px #1a2a5a1f, 0 1px 2px #1a2a5a14; }
+:root.t-claro .button:hover:not(:disabled) { background: #fff; }
+:root.t-claro .button.primary { box-shadow: 0 1px 0 #ffffff66 inset, 0 0 0 1px color-mix(in srgb, var(--acc-solid) 75%, #000), 0 10px 22px -10px var(--acc-glow); }
+
+/* ---------- campos ---------- */
+input, select, textarea { border: 0; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--surface-2) 70%, transparent); box-shadow: 0 0 0 1px var(--glass-line) inset, 0 1px 2px #0003 inset; transition: box-shadow .2s var(--spring), background .2s; }
+input:hover, select:hover, textarea:hover { border: 0; box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 40%, var(--glass-line)) inset; }
+input:focus, select:focus, textarea:focus { background: color-mix(in srgb, var(--surface) 85%, transparent); box-shadow: 0 0 0 1px var(--acc) inset, 0 0 0 4px var(--brand-ring); }
+input[type=checkbox], input[type=radio] { box-shadow: none; background: none; }
+.field.invalid input, .field.invalid select, .field.invalid textarea { box-shadow: 0 0 0 1px var(--danger) inset, 0 0 0 4px color-mix(in srgb, var(--danger) 25%, transparent); }
+:root.t-claro input, :root.t-claro select, :root.t-claro textarea { background: #ffffffb3; box-shadow: 0 0 0 1px #1a2a5a24 inset; }
+:root.t-claro input:focus, :root.t-claro select:focus, :root.t-claro textarea:focus { background: #fff; box-shadow: 0 0 0 1px var(--acc) inset, 0 0 0 4px var(--brand-ring); }
+.search-field > input, .auth-card input { box-shadow: none; background: transparent; }
+.search-field > input:focus, .auth-card input:focus { box-shadow: none; background: transparent; }
+
+/* ---------- separadores e controlos segmentados (estilo iOS) ---------- */
+.tabs { display: flex; width: fit-content; max-width: 100%; overflow-x: auto; gap: 2px; padding: 4px; border: 0; border-radius: var(--r-pill); background: var(--glass-2); box-shadow: 0 0 0 1px var(--glass-line) inset; margin-bottom: 22px; }
+.tabs button, .tabs a { border: 0; border-radius: var(--r-pill); padding: 8px 16px; min-height: 34px; transition: background .25s var(--spring), color .2s, box-shadow .25s; }
+.tabs .active { color: var(--text); background: var(--glass); box-shadow: 0 1px 0 var(--glass-hi) inset, 0 0 0 1px var(--glass-line), 0 4px 10px -4px #0008; border-bottom-color: transparent; }
+:root.t-claro .tabs .active { background: #fff; box-shadow: 0 1px 2px #1a2a5a26, 0 0 0 1px #1a2a5a14; }
+.seg, .seg-tabs, .button-group { border-radius: var(--r-pill); background: var(--glass-2); border: 0; box-shadow: 0 0 0 1px var(--glass-line) inset; }
+.seg button, .seg-tabs > button, .button-group a { border-radius: var(--r-pill); transition: background .25s var(--spring), color .2s, box-shadow .25s; }
+.seg button.active, .seg-tabs > button.active, .button-group a.active { background: var(--glass); box-shadow: 0 1px 0 var(--glass-hi) inset, 0 0 0 1px var(--glass-line), 0 4px 10px -4px #0008; }
+:root.t-claro .seg button.active, :root.t-claro .seg-tabs > button.active, :root.t-claro .button-group a.active { background: #fff; box-shadow: 0 1px 2px #1a2a5a26; }
+.settings-nav a, .settings-nav button { border-radius: 12px; }
+
+/* ---------- janelas, gavetas, avisos e menus ---------- */
+dialog.ui-dialog {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(34px) saturate(1.8); -webkit-backdrop-filter: blur(34px) saturate(1.8);
+  border: 0; border-radius: 26px; box-shadow: 0 0 0 1px var(--glass-line), 0 1px 0 var(--glass-hi) inset, 0 50px 120px -30px #000d;
+}
+dialog.ui-dialog.drawer { border-radius: 26px 0 0 26px; }
+dialog.ui-dialog::backdrop { background: color-mix(in srgb, #05070d 52%, transparent); backdrop-filter: blur(10px) saturate(1.2); }
+dialog.ui-dialog[open] { animation: modal-in .38s var(--spring); }
+dialog.ui-dialog.drawer[open] { animation: drawer-in .42s var(--spring); }
+.modal-head { padding: 24px 26px 18px; } .modal-body { padding: 22px 26px; } .modal-foot { padding: 16px 26px; }
+.popover, .toast, .palette {
+  background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(28px) saturate(1.8); -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  border: 0; border-radius: 18px; box-shadow: var(--lift), 0 30px 70px -28px #000c;
+}
+.toast { border-radius: 16px; }
+.palette-item, .palette-item.active { border-radius: 12px; }
+.palette-foot { background: transparent; }
+
+/* ---------- tabelas e listas ---------- */
+table thead th { background: transparent; }
+tbody tr { transition: background .2s; }
+tbody tr:hover { background: color-mix(in srgb, #fff 4%, transparent); }
+:root.t-claro tbody tr:hover { background: #1a2a5a0a; }
+.theme-card, .choice { border-radius: 16px; border: 0; background: var(--glass-2); box-shadow: 0 0 0 1px var(--glass-line); transition: box-shadow .25s var(--spring), transform .25s var(--spring); }
+.theme-card:hover, .choice:hover { transform: translateY(-1px); }
+.theme-card.on { box-shadow: 0 0 0 2px var(--acc), 0 12px 28px -14px var(--acc-glow); background: var(--brand-soft); }
+.notice { border-radius: 16px; }
+
+/* ---------- barras de deslocação discretas ---------- */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, #fff 18%, transparent) transparent; }
+:root.t-claro * { scrollbar-color: #1a2a5a33 transparent; }
+
+/* ---------- entrada suave das páginas ---------- */
+.page > * { animation: glass-rise .5s var(--spring) both; }
+.page > *:nth-child(2) { animation-delay: .04s; } .page > *:nth-child(3) { animation-delay: .08s; } .page > *:nth-child(4) { animation-delay: .12s; }
+@keyframes glass-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ---------- telemóvel ---------- */
+@media (max-width: 760px) {
+  :root { --r-card: 18px; }
+  .tabs { display: flex; overflow-x: auto; }
+  dialog.ui-dialog, dialog.ui-dialog.drawer { border-radius: 22px 22px 0 0; }
+  h1 { font-size: 1.5rem; }
+}
+
+/* ---------- preferências do sistema ---------- */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .panel, .metric-card, .host-strip, .statusbar, .topbar, .sidebar, dialog.ui-dialog, .popover, .toast, .palette, .button, .tabs, .seg, .theme-dots { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
+  body::before { display: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel, .metric-card, .host-strip, .statusbar, .topbar, .sidebar, dialog.ui-dialog, .popover, .toast, .palette { background: var(--surface); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page > *, dialog.ui-dialog[open] { animation: none !important; }
+  .metric-card, .button, .nav-a, .tabs button, .tabs a, .theme-card, .choice { transition: none; transform: none !important; }
+}

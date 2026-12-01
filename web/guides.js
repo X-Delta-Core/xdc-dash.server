@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:62c34b86397bfe8f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Guias passo a passo para tudo o que depende de serviços externos: Cloudflare, DNS, GitHub, Telegram, email, backups e 2FA.
    Cada guia abre numa gaveta, a partir do botão «Como fazer» junto da funcionalidade. */

@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:e8ab7d87519a3c26 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Assistente «Novo projeto»: origem (GitHub ou ficheiros) → análise do código e tipo de projeto → nome e acesso
    (subdomínio, domínio próprio ou IP:porta) → execução → revisão. Substitui o assistente anterior. */

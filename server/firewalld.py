@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:8001d4b210eef488 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Gestão do firewalld (Fedora, RHEL, Rocky, Alma) ao mesmo nível do UFW: estado, regras, política e recomendações.
 
 Tudo é feito com `firewall-cmd --permanent` seguido de `--reload`, sempre com lista de argumentos (nunca shell).
