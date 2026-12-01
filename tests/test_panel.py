@@ -319,9 +319,10 @@ class FeatureTests(unittest.TestCase):
     def test_folder_explorer_stays_inside_roots(self):
         roots = self.client.get('/api/fs/roots').json()
         self.assertTrue(roots)
-        listing = self.client.get('/api/fs/browse').json()
-        self.assertEqual(listing['path'], roots[0]['path'])
-        for bad in ['/etc', 'C:\\Windows', '../..', roots[0]['path'] + '/../..']:
+        if os.access(roots[0]['path'], os.R_OK | os.X_OK):  # num Linux real a primeira raiz (/srv/xdc/apis) pode ser 0711
+            self.assertEqual(self.client.get('/api/fs/browse').json()['path'], roots[0]['path'])
+        # /srv e /opt são raízes legítimas em Linux; /etc e /proc nunca o são, mesmo alcançadas por '..'
+        for bad in ['/etc', '/proc', 'C:\\Windows', '../..', roots[0]['path'] + '/../../../../etc']:
             self.assertEqual(self.client.get('/api/fs/browse', params={'path': bad}).status_code, 400, bad)
 
     def test_branding_is_public_and_logo_is_sanitised(self):

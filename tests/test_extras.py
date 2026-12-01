@@ -764,5 +764,29 @@ class BootstrapTests(unittest.TestCase):
         finally:
             store.set_setting('panel:update', {})
 
+
+class LinuxRegressionTests(unittest.TestCase):
+    """Erros encontrados ao correr o painel num Ubuntu real."""
+
+    def test_services_detail_survives_units_without_main_pid(self):
+        from server import features
+        rows = [{'name': 'ssh', 'manageable': True, 'active': 'active'}, {'name': 'inexistente', 'manageable': True, 'active': 'inactive'}]
+        info = {'ssh.service': {'Id': 'ssh.service', 'MainPID': '812', 'MemoryCurrent': '4096'}, 'inexistente.service': {'Id': 'inexistente.service'}}
+        with patch.object(features.system, 'services', lambda: rows), patch.object(features, '_show', lambda units, props: info):
+            out = features.services_detail()
+        self.assertEqual([r['pid'] for r in out], [812, None])
+
+    def test_every_loopback_address_is_local_not_public(self):
+        from server import features
+        import socket
+        from collections import namedtuple
+        Addr = namedtuple('Addr', 'ip port')
+        Conn = namedtuple('Conn', 'status type laddr raddr pid')
+        conns = [Conn('LISTEN', socket.SOCK_STREAM, Addr('127.0.0.53', 53), (), None), Conn('LISTEN', socket.SOCK_STREAM, Addr('127.0.0.1', 5432), (), None),
+                 Conn('LISTEN', socket.SOCK_STREAM, Addr('::1', 631), (), None), Conn('LISTEN', socket.SOCK_STREAM, Addr('0.0.0.0', 8095), (), None)]
+        with patch.object(features.psutil, 'net_connections', lambda kind='inet': conns):
+            by_port = {p['port']: p['exposure'] for p in features.ports()}
+        self.assertEqual(by_port, {53: 'local', 5432: 'local', 631: 'local', 8095: 'public'})
+
 if __name__ == '__main__':
     unittest.main()
