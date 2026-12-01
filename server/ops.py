@@ -48,7 +48,10 @@ def project_needs(runtime: str = '', build: str = 'none'):
 
 # ================================================================ manutenção
 def _du(path):
-    out = system.run(['du', '-sb', str(path)], check=False, timeout=30).split()
+    try:
+        out = system.run(['du', '-sb', str(path)], check=False, timeout=30).split()
+    except RuntimeError:  # pastas enormes ou lentas não podem deitar abaixo a página de manutenção
+        return 0
     return int(out[0]) if out and out[0].isdigit() else 0
 
 
@@ -70,12 +73,19 @@ def cleanup_items():
     if shutil.which('apt-get'):
         items.append({'id': 'apt', 'title': 'Cache de pacotes (apt)', 'detail': 'Ficheiros .deb descarregados que já não são precisos.', 'size': _du('/var/cache/apt/archives')})
     if shutil.which('journalctl'):
-        usage = system.run(['journalctl', '--disk-usage'], check=False, timeout=15)
+        try:
+            usage = system.run(['journalctl', '--disk-usage'], check=False, timeout=15)
+        except RuntimeError:
+            usage = ''
         items.append({'id': 'journal', 'title': 'Logs do systemd', 'detail': 'Mantém só os últimos 200 MB de registos.', 'size': max(0, _human_to_bytes(usage) - (200 << 20))})
     rotated = _rotated_logs()
     items.append({'id': 'rotated', 'title': 'Logs antigos rodados', 'detail': f'{len(rotated)} ficheiros .gz/.1 em /var/log que o sistema já arquivou.', 'size': sum(p.stat().st_size for p in rotated if p.exists())})
     if shutil.which('docker'):
-        rows = [json.loads(l) for l in system.run(['docker', 'system', 'df', '--format', '{{json .}}'], check=False, timeout=30).splitlines() if l.startswith('{')]
+        try:
+            df = system.run(['docker', 'system', 'df', '--format', '{{json .}}'], check=False, timeout=30)
+        except RuntimeError:
+            df = ''
+        rows = [json.loads(l) for l in df.splitlines() if l.startswith('{')]
         items.append({'id': 'docker', 'title': 'Imagens e cache do Docker não usados', 'detail': 'Imagens sem container, redes soltas e cache de build. Volumes nunca são apagados.', 'size': sum(_human_to_bytes(r.get('Reclaimable', '')) for r in rows)})
     backups = _panel_backups()
     if len(backups) > 3:
@@ -95,7 +105,12 @@ def top_folders():
     if time.time() - _top_cache['at'] < 120 or not system.LINUX:
         return _top_cache['rows']
     rows = []
-    for line in system.run(['du', '-x', '-b', '--max-depth=1', '/var', '/srv', '/opt', '/home', '/usr', '/root'], check=False, timeout=45).splitlines():
+    try:
+        output = system.run(['du', '-x', '-b', '--max-depth=1', '/var', '/srv', '/opt', '/home', '/usr', '/root'], check=False, timeout=45)
+    except RuntimeError:  # demorou demais: mantém a última lista e só tenta de novo daqui a 2 minutos
+        _top_cache['at'] = time.time()
+        return _top_cache['rows']
+    for line in output.splitlines():
         size, _, path = line.partition('\t')
         if size.isdigit() and path.count('/') <= 2 and path not in {'/var', '/srv', '/opt', '/home', '/usr', '/root'}:
             rows.append({'path': path, 'size': int(size)})
