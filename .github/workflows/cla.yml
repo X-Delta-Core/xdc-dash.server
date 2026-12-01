@@ -1,0 +1,36 @@
+name: CLA
+
+# Pede a cada contribuidor que assine o CLA.md antes de o pull request poder ser aceite.
+# Usa pull_request_target para conseguir comentar em PRs vindos de forks; nunca faz checkout do código do PR.
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, closed, synchronize]
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  cla:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar assinatura do CLA
+        if: (github.event.comment.body == 'recheck' || github.event.comment.body == 'Eu li o CLA e aceito os seus termos.') || github.event_name == 'pull_request_target'
+        uses: contributor-assistant/github-action@v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          path-to-document: https://github.com/X-Delta-Core/xdc-dash.server/blob/main/CLA.md
+          path-to-signatures: signatures/cla.json
+          branch: cla-signatures
+          allowlist: Leonwardo,dependabot[bot],github-actions[bot]
+          custom-notsigned-prcomment: >-
+            Obrigado pela contribuição! Antes de o autor a poder rever, precisas de aceitar o
+            [Acordo de contribuição (CLA)](https://github.com/X-Delta-Core/xdc-dash.server/blob/main/CLA.md).
+            Assinas uma só vez: lê o texto e responde neste PR com a frase abaixo, tal e qual.
+          custom-pr-sign-comment: Eu li o CLA e aceito os seus termos.
+          custom-allsigned-prcomment: Todos os contribuidores assinaram o CLA. O autor vai rever o pedido.

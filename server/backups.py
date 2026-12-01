@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:cede57f9817a6904 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Backups de bases de dados: agendados, com retenção, restauro e cópia para fora do servidor.
 
 * Agenda: um ciclo verifica a cada minuto se há backups em atraso e corre-os pela fila de operações.

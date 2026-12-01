@@ -733,7 +733,7 @@ class PanelUpdateSafetyTests(unittest.TestCase):
 
     def test_update_only_touches_code_never_data(self):
         from server import gitops
-        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md'})
+        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CONTRIBUTING.md'})
         self.assertNotIn(str(store.DATA), [str(gitops.PANEL_ROOT / n) for n in gitops.PANEL_FILES])
 
     def test_safe_extract_rejects_traversal_and_links(self):
@@ -1169,6 +1169,215 @@ class OpsTests(unittest.TestCase):
         if not system.LINUX:
             self.assertEqual(self.client.post('/api/ops/maintenance/clean', json={'ids': ['apt']}, headers=self.headers).status_code, 409)
         self.assertTrue(accounts.forbidden_for('operator', 'GET', '/api/ops/access'))
+
+
+class SiteUserHomeTests(unittest.TestCase):
+    def test_old_users_with_home_in_slash_home_are_migrated_and_repaired(self):
+        from server import deploy
+        calls = []
+
+        def fake(args, **k):
+            calls.append(list(args))
+            return 'caminho/root-owned' if args[0] == 'find' else ''
+        import types
+        fake_pwd = types.SimpleNamespace(getpwnam=lambda n: types.SimpleNamespace(pw_dir='/home/xdc-velho'))
+        with patch.dict('sys.modules', {'pwd': fake_pwd}), patch.object(deploy.system, 'run', fake), patch.object(Path, 'mkdir', lambda *a, **k: None), patch.object(Path, 'chmod', lambda *a, **k: None):
+            deploy.ensure_user('xdc-velho')
+        flat = [' '.join(c) for c in calls]
+        self.assertTrue(any(c.startswith('usermod --home') and 'homes' in c.replace('\\', '/') for c in flat), flat)
+        self.assertTrue(any(c.startswith('chown -R xdc-velho:xdc-velho') for c in flat), flat)
+
+    def test_commands_run_with_a_writable_home_and_quiet_npm(self):
+        from server import deploy
+        seen = {}
+        with patch.object(deploy.system, 'run', lambda args, **k: seen.update(env=k.get('env'), args=args) or ''):
+            deploy.as_user('xdc-site-abc123', ['npm', 'ci'])
+        env = seen['env']
+        home = env['HOME'].replace('\\', '/')
+        self.assertIn('/homes/xdc-site-abc123', home)
+        self.assertTrue(env['npm_config_cache'].replace('\\', '/').startswith(home))
+        self.assertTrue(env['XDG_CONFIG_HOME'].replace('\\', '/').startswith(home))
+        self.assertEqual(env['npm_config_update_notifier'], 'false')
+
+    def test_real_npm_error_wins_over_a_harmless_peer_dependency_warning(self):
+        from server import explain
+        log = 'npm warn ERESOLVE overriding peer dependency\nnpm error code EACCES\nnpm error Your cache folder contains root-owned files'
+        self.assertIn('pasta pessoal', explain.explain(log)['title'])
+        self.assertIn('Conflito', explain.explain('npm error code ERESOLVE\nnpm error unable to resolve dependency tree')['title'])
+
+
+class SnapshotTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def test_encrypted_snapshot_roundtrip_and_validation(self):
+        import io
+        import tarfile
+        from fastapi import HTTPException
+        from server import snapshots
+        store.set_setting('snap:marker', 'antes')
+        name = snapshots.create('teste', passphrase='uma-palavra-passe', log=lambda m: None)
+        self.assertTrue(name.endswith('.enc'))
+        self.assertEqual(oct((snapshots.folder() / name).stat().st_mode & 0o777), oct(0o600) if os.name != 'nt' else oct((snapshots.folder() / name).stat().st_mode & 0o777))
+        raw = (snapshots.folder() / name).read_bytes()
+        self.assertNotIn(b'SQLite format 3', raw)
+        with self.assertRaises(HTTPException):
+            snapshots.restore(name, '', log=lambda m: None)
+        with self.assertRaises(HTTPException):
+            snapshots.restore(name, 'errada-errada', log=lambda m: None)
+        store.set_setting('snap:marker', 'depois')
+        snapshots.restore(name, 'uma-palavra-passe', log=lambda m: None)
+        self.assertEqual(store.setting('snap:marker'), 'antes')
+        self.assertTrue(any('antes-de-restaurar' in s['name'] for s in snapshots.listing()))
+        for s in snapshots.listing():
+            (snapshots.folder() / s['name']).unlink()
+
+    def test_plain_snapshot_api_and_traversal_guard(self):
+        import io
+        import tarfile
+        from fastapi import HTTPException
+        from server import snapshots
+        self.assertEqual(self.client.get('/api/panel/snapshots').status_code, 200)
+        self.assertEqual(self.client.post('/api/panel/snapshots', json={'passphrase': 'curta'}, headers=self.headers).status_code, 400)
+        for bad in ('../x', 'a/b', 'x;rm'):
+            self.assertEqual(self.client.get(f'/api/panel/snapshots/{bad}/download').status_code, 404)
+        # um tar malicioso não escreve fora das pastas permitidas
+        evil = snapshots.folder() / '20200101-000000-mau.tar.gz'
+        with tarfile.open(evil, 'w:gz') as tar:
+            info = tarfile.TarInfo('../../fora.txt'); info.size = 1; tar.addfile(info, io.BytesIO(b'x'))
+        with self.assertRaises(HTTPException):
+            snapshots.restore(evil.name, '', log=lambda m: None)
+        self.assertFalse((snapshots.folder().parent.parent / 'fora.txt').exists())
+        evil.unlink()
+        self.assertTrue(accounts.forbidden_for('operator', 'GET', '/api/panel/snapshots'))
+
+
+class InstallerScriptTests(unittest.TestCase):
+    """O instalador corre num servidor real; aqui garantimos as regras que já falharam ou que o utilizador exige."""
+    script = (Path(__file__).resolve().parent.parent / 'scripts' / 'install.sh').read_text(encoding='utf-8')
+
+    def test_env_file_has_no_inline_comments(self):
+        # o systemd lê «XDC_BIND=0.0.0.0   # texto» como valor inteiro e o painel não arranca
+        block = self.script.split("cat > $ENV_FILE <<ENV\n", 1)[1].split('\nENV\n', 1)[0]
+        for line in block.splitlines():
+            if line and not line.startswith('#'):
+                self.assertNotIn(' #', line, line)
+
+    def test_no_crlf_line_endings(self):
+        self.assertNotIn('\r', self.script)
+
+    def test_final_message_guides_the_user(self):
+        for text in ('TUDO PRONTO', 'DASHBOARD ATIVO', 'ssh -L $PORT:127.0.0.1:$PORT', 'http://127.0.0.1:$PORT', 'chave de instalação'):
+            self.assertIn(text, self.script)
+
+    def test_purge_removes_everything_the_panel_created(self):
+        for text in ('/etc/cron.d/xdc-panel', '/etc/sudoers.d/xdc-console', '/etc/sysctl.d/99-xdc-tuning.conf', '/etc/ssh/sshd_config.d/99-xdc.conf',
+                     'xdc-site-*.service', 'Managed by XDC', 'userdel -r', '/srv/xdc', '"$DATA"'):
+            self.assertIn(text, self.script)
+
+    def test_uninstall_runs_from_a_copy(self):
+        self.assertIn('XDC_UNINSTALL_COPY', self.script)
+
+
+class ProvenanceTests(unittest.TestCase):
+    """A assinatura do autor em cada ficheiro e a travagem do arranque quando é removida (LICENSE, secção 2e)."""
+    root = Path(__file__).resolve().parent.parent
+
+    def test_every_source_file_is_signed(self):
+        from server import provenance
+        self.assertEqual(provenance.problems(self.root), [])
+
+    def test_signature_depends_on_the_file_path(self):
+        from server import provenance
+        self.assertNotEqual(provenance.signature('server/app.py'), provenance.signature('server/store.py'))
+        self.assertEqual(len(provenance.signature('server/app.py')), 16)
+
+    def test_missing_or_forged_signature_stops_startup(self):
+        from server import provenance
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / 'server').mkdir()
+            good = base / 'server' / 'ok.py'
+            good.write_text('# ' + provenance.header_text('server/ok.py') + '\nprint(1)\n', encoding='utf-8')
+            self.assertEqual(provenance.problems(base), [])
+            (base / 'server' / 'bare.py').write_text('print(2)\n', encoding='utf-8')                     # copiado sem assinatura
+            (base / 'server' / 'forged.py').write_text('# XDC-SIG:0123456789abcdef\nprint(3)\n', encoding='utf-8')  # assinatura de outro ficheiro
+            self.assertEqual(sorted(provenance.problems(base)), ['server/bare.py', 'server/forged.py'])
+            with self.assertRaises(SystemExit) as stop:
+                provenance.enforce(base)
+            self.assertEqual(stop.exception.code, 78)
+
+    def test_sign_script_is_idempotent_and_keeps_the_shebang(self):
+        from server import provenance
+        sign = __import__('importlib').import_module('importlib.util')
+        spec = sign.spec_from_file_location('xdc_sign', self.root / 'scripts' / 'sign.py'); module = sign.module_from_spec(spec); spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'x.sh'
+            target.write_text('#!/usr/bin/env bash\necho hi\n', encoding='utf-8')
+            original_root = module.ROOT; module.ROOT = Path(tmp)
+            try:
+                self.assertTrue(module.sign(target)); first = target.read_text(encoding='utf-8')
+                self.assertFalse(module.sign(target)); self.assertEqual(first, target.read_text(encoding='utf-8'))
+            finally:
+                module.ROOT = original_root
+            lines = first.splitlines()
+            self.assertEqual(lines[0], '#!/usr/bin/env bash')
+            self.assertIn('XDC-SIG:' + provenance.signature('x.sh'), lines[1])
+
+    def test_license_and_review_rules_exist(self):
+        license_text = (self.root / 'LICENSE').read_text(encoding='utf-8')
+        for clause in ('XDC SOURCE-AVAILABLE LICENSE', 'may not', 'modify', 'XDC-SIG', 'Contribution'):
+            self.assertIn(clause, license_text)
+        self.assertIn('@Leonwardo', (self.root / '.github' / 'CODEOWNERS').read_text(encoding='utf-8'))
+        self.assertTrue((self.root / 'NOTICE').is_file())
+
+    def test_cla_and_ci_workflows(self):
+        cla = (self.root / '.github' / 'workflows' / 'cla.yml').read_text(encoding='utf-8')
+        self.assertIn('pull_request_target', cla)
+        self.assertIn('CLA.md', cla)
+        self.assertNotIn('actions/checkout', cla)  # nunca se faz checkout do código de um PR externo neste fluxo
+        self.assertIn('perpetual', (self.root / 'CLA.md').read_text(encoding='utf-8'))
+        ci = (self.root / '.github' / 'workflows' / 'tests.yml').read_text(encoding='utf-8')
+        self.assertIn('unittest discover', ci)
+        self.assertIn('sign.py --check', ci)
+
+    def test_update_ships_license_files_and_refuses_unsigned_release(self):
+        from server import gitops
+        for name in ('LICENSE', 'NOTICE', 'CONTRIBUTING.md'):
+            self.assertIn(name, gitops.PANEL_FILES)
+        source = (self.root / 'server' / 'gitops.py').read_text(encoding='utf-8')
+        self.assertIn('provenance.problems(source)', source)
+        self.assertLess(source.index('provenance.problems(source)'), source.index('        _install_tree(source, log)'))
+
+
+class GlassThemeTests(unittest.TestCase):
+    root = Path(__file__).resolve().parent.parent
+
+    def test_glass_layer_is_loaded_after_the_base_styles_and_respects_user_preferences(self):
+        html = (self.root / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertLess(html.index('xdc.css'), html.index('glass.css'))
+        css = (self.root / 'web' / 'glass.css').read_text(encoding='utf-8')
+        for needle in ('backdrop-filter', 'prefers-reduced-transparency', 'prefers-reduced-motion', ':root.t-claro'):
+            self.assertIn(needle, css)
+        self.assertNotIn('style="', html)  # CSP: sem estilos inline
+
+
+class AuthScreenTests(unittest.TestCase):
+    """O ecrã de login/instalação: logótipo ao centro, cartão único, sem painel lateral."""
+    html = (Path(__file__).resolve().parent.parent / 'web' / 'index.html').read_text(encoding='utf-8')
+
+    def test_single_centered_card_with_logo(self):
+        self.assertIn('class="auth-logo"', self.html)
+        self.assertIn('X DELTA CORE', self.html)
+        self.assertNotIn('auth-mark', self.html)
+        self.assertIn('© 2026 X Delta Core', self.html)
+        self.assertNotIn('auth-story', self.html)
+        self.assertNotIn('auth-side', self.html)
+        for element in ('auth-form', 'auth-title', 'auth-description', 'auth-submit', 'auth-error', 'auth-badge', 'auth-foot', 'auth-steps', 'setup-label', 'otp-label', 'password-meter'):
+            self.assertIn(f'id="{element}"', self.html)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:6e1e62565a88b976 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 import asyncio
 import hashlib
 import hmac
@@ -18,7 +19,9 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import accounts, deploy, store, system
+from . import accounts, deploy, provenance, store, system
+
+provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
 VERSION = '3.1'
@@ -786,8 +789,8 @@ def logs(service: str = 'nginx'):
 
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
-from . import alerts, backups, containers, dbusers, files, githublink, hardware, netsec, ops, terminal  # noqa: E402
-for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink, terminal, ops):
+from . import alerts, backups, containers, dbusers, files, githublink, hardware, netsec, ops, snapshots, terminal  # noqa: E402
+for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink, terminal, ops, snapshots):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

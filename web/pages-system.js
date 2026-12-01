@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:1f4dcf7947c5849a - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* System: themes and colour picker, branding, settings (general, appearance, panel updates, GitHub,
    security, logs, audit, scheduled tasks, installation) and the panel update proposal. */
@@ -78,7 +79,7 @@ const Brand = {
 };
 
 /* ---------------- settings ---------------- */
-const SETTINGS = [['geral', 'Geral', 'settings'], ['aparencia', 'Aparência e marca', 'palette'], ['atualizacoes', 'Atualizações do painel', 'download'], ['github', 'GitHub', 'github'], ['seguranca', 'Segurança e sessões', 'lock'], ['logs', 'Logs do sistema', 'terminal'], ['auditoria', 'Auditoria', 'shield'], ['tarefas', 'Tarefas e operações', 'clock'], ['instalacao', 'Instalação', 'server']];
+const SETTINGS = [['geral', 'Geral', 'settings'], ['aparencia', 'Aparência e marca', 'palette'], ['atualizacoes', 'Atualizações do painel', 'download'], ['copias', 'Cópias do painel', 'archive'], ['github', 'GitHub', 'github'], ['seguranca', 'Segurança e sessões', 'lock'], ['logs', 'Logs do sistema', 'terminal'], ['auditoria', 'Auditoria', 'shield'], ['tarefas', 'Tarefas e operações', 'clock'], ['instalacao', 'Instalação', 'server']];
 const LOG_SERVICES = ['nginx', 'postgresql', 'mariadb', 'redis-server', 'docker', 'ssh', 'fail2ban', 'cron', 'xdc-panel'];
 Pages.settings = {
   title: 'Definições',
@@ -184,6 +185,18 @@ const SettingsTabs = {
       + `<section class="panel"><div class="panel-head"><div><h2>Operações do painel</h2><p>Deploys, instalações, certificados, backups e atualizações.</p></div></div>${jobsTable('jobs', jobs)}</section>`;
   },
   tarefasMount(ctx) { ctx.every(4000, async () => { try { UI.updateTable('jobs', await api('/jobs')); } catch { } }); },
+  async copias() {
+    const d = await api('/panel/snapshots', { force: true });
+    return `<section class="panel"><div class="panel-head"><div><h2>Cópias do painel</h2><p>Contas, definições, projetos, domínios e a chave de cifra. Criam-se à mão e automaticamente antes de cada atualização do painel (ficam as ${d.keep} mais recentes).</p></div><div class="row">${H.btn('Criar cópia', 'snap-new', 'archive', 'primary sm')}</div></div>`
+      + (d.snapshots.length ? UI.table({ id: 'snaps', rows: d.snapshots, search: false, footer: false, columns: [
+        { key: 'name', label: 'Cópia', render: s => `<span class="table-name">${H.tile('archive', s.encrypted ? 'ok' : 'info', 'sm')}<span><strong>${esc(s.reason.replace(/-/g, ' '))}</strong><small class="mono">${esc(s.name)}</small></span></span>` },
+        { key: 'created', label: 'Criada', render: s => fmt.ago(s.created) },
+        { key: 'size', label: 'Tamanho', align: 'right', render: s => fmt.bytes(s.size) },
+        { key: 'encrypted', label: 'Proteção', render: s => s.encrypted ? badge('ok', 'Cifrada') : badge('mute', 'Sem palavra-passe') },
+        { label: '', sort: false, align: 'right', render: s => `<span class="row-actions"><a class="icon-button" href="/api/panel/snapshots/${encodeURIComponent(s.name)}/download" aria-label="Descarregar" title="Descarregar">${icon('download')}</a><button class="icon-button" data-action="snap-restore" data-name="${esc(s.name)}" data-enc="${s.encrypted ? 1 : 0}" aria-label="Restaurar" title="Restaurar">${icon('refresh')}</button><button class="icon-button danger" data-action="snap-del" data-name="${esc(s.name)}" aria-label="Apagar" title="Apagar">${icon('trash')}</button></span>` },
+      ] }) : `<div class="panel-body">${H.empty('Ainda não há cópias', 'Cria a primeira agora: demora segundos e podes descarregá-la para guardar fora do servidor.', 'archive', H.btn('Criar cópia', 'snap-new', 'archive', 'primary'))}</div>`)
+      + H.notice('As cópias contêm a chave de cifra dos segredos. Guarda os ficheiros descarregados em local seguro, ou cria-os com palavra-passe para ficarem cifrados.', 'warning', 'lock') + `</section>`;
+  },
   async seguranca() {
     const [sessions, fw, access] = await Promise.all([api('/sessions'), api('/firewall').catch(() => ({ engine: null, active: false, jails: [] })), api('/panel/access', { force: true }).catch(() => null)]);
     const tunnel = access?.tunnel_only !== false, port = access?.port || 8095;
@@ -257,6 +270,20 @@ Object.assign(ACTIONS, {
   'download-log': () => downloadFile(SettingsTabs.logState?.raw() || '', `xdc-${$('#log-service')?.value || 'log'}-${new Date().toISOString().slice(0, 19)}.log`),
   'export-audit': () => downloadFile(toCSV(SettingsTabs.audit || [], [[a => new Date(a.time * 1000).toISOString(), 'time'], ['actor', 'actor'], ['action', 'action'], ['detail', 'detail']]), `xdc-audit-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv'),
   'timer-toggle': el => operation({ title: (el.classList.contains('on') ? 'Desativar ' : 'Ativar ') + el.dataset.name, confirmLabel: el.classList.contains('on') ? 'Desativar' : 'Ativar', icon: 'clock', message: `Alterar o timer <code>${esc(el.dataset.name)}</code>.`, request: () => post(`/timers/${encodeURIComponent(el.dataset.name)}/${el.classList.contains('on') ? 'disable' : 'enable'}`) }),
+  'snap-new': () => UI.form({
+    title: 'Criar cópia do painel', icon: 'archive', submitLabel: 'Criar cópia',
+    intro: H.notice('Guarda a base de dados do painel, a chave de cifra e a marca. Opcionalmente inclui os ficheiros partilhados dos sites (envios e uploads, sem releases nem node_modules).', ''),
+    values: { include_sites: false },
+    fields: [{ name: 'include_sites', label: 'Incluir os ficheiros partilhados dos sites', type: 'switch', wide: true, help: 'Ficheiros com mais de 200 MB ficam de fora.' }, { name: 'passphrase', label: 'Palavra-passe da cópia (opcional)', type: 'password', wide: true, help: 'Se definires uma, a cópia fica cifrada e vais precisar dela para restaurar. Mínimo 8 caracteres.' }],
+    async onSubmit(v) { const r = await post('/panel/snapshots', { include_sites: !!v.include_sites, passphrase: v.passphrase || '' }); if (r.job_id) { Jobs.track(r.job_id, 'Cópia do painel'); Jobs.open(r.job_id); } App.refreshSoon(); },
+  }),
+  'snap-restore': el => UI.form({
+    title: 'Restaurar cópia', icon: 'refresh', submitLabel: 'Restaurar e reiniciar o painel',
+    intro: H.notice('<strong>Substitui os dados atuais</strong> (contas, definições, projetos) pelos da cópia. O estado atual é guardado antes, o painel reinicia e tens de iniciar sessão com a conta que existia na cópia.', 'warning'),
+    fields: el.dataset.enc === '1' ? [{ name: 'passphrase', label: 'Palavra-passe da cópia', type: 'password', required: true, wide: true }] : [],
+    async onSubmit(v) { const r = await post(`/panel/snapshots/${encodeURIComponent(el.dataset.name)}/restore`, { passphrase: v.passphrase || '' }); if (r.job_id) { Jobs.track(r.job_id, 'Restaurar cópia'); Jobs.open(r.job_id); } },
+  }),
+  'snap-del': el => operation({ title: 'Apagar cópia', danger: true, icon: 'trash', confirmLabel: 'Apagar', message: `<code>${esc(el.dataset.name)}</code> é apagada do servidor.`, request: () => api('/panel/snapshots/' + encodeURIComponent(el.dataset.name), { method: 'DELETE' }), success: 'Cópia apagada.' }),
   'access-set': async el => {
     const want = el.dataset.tunnel === '1', now = (await api('/panel/access', { force: true })).tunnel_only;
     if (want === now) return;

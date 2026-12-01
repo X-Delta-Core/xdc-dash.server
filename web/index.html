@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- XDC Control - (c) 2026 X Delta Core - XDC-SIG:438b3a2517697abc - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server -->
 <html lang="pt-PT">
 <head>
   <meta charset="utf-8">
@@ -10,6 +11,7 @@
   <link rel="apple-touch-icon" href="/assets/favicon.svg?v=3.1.0">
   <link rel="stylesheet" href="/assets/style.css?v=3.1.0">
   <link rel="stylesheet" href="/assets/xdc.css?v=3.1.0">
+  <link rel="stylesheet" href="/assets/glass.css?v=3.2.0">
   <script src="/assets/theme.js?v=3.1.0"></script>
   <script src="/assets/core.js?v=3.1.0" defer></script>
   <script src="/assets/pages.js?v=3.1.0" defer></script>
@@ -30,22 +32,20 @@
 </head>
 <body>
   <section id="auth" class="auth-screen" hidden>
-    <div class="auth-story">
-      <a class="brand" href="/"><span class="brand-x" data-brand-logo><svg class="x-mark" viewBox="120 140 760 725" aria-hidden="true"><path d="M153 160H372L498 343L615 493L868 845H645L507 640L393 500Z"/><path d="M642 160H850L627 471L522 338Z"/><path d="M377 520L490 653L363 845H142Z"/></svg></span><span class="brand-name"><b data-brand-name>XDC <span>Control</span></b><small data-brand-sub>X DELTA CORE</small></span></a>
-      <div class="auth-hero">
-        
-        <h1>O teu servidor,<br>sempre sob controlo.</h1>
-        <p>Monitorização em tempo real, deploys a partir do GitHub com rollback, APIs isoladas, subdomínios e firewall — tudo num painel leve que nunca muda nada sem a tua aprovação.</p>
-        <ul class="auth-points"><li><i data-icon="activity"></i>Métricas ao vivo</li><li><i data-icon="github"></i>Deploy por Git</li><li><i data-icon="shield-check"></i>Firewall recomendada</li></ul>
-      </div>
-      <small class="auth-legal" data-brand-sub>X DELTA CORE</small>
-    </div>
-    <div class="auth-side">
+    <div class="auth-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+    <header class="auth-top">
+      <a class="auth-logo" href="/" aria-label="X Delta Core">
+        <span class="brand-x auth-logo-mark" data-brand-logo><svg class="x-mark" viewBox="120 140 760 725" aria-hidden="true"><path d="M153 160H372L498 343L615 493L868 845H645L507 640L393 500Z"/><path d="M642 160H850L627 471L522 338Z"/><path d="M377 520L490 653L363 845H142Z"/></svg></span>
+        <span class="auth-logo-name"><b data-brand-sub>X DELTA CORE</b><small data-brand-name>XDC Control</small></span>
+      </a>
+    </header>
+    <main class="auth-stage">
       <form id="auth-form" class="auth-card" novalidate>
-        <span class="auth-mark" aria-hidden="true"><svg class="x-mark" viewBox="120 140 760 725"><path d="M153 160H372L498 343L615 493L868 845H645L507 640L393 500Z"/><path d="M642 160H850L627 471L522 338Z"/><path d="M377 520L490 653L363 845H142Z"/></svg></span>
         <ol id="auth-steps" class="auth-steps" hidden aria-label="Passos da instalação"><li class="done"><span>1</span>Servidor instalado</li><li class="current"><span>2</span>Criar administrador</li><li><span>3</span>Gerir o servidor</li></ol>
-        <h2 id="auth-title">Bem-vindo de volta.</h2>
-        <p id="auth-description">Entra para gerir a tua infraestrutura.</p>
+        <div class="auth-head">
+          <h1 id="auth-title">Bem-vindo de volta</h1>
+          <p id="auth-description">Entra para gerir a tua infraestrutura.</p>
+        </div>
         <label id="setup-label" class="field" hidden>Chave de instalação<input name="setup_token" autocomplete="off" spellcheck="false" class="mono" placeholder="Cola a chave mostrada no fim da instalação"><span class="help">Foi mostrada no terminal quando o instalador terminou. Para a ver outra vez: <code>sudo cat /var/lib/xdc-panel/setup-token</code></span></label>
         <label id="otp-label" class="field" hidden>Código de verificação<input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="20" spellcheck="false" class="mono" placeholder="123456 ou código de recuperação"><span class="help">Da tua aplicação de autenticação.</span></label>
         <label class="field">Utilizador<input name="username" autocomplete="username" minlength="3" maxlength="64" required placeholder="administrador"></label>
@@ -53,10 +53,9 @@
         <div id="password-meter" class="pw-meter" hidden><span class="bar"><i></i></span><small id="password-hint">Usa 12 ou mais caracteres.</small></div>
         <p id="auth-error" class="error" role="alert"></p>
         <button class="button primary full" type="submit" id="auth-submit">Entrar no painel</button>
-        <div id="auth-badge" class="auth-badge" hidden></div>
-        <small class="auth-foot" id="auth-foot">Cookie HttpOnly · proteção CSRF · tentativas limitadas</small>
       </form>
-    </div>
+    </main>
+    <footer class="auth-bottom"><div id="auth-badge" class="auth-badge" hidden></div><small id="auth-foot">Cookie HttpOnly · proteção CSRF · tentativas limitadas</small></footer>
   </section>
 
   <div id="shell" hidden>
@@ -86,7 +85,7 @@
       </header>
       <div id="update-banner" hidden></div>
       <main id="content" tabindex="-1"></main>
-      <footer class="footer"><span><b data-brand-name>XDC <span>Control</span></b> <b id="app-version">v3.1</b></span><span id="last-update">A sincronizar…</span></footer>
+      <footer class="footer"><span><b data-brand-name>XDC <span>Control</span></b> <b id="app-version">v3.1</b> <span class="faint">· © 2026 X Delta Core</span></span><span id="last-update">A sincronizar…</span></footer>
     </div>
   </div>
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>

@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:d7a8201eece0bca1 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Panel settings: general preferences, branding (name, subtitle, logo), password change,
 GitHub credentials and repository verification, project Git status and the panel's own
 update channel (check → propose → accept/decline → apply with backup → rollback)."""

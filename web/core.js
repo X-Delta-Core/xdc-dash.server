@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:144466b60f42745b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* XDC core UI kit: formatting, icons, API client, toasts, dialogs/drawers,
    declarative forms (incl. wizards), confirmations and interactive data tables.
@@ -53,6 +54,7 @@ const ICONS = {
   github: 'M9 19c-5 1.5-5-2.5-7-3 M15 22v-3.9a3.4 3.4 0 0 0-.9-2.6c3.1-.3 6.4-1.5 6.4-7A5.4 5.4 0 0 0 19 4.8 5 5 0 0 0 18.9 1S17.7.7 15 2.5a13.4 13.4 0 0 0-7 0C5.3.7 4.1 1 4.1 1A5 5 0 0 0 4 4.8a5.4 5.4 0 0 0-1.5 3.7c0 5.4 3.3 6.6 6.4 7a3.4 3.4 0 0 0-.9 2.6V22',
   commit: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M3 12h6 M15 12h6', branch: 'M6 3v12 M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 9a9 9 0 0 1-9 9',
   image: 'M3 3h18v18H3z M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M21 15l-5-5L5 21', palette: 'M12 22a10 10 0 1 1 10-10c0 3-2.5 3-4 3h-2a2 2 0 0 0-1 3.7A2 2 0 0 1 12 22z M7.5 11.5h.01 M10.5 7.5h.01 M15.5 7.5h.01',
+  archive: 'M3 4h18v4H3z M5 8v12h14V8 M10 12h4',
   compass: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z m3.5 5.5-2 5-5 2 2-5z', unlock: 'M7 11V8a5 5 0 0 1 9.5-2 M5 11h14v10H5z', help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7 M12 17v.01',
   sparkles: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z', 'shield-check': 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z m-3 9 2 2 4-4',
   power: 'M12 2v10 M18.4 6.6a9 9 0 1 1-12.8 0', route: 'M6 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M9 16h6a3 3 0 0 0 0-6h-1',
@@ -92,6 +94,7 @@ const highlight = (text, q) => { const safe = esc(text); if (!q) return safe; co
 function hydrate(root = document) {
   $$('[data-icon]', root).forEach(el => { el.innerHTML = icon(el.dataset.icon); el.removeAttribute('data-icon'); });
   $$('[data-left]', root).forEach(el => { el.style.setProperty('--left', Math.max(0, Math.min(100, Number(el.dataset.left) || 0)) + '%'); el.removeAttribute('data-left'); });
+  $$('[data-top]', root).forEach(el => { el.style.setProperty('top', el.dataset.top + '%'); el.removeAttribute('data-top'); });
   $$('[data-w]', root).forEach(el => { el.style.setProperty('--w', Math.max(0, Math.min(100, Number(el.dataset.w) || 0)) + '%'); el.removeAttribute('data-w'); });
   $$('[data-p]', root).forEach(el => { el.style.setProperty('--p', Math.max(0, Math.min(100, Number(el.dataset.p) || 0))); el.removeAttribute('data-p'); });
   $$('[data-sw]', root).forEach(el => { if (/^#[0-9a-f]{6}$/i.test(el.dataset.sw)) el.style.setProperty('--sw', el.dataset.sw); el.removeAttribute('data-sw'); });
@@ -118,9 +121,9 @@ const Chart = {
     return d;
   },
   /** Pontos de uma série num viewBox w×h. `slots` é o nº de posições no eixo X e `shift` desloca tudo para a esquerda (animação). */
-  points(vals, m, w, h, slots = vals.length, shift = 0) {
-    const s = Math.max(2, slots) - 1;
-    return vals.map((v, i) => [(i - shift) / s * w, h - Math.min(1, Math.max(0, (Number.isFinite(v) ? v : 0) / m)) * (h - 6) - 3]);
+  points(vals, m, w, h, slots = vals.length, shift = 0, lo = 0) {
+    const s = Math.max(2, slots) - 1, span = (m - lo) || 1;
+    return vals.map((v, i) => [(i - shift) / s * w, h - Math.min(1, Math.max(0, ((Number.isFinite(v) ? v : 0) - lo) / span)) * (h - 6) - 3]);
   },
   /** Linha e área (fechada em baixo) já suavizadas. */
   paths(pts, h) {
@@ -131,13 +134,17 @@ const Chart = {
     return `<defs>${[...new Set(classes)].map(c => `<linearGradient id="gr-${c}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="gs ${c}"/><stop offset="1" class="gs end ${c}"/></linearGradient>`).join('')}</defs>`;
   },
   /** Corpo comum do SVG; o estado (valores e escala) vai em data-spec para a animação poder interpolar entre atualizações. */
-  svg(kind, series, { w, h, max, limit, cls, label, tip, grid = true }) {
+  svg(kind, series, { w, h, max, limit, cls, label, tip, grid = true, range = false }) {
     const clean = series.map(s => ({ ...s, vals: s.vals.map(v => Number.isFinite(v) ? v : 0) }));
-    const m = max || Math.max(1, ...clean.flatMap(s => s.vals)) * 1.15;
-    const spec = { w, h, m, limit: limit ?? null, s: clean.map(s => ({ v: clean.length ? s.vals.map(v => +v.toFixed(3)) : [], c: s.cls, a: s.area ? 1 : 0, d: s.dash ? 1 : 0, t: s.thin ? 1 : 0 })) };
+    let m = max || Math.max(1, ...clean.flatMap(s => s.vals)) * 1.15, lo = 0;
+    if (range) { // escala automática: mostra a variação real da janela, com um mínimo para o ruído não parecer drama
+      const all = clean.flatMap(s => s.vals), mn = Math.min(...all), mx = Math.max(...all), span = Math.max(mx - mn, Math.max(1, mx * 0.08)), pad = span * 0.18;
+      lo = Math.max(0, mn - pad); m = Math.max(mx + pad, lo + 1);
+    }
+    const spec = { w, h, m, lo, limit: limit ?? null, s: clean.map(s => ({ v: clean.length ? s.vals.map(v => +v.toFixed(3)) : [], c: s.cls, a: s.area ? 1 : 0, d: s.dash ? 1 : 0, t: s.thin ? 1 : 0 })) };
     const gl = grid ? [0.25, 0.5, 0.75].map(f => `<line class="gridline" x1="0" y1="${(h * f).toFixed(1)}" x2="${w}" y2="${(h * f).toFixed(1)}"/>`).join('') : '';
     const body = clean.map(s => {
-      const p = Chart.paths(Chart.points(s.vals.length > 1 ? s.vals : [0, 0], m, w, h), h);
+      const p = Chart.paths(Chart.points(s.vals.length > 1 ? s.vals : [0, 0], m, w, h, undefined, 0, lo), h);
       return (s.area ? `<path class="ar ${s.cls}" d="${p.area}"/>` : '') + `<path class="ln ${s.cls}${s.dash ? ' dash' : ''}${s.thin ? ' thin' : ' glow'}" d="${p.line}"/>`;
     }).join('');
     const lim = limit != null ? `<line class="limit" x1="0" x2="${w}" y1="${(h - limit / m * (h - 6) - 3).toFixed(1)}" y2="${(h - limit / m * (h - 6) - 3).toFixed(1)}"/>` : '';
@@ -149,11 +156,12 @@ const Chart = {
     const { m, html } = Chart.svg('chart', series, { w, h, max, limit, cls, label, tip });
     const fy = v => format === 'pct' ? `${Math.round(v)}%` : format === 'rate' ? fmt.rate(v * 1048576) : fmt.num(v, v < 10 ? 1 : 0) + (unit ? ' ' + unit : '');
     const tt = t => t ? new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
-    const xl = times && times.length > 1 ? `<span class="xl l">${esc(tt(times[0]))}</span><span class="xl r">${esc(tt(times.at(-1)))}</span>` : '';
-    return `<div class="cwrap">${html}<span class="yl y1">${esc(fy(m * 0.75))}</span><span class="yl y2">${esc(fy(m * 0.5))}</span><span class="yl y3">${esc(fy(m * 0.25))}</span>${xl}</div>`;
+    const xl = false && times && times.length > 1 ? `<span class="xl l">${esc(tt(times[0]))}</span><span class="xl r">${esc(tt(times.at(-1)))}</span>` : '';
+    const last = series[0]?.vals.at(-1), live = Number.isFinite(last) ? ((h - Math.min(1, Math.max(0, last / m)) * (h - 6) - 3) / h * 100).toFixed(1) : null;
+    return `<div class="cwrap">${html}${live != null ? `<i class="live-pt ${series[0].cls}" data-top="${live}"></i>` : ''}<span class="yl y1">${esc(fy(m * 0.75))}</span><span class="yl y2">${esc(fy(m * 0.5))}</span><span class="yl y3">${esc(fy(m * 0.25))}</span>${xl}</div>`;
   },
   spark(vals, cls = 'k1', max, h = 50) {
-    return Chart.svg('sp', [{ vals: vals.length > 1 ? vals : [0, 0], cls, area: true, thin: true }], { w: 200, h, max, cls: '', grid: false }).html;
+    return Chart.svg('sp', [{ vals: vals.length > 1 ? vals : [0, 0], cls, area: true, thin: true }], { w: 200, h, max, cls: '', grid: false, range: true }).html;
   },
   mini(vals, cls = 'k1', w = 80, h = 24) {
     return Chart.svg('mini', [{ vals: vals.length > 1 ? vals : [0, 0], cls, thin: true }], { w, h, cls: 'h-24', grid: false }).html;
@@ -221,12 +229,12 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const readSpec = el => { try { return JSON.parse(el.getAttribute('data-spec')); } catch { return null; } };
 function resample(vals, n) { if (vals.length === n) return vals; if (vals.length < 2) return Array(n).fill(vals[0] || 0); return Array.from({ length: n }, (_, i) => { const x = i * (vals.length - 1) / (n - 1), a = Math.floor(x), b = Math.min(vals.length - 1, a + 1); return lerp(vals[a], vals[b], x - a); }); }
 function chartPaint(svg, spec, mode, k, from) {
-  const lines = svg.querySelectorAll('path.ln'), areas = svg.querySelectorAll('path.ar'), m = lerp(from.m, spec.m, k);
+  const lines = svg.querySelectorAll('path.ln'), areas = svg.querySelectorAll('path.ar'), m = lerp(from.m, spec.m, k), lo = lerp(from.lo || 0, spec.lo || 0, k);
   let ai = 0;
   spec.s.forEach((s, i) => {
     let pts;
-    if (mode === 'slide') pts = Chart.points(from.s[i].v.concat(s.v.at(-1)), m, spec.w, spec.h, s.v.length, k);
-    else pts = Chart.points(resample(from.s[i].v, s.v.length).map((a, j) => lerp(a, s.v[j], k)), m, spec.w, spec.h);
+    if (mode === 'slide') pts = Chart.points(from.s[i].v.concat(s.v.at(-1)), m, spec.w, spec.h, s.v.length, k, lo);
+    else pts = Chart.points(resample(from.s[i].v, s.v.length).map((a, j) => lerp(a, s.v[j], k)), m, spec.w, spec.h, undefined, 0, lo);
     const p = Chart.paths(pts, spec.h);
     lines[i]?.setAttribute('d', p.line);
     if (s.a) areas[ai++]?.setAttribute('d', p.area);

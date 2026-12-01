@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:8e4a503e66167938 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Entrar com o GitHub (Device Flow) e escolher repositórios da conta ligada.
    Sem URL de retorno nem segredos no navegador: o painel mostra um código, a pessoa autoriza em github.com/login/device

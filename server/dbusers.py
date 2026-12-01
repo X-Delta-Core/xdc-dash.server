@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:e93a81f088e0ea2a - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Utilizadores das bases de dados: criar, repor palavra-passe, alterar permissões e remover (PostgreSQL e MariaDB/MySQL).
 
 Níveis de permissão por base de dados:

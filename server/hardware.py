@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:30509c906516c0d8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Hardware, temperaturas e ajustes do servidor.
 
 Lê o que o computador realmente tem (CPU, memória, discos, placas gráficas, BIOS, sensores) com os comandos do sistema

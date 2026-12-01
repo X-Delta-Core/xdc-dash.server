@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:e441a586923aa1c0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Application shell: auth, routing with page lifecycle and DOM morphing, live SSE stream, theme circles,
    notification centre (alerts + activity), panel update banner, command palette, shortcuts, global actions. */
@@ -55,14 +56,22 @@ const App = {
       if (samePage || opts.keepScroll) window.scrollTo(0, scroll); else window.scrollTo({ top: 0, behavior: 'instant' });
       UI.forgetTables(); UI.mountTables(content);
       Pages[page].mount?.(ctx, content);
+      App.crumbFromTab(id);
       setText('#last-update', 'Atualizado às ' + new Date().toLocaleTimeString(LOCALE));
       if (!samePage && !opts.keepScroll) content.focus({ preventScroll: true });
-      Notify.banner();
+      Notify.banner(); if (typeof Tour !== 'undefined' && !samePage) Tour.page();
     } catch (error) {
       if (renderId !== App.renderId) return;
       if (samePage && content.querySelector('.page-head')) UI.toast(error.message, { type: 'error' });
       else content.innerHTML = `<div class="page">${H.head(esc(Pages[page].title))}<div class="panel"><div class="error-state">${icon('warning')}<h2>Não foi possível carregar esta página</h2><p>${esc(error.message)}</p>${H.btn('Tentar novamente', 'retry', 'refresh', 'primary')}</div></div></div>`;
     }
+  },
+  /** O caminho no topo mostra o nome do separador («Interfaces»), não o identificador do URL («if»). */
+  crumbFromTab(id) {
+    const tab = id && $('#content .tabs a.active, #content .tabs a[aria-current], #content .tabs .active, #content .settings-nav a.active, #content .settings-nav [aria-current]');
+    const strong = $('#breadcrumb strong'); if (!tab || !strong) return;
+    const clone = tab.cloneNode(true); clone.querySelectorAll('svg, .badge, .count, .nav-count, small').forEach(n => n.remove());
+    const label = clone.textContent.trim(); if (label) strong.textContent = label;
   },
   /** Re-render the current page in place (no skeleton, no scroll jump) and morph the DOM so values animate. */
   async patch() {
@@ -87,7 +96,7 @@ const App = {
     App.stopLive(); UI.closeAll();
     $('#shell').hidden = true; $('#auth').hidden = false; App.setupRequired = setup;
     $('#setup-label').hidden = !setup; $('#setup-label input').required = setup; $('#auth-steps').hidden = !setup; $('#password-meter').hidden = !setup;
-    setText('#auth-title', setup ? 'Vamos preparar o servidor.' : 'Bem-vindo de volta.');
+    setText('#auth-title', setup ? 'Vamos preparar o servidor' : 'Bem-vindo de volta');
     setText('#auth-description', setup ? 'Falta só criar a conta de administrador. Usa a chave de instalação que o instalador mostrou no terminal.' : 'Entra para gerir a tua infraestrutura.');
     setText('#auth-submit', setup ? 'Criar administrador' : 'Entrar no painel');
     setText('#auth-foot', setup ? 'Esta etapa desaparece depois de criares o administrador.' : 'Cookie HttpOnly · proteção CSRF · tentativas limitadas');

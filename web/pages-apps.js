@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:6a2c388e5a6a4650 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Applications: sites list and detail (overview, Git, analytics, domains, environment, logs, settings),
    the site creation wizard (modal) and the isolated API gateway (list, detail, creation wizard). */

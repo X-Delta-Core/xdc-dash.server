@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:2fc6b165aecc68fb - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Consola do servidor: terminal real (PTY) no navegador e reinício/desligar do sistema.
 
 - Só administradores. Abrir uma consola e reiniciar exigem a palavra-passe (e o código 2FA, se ativo) e ficam na auditoria.
@@ -179,7 +180,9 @@ def _session(request: Request, session_id: str):
 def terminal_info(request: Request):
     _admin(request)
     root = bool(hasattr(os, 'geteuid') and os.geteuid() == 0)
-    return {'supported': supported(), 'root': root, 'users': login_users() if supported() else [], 'nsenter': bool(shutil.which('nsenter')),
+    users = login_users() if supported() else []
+    preferred = os.environ.get('XDC_CONSOLE_USER', 'xdcadmin')
+    return {'supported': supported(), 'root': root, 'users': users, 'default_user': preferred if preferred in users else (users[0] if users else 'root'), 'console_user': preferred, 'nsenter': bool(shutil.which('nsenter')),
             'active': len(SESSIONS), 'max': MAX_SESSIONS, 'idle_minutes': IDLE_SECONDS // 60, 'current_user': (os.environ.get('USER') or os.environ.get('USERNAME') or '')}
 
 

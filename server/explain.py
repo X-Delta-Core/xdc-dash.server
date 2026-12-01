@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:65a1e7eb5a19a683 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Traduz erros técnicos de operações (deploy, instalação, certificados…) para o motivo real, a causa provável e o que fazer.
 
 O painel nunca esconde o erro original: o texto técnico fica sempre no log, depois do bloco «Motivo»."""
@@ -25,7 +26,11 @@ RULES = [
      'Node.js não está instalado neste servidor',
      'O projeto precisa de Node.js e ainda não existe no sistema.',
      'Volta a publicar: o painel instala a versão certa de Node.js automaticamente. Se falhar de novo, vê o erro técnico abaixo.'),
-    (r'ERESOLVE|unable to resolve dependency tree',
+    (r'EACCES|root-owned files|cache folder contains|Permission denied.{0,80}\.(npm|cache|config)|unable to access .*\.config',
+     'O npm ou o git não conseguiram escrever na pasta pessoal do projeto',
+     'A pasta pessoal do utilizador isolado do projeto (cache do npm, configuração do git) está num sítio sem permissão ou tem ficheiros de outro dono, normalmente de uma tentativa anterior.',
+     'Volta a publicar: o painel muda essa pasta para /srv/xdc/homes e corrige as permissões sozinho. Se continuar, atualiza o painel para a versão mais recente.'),
+    (r'npm (error|ERR!) code ERESOLVE|unable to resolve dependency tree|Conflicting peer dependency',
      'Conflito de dependências do npm',
      'Duas dependências pedem versões incompatíveis uma da outra (acontece muito com React e plugins antigos).',
      'No repositório, corre «npm install --legacy-peer-deps», faz commit do package-lock.json e publica outra vez.'),

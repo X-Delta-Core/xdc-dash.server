@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:0674098c563fe10f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """GitHub integration: stored credentials, repository verification, remote commits,
 update detection for sites/APIs and the panel's own update channel.
 
@@ -27,7 +28,7 @@ PANEL_ROOT = Path(__file__).resolve().parents[1]
 PANEL_DEFAULT = {'repository': 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'branch': 'main', 'credential': None,
                  'auto_check': True, 'interval': 5, 'require_verified': False}
 # Só o código do painel é substituído numa atualização; dados, sites, domínios, bases de dados e definições vivem fora (XDC_DATA, /srv/xdc).
-PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md']
+PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CONTRIBUTING.md']
 _lock = threading.Lock()
 
 
@@ -504,7 +505,16 @@ def panel_apply(log, sha=None):
         source = _safe_extract(r.content, staging)
         if not (source / 'server' / 'app.py').is_file() or not (source / 'web' / 'index.html').is_file():
             raise GitError('A versão descarregada não parece ser o XDC Control (faltam server/app.py ou web/index.html).')
+        from . import provenance
+        unsigned = provenance.problems(source)
+        if unsigned:  # uma versão sem as assinaturas do autor nem chega a tocar nos ficheiros em uso
+            raise GitError('Atualização recusada: a versão descarregada não tem as assinaturas do autor em ' + ', '.join(unsigned[:3]) + '. Mantém-se a versão atual.')
         old_req = (PANEL_ROOT / 'requirements.txt').read_text() if (PANEL_ROOT / 'requirements.txt').exists() else ''
+        try:
+            from . import snapshots
+            log('Cópia dos dados do painel: ' + snapshots.create('antes-de-atualizar', log=lambda m: None))
+        except Exception as exc:  # a atualização não falha por causa da cópia, mas avisa
+            log(f'Aviso: não foi possível copiar os dados do painel ({exc}).')
         backup = _backup(panel_current() or 'local')
         log(f'Cópia de segurança: {backup.name}')
         _install_tree(source, log)

@@ -1,3 +1,4 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:146aae547b50f995 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
 /* Tour guiado: explica o painel passo a passo, página a página e janela a janela (modais, assistentes, formulários).
    Cada passo destaca um elemento com um foco animado e um cartão de texto. Os passos podem navegar para outra página (`go`).
@@ -13,7 +14,7 @@ const TOURS = {
   /* ---------- geral ---------- */
   global: {
     title: 'Conhece o painel', steps: [
-      { title: 'Bem-vindo ao XDC Control', text: 'Este painel gere o teu servidor Linux: sites e aplicações, bases de dados, containers, domínios, firewall e até um terminal. Em 2 minutos mostramos onde está cada coisa. Podes sair quando quiseres com Esc e voltar a este tour no botão da bússola.' },
+      { welcome: true, title: 'Bem-vindo ao XDC Control', text: 'Este painel gere o teu servidor Linux: sites e aplicações, bases de dados, containers, domínios, firewall e até um terminal. Em 2 minutos mostramos onde está cada coisa. Podes sair quando quiseres e voltar ao tour na bússola do topo.' },
       { sel: '#main-nav', side: 'right', title: 'Menu principal', text: 'Aqui navegas por tudo: <strong>Monitorização</strong> (visão geral e servidor), <strong>Aplicações</strong> (sites, APIs, bases de dados, containers, serviços), <strong>Rede</strong> (domínios e firewall) e <strong>Sistema</strong> (consola e definições).' },
       { sel: '.server-row', side: 'right', title: 'O teu servidor', text: 'O nome e o uso de CPU, memória e disco ao vivo. Clica para abrir os detalhes do servidor: temperatura, hardware, ajustes, tarefas agendadas, acessos SSH e muito mais.' },
       { sel: '#command-search', side: 'bottom', title: 'Pesquisa rápida (Ctrl K)', text: 'Procura páginas, sites e ações sem tirar as mãos do teclado. Escreve “firewall”, “novo site” ou o nome de um projeto e carrega em Enter.' },
@@ -150,13 +151,22 @@ const Tour = {
   steps: [], i: 0, key: null, layer: null, hole: null, card: null, host: null, active: false,
   done() { try { return JSON.parse(localStorage.getItem('xdc-tour-done') || '{}'); } catch { return {}; } },
   mark(key) { try { const d = Tour.done(); d[key] = Date.now(); localStorage.setItem('xdc-tour-done', JSON.stringify(d)); } catch { } Tour.dot(); },
-  dot() { const b = $('#tour-btn'); if (b) b.classList.toggle('tour-new', !Tour.done().global); },
+  off() { try { return localStorage.getItem('xdc-tour-off') === '1'; } catch { return false; } },
+  disable(on = true) { try { on ? localStorage.setItem('xdc-tour-off', '1') : localStorage.removeItem('xdc-tour-off'); } catch { } Tour.dot(); },
+  reset() { try { localStorage.removeItem('xdc-tour-done'); localStorage.removeItem('xdc-tour-off'); } catch { } Tour.dot(); },
+  dot() { const b = $('#tour-btn'); if (b) b.classList.toggle('tour-new', !Tour.done().global && !Tour.off()); },
+  /** Abre sozinho o tour de `key` se ainda não foi visto e o utilizador não pediu para não mostrar mais. */
+  auto(key, delay = 700) {
+    Tour.autoRun = true;
+    if (Tour.off() || Tour.active || !TOURS[key] || Tour.done()[key]) return;
+    clearTimeout(Tour._auto); Tour._auto = setTimeout(() => { if (!Tour.active && !Tour.done()[key] && !Tour.off() && (key.startsWith('modal:') ? UI.stack.length : !UI.stack.length)) Tour.start(key, { auto: true }); }, delay);
+  },
   pageKey() { return TOURS[App.page] ? App.page : null; },
 
   /** Inicia um tour. `key` é uma chave de TOURS. */
-  async start(key) {
+  async start(key, opts = {}) {
     const t = TOURS[key]; if (!t) return;
-    Tour.stop(true); Tour.steps = t.steps; Tour.key = key; Tour.i = 0; Tour.active = true;
+    Tour.autoRun = !!opts.auto; Tour.stop(true); Tour.steps = t.steps; Tour.key = key; Tour.i = 0; Tour.active = true;
     document.addEventListener('keydown', Tour.keys, true); window.addEventListener('resize', Tour.place); document.addEventListener('scroll', Tour.place, true);
     await Tour.show(0);
   },
@@ -187,12 +197,20 @@ const Tour = {
       Tour.layer = document.createElement('div'); Tour.layer.className = 'tour-layer'; Tour.layer.setAttribute('role', 'dialog'); Tour.layer.setAttribute('aria-label', 'Tour guiado');
       Tour.layer.innerHTML = '<div class="tour-hole"></div><div class="tour-card" tabindex="-1"></div>';
       host.append(Tour.layer); Tour.hole = $('.tour-hole', Tour.layer); Tour.card = $('.tour-card', Tour.layer);
-      Tour.card.addEventListener('click', e => { const b = e.target.closest('[data-tour]')?.dataset.tour; if (b === 'next') Tour.next(); else if (b === 'prev') Tour.prev(); else if (b === 'close') Tour.stop(); });
+      Tour.card.addEventListener('click', e => { const b = e.target.closest('[data-tour]')?.dataset.tour; if (b === 'next') Tour.next(); else if (b === 'prev') Tour.prev(); else if (b === 'close') Tour.stop(); else if (b === 'never') { Tour.disable(true); Tour.stop(); UI.toast('Os tours automáticos foram desligados. Continuas a encontrá-los na bússola do topo.', { type: 'info', duration: 4200 }); } });
     }
-    const n = Tour.steps.length, last = i === n - 1;
-    Tour.card.classList.toggle('wide', !!step.wide);
-    Tour.card.innerHTML = `<div class="tour-top"><span class="tour-count">${Tour.steps.length > 1 ? `Passo ${i + 1} de ${n}` : 'Guia'}</span><button type="button" class="icon-button" data-tour="close" aria-label="Fechar o tour">${icon('close')}</button></div><h3>${esc(step.title)}</h3>${step.text ? `<p>${step.text}</p>` : ''}${step.html ? step.html() : ''}`
-      + `<div class="tour-dots" aria-hidden="true">${Tour.steps.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'past' : ''}"></i>`).join('')}</div><div class="tour-nav"><button type="button" class="button sm" data-tour="close">${last ? 'Fechar' : 'Saltar'}</button><span class="spacer"></span>${i ? '<button type="button" class="button sm" data-tour="prev">Anterior</button>' : ''}<button type="button" class="button primary sm" data-tour="next">${last ? 'Terminar' : 'Seguinte'}</button></div>`;
+    const n = Tour.steps.length, last = i === n - 1, welcome = !!step.welcome, auto = Tour.autoRun;
+    Tour.card.classList.toggle('wide', !!step.wide); Tour.card.classList.toggle('welcome', welcome);
+    const bar = n > 1 ? `<div class="tour-bar" role="progressbar" aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${i + 1}"><i data-w="${Math.round((i + 1) / n * 100)}"></i></div>` : '';
+    const head = welcome
+      ? `<div class="tour-hero"><span class="tour-logo">${XMARK}</span><h3>${esc(step.title)}</h3></div>`
+      : `<div class="tour-head">${H.tile(step.icon || (step.sel ? 'info' : 'compass'), 'info')}<div class="tour-titles"><h3>${esc(step.title)}</h3></div><button type="button" class="icon-button" data-tour="close" aria-label="Fechar o tour">${icon('close')}</button></div>`;
+    const feats = welcome ? `<ul class="tour-feats"><li>${icon('activity')}Monitorização ao vivo</li><li>${icon('globe')}Sites e domínios</li><li>${icon('shield-check')}Firewall e segurança</li><li>${icon('terminal')}Consola e ficheiros</li></ul>` : '';
+    const foot = welcome
+      ? `<div class="tour-actions"><button type="button" class="button primary" data-tour="next">Começar o tour · 2 min</button><button type="button" class="button ghost" data-tour="close">Agora não</button></div><button type="button" class="tour-never" data-tour="never">Não mostrar mais nenhum tour</button>`
+      : `<div class="tour-nav"><button type="button" class="button ghost sm" data-tour="close">${last ? 'Fechar' : 'Saltar tour'}</button><span class="spacer"></span>${n > 1 ? `<span class="tour-step">${i + 1} de ${n}</span>` : ''}${i ? '<button type="button" class="button sm" data-tour="prev">Anterior</button>' : ''}<button type="button" class="button primary sm" data-tour="next">${last ? 'Terminar' : 'Seguinte'}${last ? '' : icon('arrow-right')}</button></div><div class="tour-meta"><span><kbd>←</kbd><kbd>→</kbd> navegar · <kbd>Esc</kbd> sair</span>${auto ? '<button type="button" class="tour-never" data-tour="never">Não mostrar mais</button>' : ''}</div>`;
+    Tour.card.innerHTML = `${bar}<div class="tour-body">${head}${step.text ? `<p>${step.text}</p>` : ''}${step.html ? step.html() : ''}${feats}${foot}</div>`;
+    hydrate(Tour.card);
     Tour.place(true); Tour.card.querySelector('[data-tour="next"]')?.focus({ preventScroll: true });
   },
   next() { if (Tour.i >= Tour.steps.length - 1) { Tour.stop(); UI.toast('Tour concluído. Podes repeti-lo quando quiseres na bússola.', { type: 'success', duration: 2800 }); } else Tour.show(Tour.i + 1); },
@@ -238,6 +256,7 @@ const Tour = {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'icon-button tour-chip'; b.title = 'Explica esta janela'; b.setAttribute('aria-label', 'Explica esta janela'); b.innerHTML = icon('help');
     b.onclick = () => Tour.start(Tour.modalKey(dialog));
     head.querySelector('[data-close]')?.before(b);
+    Tour.auto(Tour.modalKey(dialog), 600);
   },
 
   /** Menu com todos os tours. */
@@ -250,8 +269,10 @@ const Tour = {
     ];
     const pages = Object.entries(TOURS).filter(([k]) => !k.startsWith('modal:') && !['global', 'glossary'].includes(k)).map(([k, t]) => [k, t.title]);
     const modals = [['modal:wizard', 'Assistentes (criar site, API, subdomínio…)'], ['modal:form', 'Formulários'], ['modal:firewall', 'Configuração recomendada da firewall'], ['modal:console', 'Abrir consola'], ['modal:job', 'Log de uma operação'], ['modal:files', 'Gestor de ficheiros']];
-    const h = UI.dialog({ title: 'Tour guiado', eyebrow: 'Aprende o painel', icon: 'compass', size: 'md', body: `<div class="tour-menu"><div class="tm-main">${rows.map(([k, t, d, i]) => `<button type="button" class="tm-item" data-tm="${k}">${H.tile(i, 'info', 'sm')}<span><strong>${esc(t)}</strong><small>${esc(d)}</small></span>${tick(k)}</button>`).join('')}</div><h4>Por página</h4><div class="tm-grid">${pages.map(([k, t]) => `<button type="button" class="tm-chip" data-tm="${k}">${esc(t)}${done[k] ? ' ✓' : ''}</button>`).join('')}</div><h4>Janelas e assistentes</h4><p class="muted">Dentro de qualquer janela há um botão <strong>?</strong> no canto superior. Aqui podes ver as explicações sem abrir a janela:</p><div class="tm-grid">${modals.map(([k, t]) => `<button type="button" class="tm-chip" data-tm="${k}">${esc(t)}${done[k] ? ' ✓' : ''}</button>`).join('')}</div></div>` });
+    const h = UI.dialog({ title: 'Tour guiado', eyebrow: 'Aprende o painel', icon: 'compass', size: 'md', body: `<div class="tour-menu"><div class="tm-main">${rows.map(([k, t, d, i]) => `<button type="button" class="tm-item" data-tm="${k}">${H.tile(i, 'info', 'sm')}<span><strong>${esc(t)}</strong><small>${esc(d)}</small></span>${tick(k)}</button>`).join('')}</div><h4>Por página</h4><div class="tm-grid">${pages.map(([k, t]) => `<button type="button" class="tm-chip" data-tm="${k}">${esc(t)}${done[k] ? ' ✓' : ''}</button>`).join('')}</div><h4>Preferências</h4><div class="tm-prefs"><label class="check"><span class="switch"><input type="checkbox" data-tm-auto ${Tour.off() ? '' : 'checked'}><span></span></span><span>Abrir os tours sozinho na primeira vez</span></label><button type="button" class="button sm" data-tm-reset>Ver todos outra vez</button></div><h4>Janelas e assistentes</h4><p class="muted">Dentro de qualquer janela há um botão <strong>?</strong> no canto superior. Aqui podes ver as explicações sem abrir a janela:</p><div class="tm-grid">${modals.map(([k, t]) => `<button type="button" class="tm-chip" data-tm="${k}">${esc(t)}${done[k] ? ' ✓' : ''}</button>`).join('')}</div></div>` });
+    h.el.addEventListener('change', e => { if (e.target.matches('[data-tm-auto]')) Tour.disable(!e.target.checked); });
     h.el.addEventListener('click', async e => {
+      if (e.target.closest('[data-tm-reset]')) { Tour.reset(); UI.toast('Os tours voltam a abrir sozinhos na primeira vez.', { type: 'success', duration: 2500 }); return; }
       const b = e.target.closest('[data-tm]'); if (!b) return; const key = b.dataset.tm;
       UI.closeAll(); await new Promise(r => setTimeout(r, 200));
       if (key.startsWith('modal:')) Tour.demoModal(key); else if (!['global', 'glossary'].includes(key) && App.page !== key) { App.go(key); await new Promise(r => setTimeout(r, 900)); Tour.start(key); } else Tour.start(key);
@@ -265,11 +286,17 @@ const Tour = {
     if (UI.stack.length) Tour.start(key);
   },
 
-  /** Primeira visita: oferece o tour sem o impor. */
+  /** Primeira entrada no painel: o tour abre logo, sem pedir licença. Cada página e cada janela abrem o seu uma única vez. */
   offer() {
     Tour.dot();
-    if (Tour.done().global || Tour.offered) return; Tour.offered = true;
-    setTimeout(() => UI.toast('Queres um tour de 2 minutos pelo painel? Também o encontras na bússola do topo.', { type: 'info', title: 'Bem-vindo', duration: 0, actions: [{ label: 'Fazer o tour', onClick: () => Tour.start('global') }, { label: 'Agora não', onClick: () => Tour.mark('global') }] }), 1500);
+    if (Tour.off()) return;
+    if (!Tour.done().global) setTimeout(() => { if (!Tour.active && !Tour.done().global && !Tour.off()) Tour.start('global', { auto: true }); }, 600);
+  },
+  /** Chamado depois de cada navegação: abre o tour da página na primeira visita. */
+  page() {
+    const key = Tour.pageKey(); if (!key || key === 'global') return;
+    if (!Tour.done().global) return;                    // primeiro o tour geral
+    Tour.autoRun = true; Tour.auto(key, 900);
   },
 };
 

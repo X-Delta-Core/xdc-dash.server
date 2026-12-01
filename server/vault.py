@@ -1,3 +1,4 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:3e15b618c964e3ef - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Cifra em repouso dos segredos guardados na base de dados (tokens GitHub e Cloudflare, palavras-passe SMTP,
 tokens do Telegram, segredos 2FA, credenciais de cópia externa).
 
