@@ -1,0 +1,94 @@
+<p align="right"><a href="CHANGELOG.md">🇵🇹 Português</a> · <b>🇬🇧 English</b></p>
+
+# Changelog
+
+XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is still evolving quickly and may change between versions. Numbers follow [SemVer](https://semver.org/): `0.MINOR.PATCH`. MINOR goes up for new features or changes worth your attention, PATCH for fixes. **1.0** arrives once the installer and updates are validated on several distributions.
+
+The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
+
+## 0.5.0 · 2026-12-01
+
+**Languages**
+- The interface is now available in **Portuguese, English, Spanish, French and German** (*Settings → General*). Translation happens in the browser from a small table (`web/i18n.js`): no extra requests, no libraries and no load on the server. Text not yet translated stays in Portuguese.
+
+**Guided tour**
+- The tour now appears **above everything**, including inside dialogs (it used to be clipped and misformatted).
+- Each page's tour now walks through **all of its sub-pages**: Server (CPU, memory, storage, network, processes, system, tuning, maintenance, tasks, access, uptime), Network and firewall, Containers, Services and Settings.
+
+**Interface**
+- *Maintenance*: the restart-server card was redesigned (it used to render misformatted) and explains what happens.
+- Tour cards use the same glass material as the rest of the panel.
+- The new-version notice uses glass and lays out properly on phones (the title used to break one word per line).
+- Audit of all 38 pages and sub-pages in dark, light, 1280 px and 390 px: no overflow, no console errors and touch targets of 24 px or more.
+
+**Documentation**
+- `README`, `CONTRIBUTING` and `CHANGELOG` in Portuguese and English, with a language switch at the top of each, written for people visiting the repository.
+
+## 0.4.0 · 2026-12-01
+
+**Licence, authorship and contributions**
+- Own licence, the [XDC Source-Available License 1.0](LICENSE): free to use (also in companies), no modifying, reselling, redistributing or offering as a service. [NOTICE](NOTICE) with the trademarks.
+- `XDC-SIG` signature in every code file; the panel checks them at startup and does not start if they are missing. `scripts/sign.py` signs new files and `--check` verifies.
+- Contribution agreement ([CLA](CLA.md)) with a GitHub bot, [CONTRIBUTING](CONTRIBUTING.en.md), `CODEOWNERS` and automatic tests on every pull request.
+
+**Interface**
+- “Glass” design: ambient-light background, translucent cards, bars, dialogs and menus, capsule tabs, raised buttons and smooth page entry. Respects “reduce transparency” and “reduce motion”.
+- Setup and login screens redesigned: logo at the top with “X DELTA CORE” beside it, card in the centre, no scrolling on laptop or phone.
+- Audit of every page (dark, light, 1024 px and phone): button and text contrast, 24 px touch targets, network-interface cards no longer overflow, top breadcrumb with the tab name and ellipsis, brand editor on phone.
+- Footer and *Settings → Updates* show the version (`v0.4.0`) as well as the commit.
+
+**Backups and audit**
+- Encrypted, restorable panel backups (*snapshots*) and an automatic copy before every update.
+- *Export all (CSV)* in the audit log: full record (up to 100,000 rows), admins only, protected against spreadsheet formulas.
+
+**Installer and updates**
+- A single public command, no token: `curl -fsSL …/install.sh | sudo bash`. At the end it shows “TUDO PRONTO — DASHBOARD ATIVO” with the port-forwarding command filled in, the address to open and the setup key.
+- `--uninstall` removes the panel; `--uninstall --purge` also removes data, published sites and APIs, `xdc-*` and `xdcadmin` accounts, and cron, sudo, SSH, Fail2ban and kernel rules. It can be repeated without error and works via `curl | bash`.
+- Updates refuse versions without the author's signatures before touching any file, and also carry `LICENSE`, `NOTICE`, `CLA.md`, `CONTRIBUTING.md` and `CHANGELOG.md`.
+- Update extraction uses Python's safe filter (Python 3.14 compatible).
+
+**Fixes**
+- The *Maintenance* page no longer fails on large disks (`du` was slow and the page returned an error).
+- Environment file without same-line comments (systemd treated them as part of the value and the panel did not start).
+- Installer fixed for `curl | bash` and for servers without the panel installed.
+
+## 0.3.0 · 2026-12-01
+
+**Console and administration**
+- Browser **Console**: a real terminal (colours, `vim`, `htop`) with right-click copy and paste, and an SFTP-style file browser. Admins only, password required, audited, closes after 20 minutes without keystrokes.
+- **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images.
+- **Scheduled tasks** (cron) with plain-language schedules and a log of every run.
+- **SSH access:** key-only users and turning off password login with anti-lockout safeguards.
+- **Uptime:** site and port monitor with email or Telegram alerts.
+
+**Security and guides**
+- The panel only opens through an SSH tunnel by default (direct access optional, with password).
+- Dedicated Linux console account (`xdcadmin`), no password and no SSH login.
+- Automatic installation of Node.js, Nginx, PHP and Docker according to the project type.
+- Performance and security tuning with profiles, editable values and the recommended value next to the current one; firewall with a **recommended setup** and an A–D grade.
+- Operation errors explained with the real cause and what to do.
+- Complete **guided tour** of the panel and a “?” button in dialogs.
+- GitHub repository picked from a list; one-command install with a setup key.
+
+**Fixes:** services without `MainPID`, loopback addresses classified as local, permission and path regressions on Linux, test-VM script resumes existing VMs.
+
+## 0.2.0 · 2026-11-30
+
+- **Users and roles** (admin, operator, read-only) and code-based **2FA**.
+- Secrets encrypted at rest (tokens, SMTP passwords, 2FA secrets); the key lives outside the database.
+- **GitHub:** connect your account via OAuth, encrypted stored accounts and repository picking.
+- **Projects:** Python and Docker Compose, manual file upload and access by IP and port (asking about the firewall) as well as by domain.
+- **Databases:** explorer, SQL, users, scheduled backups with retention and restore (PostgreSQL and MariaDB).
+- **Containers** and Compose stacks with ready-made templates; UFW and firewalld firewall, Fail2ban and blocked IPs.
+- Hardware and temperature monitoring, email and Telegram alerts, file manager, project-creation wizard.
+- `dev-vm.ps1` script to create an Ubuntu test VM on Hyper-V.
+
+## 0.1.0 · 2026-11-30
+
+First version of the panel.
+- Real-time overview (CPU, memory, disk, network), smooth charts and a server page with processes, services and logs.
+- **Sites and apps** from GitHub (static, Node.js and PHP): atomic-rollback releases, automatic deploy via signed webhook, environment variables, isolated system users and root-free builds.
+- **Protected APIs** with keys, scopes, limits and isolation.
+- **Domains and SSL:** main domain, subdomains, Cloudflare and Let's Encrypt.
+- **Panel updates** from the repository, with backup, startup test and automatic rollback.
+- Idempotent `install.sh` installer (systemd service, Python environment, data in `/var/lib/xdc-panel`), build-free interface, HttpOnly cookie, CSRF, rate-limited attempts and an audited operation queue.

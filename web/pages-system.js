@@ -98,6 +98,7 @@ const SettingsTabs = {
   async geral() {
     const g = await api('/settings/general', { force: true });
     return `<section class="panel pad stack"><div><h2>Preferências gerais</h2><p class="muted">Aplicam-se a todo o painel.</p></div><form class="form-grid" id="general-form">`
+      + I18n.field()
       + `<label class="field">Email para certificados HTTPS<input name="acme_email" type="email" value="${esc(g.acme_email)}" placeholder="admin@xdeltacore.com"><span class="help">Usado pelo Let’s Encrypt em subdomínios, APIs e domínios ligados.</span></label>`
       + `<label class="field">Duração da sessão<select name="session_hours">${[2, 4, 8, 12, 24].map(h => `<option value="${h}" ${g.session_hours === h ? 'selected' : ''}>${h} horas</option>`).join('')}</select><span class="help">Aplica-se a novos inícios de sessão.</span></label>`
       + `<div class="wide row end">${H.btn('Guardar', 'general-save', 'check', 'primary')}</div></form></section>`

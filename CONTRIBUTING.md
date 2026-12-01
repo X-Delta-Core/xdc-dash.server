@@ -1,6 +1,8 @@
+<p align="right"><b>🇵🇹 Português</b> · <a href="CONTRIBUTING.en.md">🇬🇧 English</a></p>
+
 # Contribuir para o XDC Control
 
-O código é público para qualquer pessoa o ler e usar, mas **nada entra sem a aprovação do autor**.
+O código é público para qualquer pessoa o ler e usar, mas **nada entra sem a aprovação do autor**. Obrigado por quereres ajudar.
 
 ## Como funciona
 
@@ -16,5 +18,6 @@ O código é público para qualquer pessoa o ler e usar, mas **nada entra sem a 
 - Não removas nem alteres as linhas `XDC-SIG` do cabeçalho dos ficheiros nem a verificação de integridade. Os ficheiros novos recebem o cabeçalho com `python scripts/sign.py`.
 - Segurança: não abras issues públicas com vulnerabilidades. Escreve ao autor por mensagem privada no GitHub.
 - Sem dependências novas sem discussão prévia; o painel é leve de propósito.
+- Queres acrescentar um idioma? Acrescenta uma coluna à tabela em `web/i18n.js`; o que faltar fica em português.
 
 O autor não é obrigado a aceitar nenhuma contribuição.

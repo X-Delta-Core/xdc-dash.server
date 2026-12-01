@@ -1,0 +1,181 @@
+<p align="right"><a href="README.md">🇵🇹 Português</a> · <b>🇬🇧 English</b></p>
+
+# XDC Control
+
+**A management panel for Linux servers, installed on the machine itself.** Watch your server in real time, deploy sites and apps straight from GitHub, manage domains and HTTPS, databases, containers and the firewall, and even open a terminal and a file browser in your browser — all in a lightweight interface that never changes anything without your confirmation.
+
+![Panel overview](docs/screenshots/01-visao-geral.jpg)
+
+> **Status: version 0.5 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.en.md).
+
+## Install (one command)
+
+**Requirements:** a Linux server with **systemd**, **Python 3.11 or newer** and a user with `sudo`. Tested on **Ubuntu Server 24.04** (in a VM and in the automated GitHub tests). The installer also prepares Debian, Fedora/RHEL/Rocky/Alma, Arch and Alpine, but those are not validated yet: if you try one, please tell us how it went.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
+```
+
+> No tokens or accounts needed: the repository is public.
+
+The installer installs the dependencies, creates the Python environment, registers the `xdc-panel` service, creates the **console Linux account** (`xdcadmin`, with sudo, no password and no SSH login), applies safe system optimisations and checks that the panel responds. If an update fails, it **restores the previous version by itself**. At the end it prints **“TUDO PRONTO — DASHBOARD ATIVO”** (all ready) with the installed version, the port-forwarding command already filled in (user and server IP), the address to open and the **setup key**.
+
+### Open the panel (port forwarding)
+
+For security the panel **only opens through an SSH tunnel**. It is not reachable from the network without the tunnel.
+
+1. On **your computer** open a terminal and run (leave it open):
+
+   ```bash
+   ssh -L 8095:127.0.0.1:8095 USER@SERVER-IP
+   ```
+
+2. Open **http://127.0.0.1:8095** in your browser.
+3. On the **setup screen** paste the setup key and create the administrator. The key is then deleted and the screen never appears again. To see it again before creating the administrator: `sudo cat /var/lib/xdc-panel/setup-token`.
+
+![First setup](docs/screenshots/00-instalacao.jpg)
+
+Prefer to open the panel directly, without a tunnel? In **Settings → Security → Panel access** choose *Direct access* (it asks for your password). Login is always required, and HTTPS plus restricting your IP in the firewall is recommended.
+
+### Read token (private repositories only)
+
+If you use a private mirror or fork, create a read-only token: GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*, with *Only select repositories* and `Contents: Read-only`. The token is stored **encrypted** on the server, is only used for panel updates and never appears in the interface.
+
+### Useful commands
+
+| Situation | Command |
+|---|---|
+| **Install or update** (data, sites and settings stay intact) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
+| Pin a commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
+| Skip system optimisations | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
+| Another port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (first install only; afterwards edit `/etc/xdc-panel/panel.env`) |
+| Show the setup key (before creating the administrator) | `sudo cat /var/lib/xdc-panel/setup-token` |
+| Panel status | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
+| Remove the panel (keeps data and sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
+| **Remove everything** (server returns to its previous state) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
+
+`…/install.sh` is the full address from the first command. With the panel already installed you can also use the local file: `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall --purge`.
+
+`--purge` deletes the panel, its data, the sites and APIs it published (services, Nginx vhosts, `xdc-*` containers), the `xdc-*` and `xdcadmin` accounts, and the cron, sudo, SSH, Fail2ban and kernel settings it wrote. Packages (Nginx, Docker, PHP, Node…) and the firewall stay; to reset the firewall: `sudo ufw reset`.
+
+## What it does
+
+| Area | Features |
+|---|---|
+| **Overview** | CPU, memory, disk, network and load in smooth animated charts, alerts and recent activity. |
+| **Server** | Summary, CPU, memory, storage, network, processes, temperature, hardware and performance **Tuning**. Plus **Maintenance**, **Scheduled tasks**, **SSH access** and **Uptime**. Restart or shut down the server. |
+| **Sites and apps** | Static, Node.js, PHP, Python and Docker Compose from GitHub (or uploaded files). Detects the type, installs what is missing (Node.js, Nginx, PHP, Docker), releases with rollback, automatic deploys, environment variables, logs. Reach them by domain, subdomain or IP + port. |
+| **Protected APIs** | Gateway with keys, scopes, rate limits and per-user isolation. |
+| **Databases** | PostgreSQL and MariaDB: explorer, SQL, scheduled backups with retention and off-site copy, restore and users. |
+| **Containers and services** | Docker, Compose stacks with ready-made templates (PostgreSQL, MariaDB, Redis, Uptime Kuma); systemd services, catalog and system updates. |
+| **Domains and SSL** | Main domain (Cloudflare or wildcard), subdomains in one step, Let's Encrypt and wildcard. |
+| **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
+| **Console** | A real terminal and an SFTP-style file browser. |
+| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, and the **interface language** (Português, English, Español, Français, Deutsch). |
+
+### Languages
+
+The interface is available in **Portuguese, English, Spanish, French and German**. Change it in **Settings → General**; the choice is stored in your browser and costs the server nothing (translation happens in the browser from a small built-in table). Anything not translated yet appears in Portuguese.
+
+### Live charts
+
+Curves are smooth, with gradient, grid and axes. When a new sample arrives the curve **slides** left and the tip grows, like a real-time monitor, without reloading or flicker.
+
+### Performance and security tuning
+
+Ready-made profiles (Balanced, Sites and APIs, Databases, Maximum security), search, filters and **values editable with a slider**. Each setting shows the current and recommended value, applies without a reboot and can be reverted individually.
+
+![Server tuning](docs/screenshots/02-ajustes.jpg)
+
+### Firewall with recommended setup
+
+A grade from A to D, the state of each layer (firewall, policy, SSH, panel, Fail2ban, ports and kernel) and recommendations by category. SSH is always guaranteed before blocking is enabled, and the panel refuses rules that would lock you out.
+
+![Recommended firewall setup](docs/screenshots/04-firewall-recomendada.jpg)
+
+### Console: terminal and SFTP
+
+A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and paste on right-click**. It asks for your password, opens as root or another user, is audited and closes by itself after 20 minutes without keystrokes. The **Files** tab browses every folder, creates folders, uploads, downloads, renames and deletes.
+
+![Server console](docs/screenshots/10-consola.jpg)
+
+![Server files](docs/screenshots/11-ficheiros.jpg)
+
+### Maintenance, scheduled tasks, SSH access and uptime
+
+| | |
+|---|---|
+| ![Maintenance](docs/screenshots/05-manutencao.jpg) **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images. | ![Scheduled tasks](docs/screenshots/06-tarefas.jpg) **Scheduled tasks:** cron with plain-language schedules and a log of every run. |
+| ![SSH access](docs/screenshots/07-acessos.jpg) **SSH access:** key-only users and turning off password login with anti-lockout safeguards. | ![Uptime](docs/screenshots/08-disponibilidade.jpg) **Uptime:** site and port monitor with email or Telegram alerts. |
+
+### Panel access security
+
+![Panel access](docs/screenshots/09-acesso-painel.jpg)
+
+### Guided tour
+
+The compass button opens a **complete tour**: the whole panel, every page and sub-page, and every dialog (wizards, forms, firewall, console, operation log), with an animated highlight and an explanation of each button, icon and colour. Inside any dialog a **?** button explains what you are looking at.
+
+![Guided tour](docs/screenshots/12-tour.jpg)
+
+## Panel backups
+
+In **Settings → Panel backups** you create, download and restore copies of the panel database (accounts, settings, projects, domains), the encryption key and, optionally, the sites' shared files. They can be password-protected (encrypted). A copy is made automatically before every panel update and the 8 most recent are kept.
+
+## Panel updates
+
+The panel checks the public repository every few minutes, with no token or account (it uses ETag to save the GitHub rate limit). When there are new commits, **Panel update available** appears with the list of changes. When you accept:
+
+1. it downloads the exact commit and **refuses it if the author's signatures are missing**, touching nothing that is running;
+2. it copies the panel data and backs up the code;
+3. it replaces only `server/`, `web/`, `scripts/` and the licence and documentation files;
+4. it installs new dependencies, tests startup, restarts, and **if anything fails it restores the backup by itself**.
+
+**Data, sites, domains, databases and settings are never touched.** In *Settings → Panel updates* you can pick the channel (branch), require commits with a GitHub-verified signature, roll back to a previous version with one click or, on the server, run the install command again, which does the same.
+
+During the 0.x phase the panel follows the `main` branch: each accepted commit is a new version (the number shows in the footer and in *Settings → Panel updates*). Updating from the panel does not change the systemd unit or `panel.env`; if a version changes them, the [CHANGELOG](CHANGELOG.en.md) says so and you only need to run the install command again.
+
+## Configuration
+
+File `/etc/xdc-panel/panel.env` (then: `sudo systemctl restart xdc-panel`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `XDC_PORT` | `8095` | Panel port. |
+| `XDC_BIND` | `0.0.0.0` | Listen address. Real access is controlled in Settings → Security (SSH tunnel only by default). |
+| `XDC_ORIGIN` / `XDC_SECURE_COOKIE` | — / `0` | To publish behind HTTPS (`scripts/nginx-panel.conf.example`). |
+| `XDC_DATA` | `/var/lib/xdc-panel` | Panel data (0700). |
+| `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Managed folders. |
+| `XDC_PUBLIC_IPS` | detected | Public IP, if behind NAT. |
+
+## Security
+
+- By default it only answers over an **SSH tunnel**; direct access is optional and requires your password.
+- HttpOnly cookie, CSRF, rate-limited attempts, 2FA and roles (admin, operator, read-only). Console, server files and restart are admin-only.
+- Commands are always argument lists (never a shell) and operations go through an audited queue. In *Settings → Audit log* you can export the full record (CSV) to keep off the server.
+- Per-version list of changes in [CHANGELOG.en.md](CHANGELOG.en.md).
+- Sites and APIs run as isolated system users; builds never run as root.
+- Tokens, SMTP passwords and 2FA secrets are encrypted at rest; the key lives outside the database.
+- Operation errors are explained with the real cause and what to do.
+
+## Development
+
+```bash
+git clone https://github.com/X-Delta-Core/xdc-dash.server.git && cd xdc-dash.server
+python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m uvicorn server.app:app --port 8095
+python -m unittest discover -s tests
+```
+
+If you add code files in a contribution, run `python scripts/sign.py` to give them the signature (`--check` only verifies). On Windows the panel shows real data from the computer; Linux operations (console, firewall, cron…) are unavailable. Layout: `server/` (FastAPI), `web/` (HTML, CSS and JS with no build; `xdc.css` + `glass.css` are the design, `i18n.js` the languages), `scripts/` (installer, systemd unit, Nginx example, test VM, `sign.py`), `tests/`, `docs/` (images for this README), `.github/` (CODEOWNERS and automatic tests/CLA).
+
+## Licence and authorship
+
+The code is **public for anyone to read and use for free**, including inside a company, under the [XDC Source-Available License 1.0](LICENSE). It is not open source: it **may not be modified, resold, redistributed or offered as a service**, and the author's signatures may not be removed.
+
+- Every code file carries an `XDC-SIG` signature and the panel checks them at startup; without them it **does not start**.
+- Want to propose an improvement? Open a *pull request*: sign the [CLA](CLA.md) once (a bot asks for it in the PR itself), the tests run automatically and the PR stays pending until the author reviews and accepts it (see [CONTRIBUTING.en.md](CONTRIBUTING.en.md)).
+- “X Delta Core”, “XDC”, “XDC Control” and the logo identify this product and may not be used for another.
+
+© 2026 X Delta Core · author: [@Leonwardo](https://github.com/Leonwardo).

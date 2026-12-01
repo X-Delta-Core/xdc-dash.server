@@ -1,8 +1,28 @@
+<p align="right"><b>🇵🇹 Português</b> · <a href="CHANGELOG.en.md">🇬🇧 English</a></p>
+
 # Alterações
 
 O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. O número segue [SemVer](https://semver.org/lang/pt-BR/): `0.MINOR.PATCH`. Sobe o MINOR quando há funcionalidades novas ou mudanças que merecem atenção, o PATCH nas correções. A versão **1.0** chega quando o instalador e as atualizações estiverem validados em várias distribuições.
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
+
+## 0.5.0 · 2026-12-01
+
+**Idiomas**
+- A interface passa a existir em **português, inglês, espanhol, francês e alemão** (*Definições → Geral*). A tradução é feita no navegador a partir de uma tabela pequena (`web/i18n.js`): sem pedidos extra, sem bibliotecas e sem peso no servidor. O que ainda não estiver traduzido fica em português.
+
+**Tour guiado**
+- O tour já aparece **por cima de tudo**, também dentro de janelas (antes ficava cortado e desformatado).
+- O tour de cada página percorre agora **todas as subpáginas**: Servidor (CPU, memória, armazenamento, rede, processos, sistema, ajustes, manutenção, tarefas, acessos, disponibilidade), Rede e firewall, Containers, Serviços e Definições.
+
+**Interface**
+- *Manutenção*: o cartão de reiniciar o servidor foi redesenhado (antes aparecia desformatado) e explica o que acontece.
+- Janelas do tour com o mesmo material de vidro do resto do painel.
+- Aviso de nova versão em vidro e bem arrumado no telemóvel (antes o título partia-se uma palavra por linha).
+- Auditoria das 38 páginas e subpáginas em escuro, claro, 1280 px e 390 px: sem transbordos, sem erros na consola e com áreas de toque de 24 px ou mais.
+
+**Documentação**
+- `README`, `CONTRIBUTING` e `CHANGELOG` em português e inglês, com seletor de idioma no topo de cada um, e escritos para quem visita o repositório.
 
 ## 0.4.0 · 2026-12-01
 

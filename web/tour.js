@@ -45,6 +45,12 @@ const TOURS = {
       { sel: '.page-head', title: 'O servidor em detalhe', text: 'Nome, sistema operativo, kernel, IPs e há quanto tempo está ligado. Um aviso “Reinício pendente” aparece quando há atualizações que o exigem.' },
       { sel: '[data-action="power-open"]', side: 'bottom', title: 'Reiniciar o servidor', text: 'Reinicia ou desliga o servidor com a tua palavra-passe. Podes cancelar nos 5 segundos antes de arrancar. O painel espera e volta sozinho.' },
       { sel: '.tabs', side: 'bottom', title: 'Separadores', text: 'Resumo, CPU, memória, armazenamento, rede, processos, temperatura, hardware e ajustes, mais Manutenção, Tarefas agendadas, Acessos SSH e Disponibilidade.' },
+      { go: 'server/cpu', sel: '#content .panel', side: 'top', title: 'CPU', text: 'Uso total e por núcleo, carga média e os processos que mais consomem. Útil para perceber se o servidor está a ficar curto.' },
+      { go: 'server/memoria', sel: '#content .panel', side: 'top', title: 'Memória', text: 'RAM usada, em cache e livre, mais o swap. Cache alta é normal: o Linux usa a memória livre para acelerar o disco.' },
+      { go: 'server/armazenamento', sel: '#content .panel', side: 'top', title: 'Armazenamento', text: 'Discos e partições, espaço livre e velocidade de leitura e escrita.' },
+      { go: 'server/rede', sel: '#content .panel', side: 'top', title: 'Rede', text: 'Tráfego de entrada e saída por interface, em tempo real.' },
+      { go: 'server/processos', sel: '#content .panel', side: 'top', title: 'Processos', text: 'Lista dos processos a correr, ordenável por CPU ou memória. Útil para encontrar o que está a abrandar o servidor.' },
+      { go: 'server/sistema', sel: '#content .panel', side: 'top', title: 'Sistema', text: 'Versão do Linux, kernel, hardware, temperaturas e há quanto tempo o servidor está ligado.' },
       { go: 'server/ajustes', sel: '.tune-page .profiles', side: 'bottom', title: 'Ajustes de desempenho', text: 'Escolhe um perfil (Sites e APIs, Bases de dados, Segurança máxima…) e o painel seleciona os ajustes certos. Podes alterar valores com o slider antes de aplicar e reverter cada um depois.' },
       { sel: '.tune-score', side: 'right', title: 'Pontuação', text: 'Quantos ajustes recomendados já estão ativos. Quanto mais perto de 100, melhor afinado está o servidor.' },
       { go: 'server/manutencao', sel: '[data-action="ops-clean"]', side: 'left', title: 'Manutenção', text: 'Mostra o espaço por pasta e limpa caches, logs antigos e imagens Docker sem apagar dados dos teus sites.' },
@@ -76,11 +82,16 @@ const TOURS = {
     { sel: '[data-action="stack-new"]', side: 'left', title: 'Publicar stack', text: 'Escolhe um modelo pronto (PostgreSQL, MariaDB, Redis, Uptime Kuma) ou cola o teu docker-compose.yml. O painel valida e gera as palavras-passe.' },
     { sel: '#content .tabs', side: 'bottom', title: 'Separadores', text: 'Navega entre containers, stacks, imagens, volumes e redes.' },
     { sel: '[data-action="page-refresh"]', side: 'left', title: 'Atualizar', text: 'A página atualiza sozinha, mas podes forçar com este botão.' },
+    { go: 'containers/stacks', sel: '#content .panel', side: 'top', title: 'Stacks', text: 'Grupos de containers definidos num ficheiro Compose. Podes iniciar, parar e atualizar o grupo todo de uma vez.' },
+    { go: 'containers/imagens', sel: '#content .panel', side: 'top', title: 'Imagens', text: 'Os modelos descarregados que dão origem aos containers. As que não usas podem ser apagadas para libertar espaço.' },
+    { go: 'containers/volumes', sel: '#content .panel', side: 'top', title: 'Volumes', text: 'Onde os containers guardam dados permanentes. Apagar um volume apaga os dados, por isso o painel pede confirmação.' },
+    { go: 'containers/redes', sel: '#content .panel', side: 'top', title: 'Redes', text: 'As redes virtuais que ligam containers entre si.' },
   ] },
   services: { title: 'Serviços', steps: [
     { sel: '.page-head', title: 'Serviços do sistema', text: 'Programas instalados no próprio servidor e geridos pelo systemd: Nginx, PostgreSQL, Redis, Fail2ban…' },
     { sel: '#content .notice', side: 'bottom', title: 'Serviço ou container?', text: 'Um serviço é mais leve e arranca com o servidor. Um container é isolado e fácil de remover. Para produção usa serviços; para experimentar usa containers.' },
     { sel: '#content .tabs', side: 'bottom', title: 'Instalados, catálogo e atualizações', text: 'Vê o que está a correr, instala novos componentes pelo catálogo e atualiza os pacotes do sistema. A lista atualiza sozinha quando termina.' },
+    { go: 'services/catalogo', sel: '#content .panel', side: 'top', title: 'Catálogo', text: 'Componentes prontos a instalar com um clique. O painel trata da instalação e mostra o progresso no log.' },
   ] },
   domains: { title: 'Domínios e SSL', steps: [
     { sel: '.page-head', title: 'Domínios e HTTPS', text: 'Liga o teu domínio uma vez e cria subdomínios num só passo: DNS, Nginx e certificado tratados pelo painel.' },
@@ -93,6 +104,11 @@ const TOURS = {
     { sel: '.statusbar', side: 'bottom', title: 'Pontuação de proteção', text: 'Quanto mais perto de 100, mais protegido. Cada recomendação pendente tira pontos.' },
     { sel: '[data-action="fw-rec-open"]', side: 'bottom', title: 'Configuração recomendada', text: 'O painel analisa portas, regras, SSH, painel, Fail2ban e kernel e propõe uma configuração segura. Escolhes o que aplicar; o SSH é sempre garantido primeiro.' },
     { sel: '#content .tabs', side: 'bottom', title: 'Separadores', text: 'Firewall, portas, Fail2ban, ligações e interfaces.' },
+    { go: 'network/fw', sel: '#content .panel', side: 'top', title: 'Firewall', text: 'As regras ativas e a política por omissão. Cada regra permite ou bloqueia uma porta, e o SSH fica sempre protegido.' },
+    { go: 'network/ports', sel: '#content .panel', side: 'top', title: 'Portas', text: 'O que está à escuta no servidor e se está exposto à internet ou só a este computador.' },
+    { go: 'network/f2b', sel: '#content .panel', side: 'top', title: 'Fail2ban', text: 'Bloqueia sozinho os IPs que falham o login várias vezes. Vês aqui os bloqueados e podes desbloquear.' },
+    { go: 'network/conn', sel: '#content .panel', side: 'top', title: 'Ligações', text: 'As ligações abertas neste momento, com origem, destino e estado.' },
+    { go: 'network/if', sel: '#content .panel', side: 'top', title: 'Interfaces', text: 'As placas de rede, os seus endereços IP e o tráfego de cada uma.' },
   ] },
   console: { title: 'Consola', steps: [
     { sel: '.page-head', title: 'Consola do servidor', text: 'Um terminal real no navegador e um navegador de ficheiros estilo SFTP. Só administradores, e tudo fica na auditoria.' },
@@ -104,7 +120,16 @@ const TOURS = {
   settings: { title: 'Definições', steps: [
     { sel: '.page-head', title: 'Definições', text: 'Preferências, marca, atualizações do painel, GitHub, segurança, logs, auditoria, tarefas e instalação.' },
     { sel: '#content .tabs, #content .settings-nav, #content nav', side: 'bottom', title: 'Secções', text: '<strong>Atualizações do painel</strong>: o painel avisa quando há versão nova e atualiza sem perder dados. <strong>Segurança</strong>: acesso só por túnel SSH, palavra-passe, 2FA e sessões. <strong>Auditoria</strong>: quem fez o quê.' },
+    { go: 'settings/geral', sel: '#content .panel', side: 'top', title: 'Geral e idioma', text: 'Nome do servidor, fuso horário e o <strong>idioma do painel</strong>. A alteração é imediata e fica guardada neste navegador.' },
+    { go: 'settings/aparencia', sel: '#content .panel', side: 'top', title: 'Aparência e marca', text: 'Tema claro ou escuro, cor de destaque e o nome que aparece no topo.' },
+    { go: 'settings/atualizacoes', sel: '#content .panel', side: 'top', title: 'Atualizações do painel', text: 'Mostra a versão instalada e quando há uma nova. Atualiza sem perder dados e volta atrás sozinho se algo falhar.' },
+    { go: 'settings/copias', sel: '#content .panel', side: 'top', title: 'Cópias do painel', text: 'Cópias de segurança dos dados do próprio painel, para restaurar se for preciso.' },
+    { go: 'settings/github', sel: '#content .panel', side: 'top', title: 'GitHub', text: 'Liga a tua conta para publicar repositórios privados e receber atualizações automáticas.' },
     { go: 'settings/seguranca', sel: '.access-card', side: 'bottom', title: 'Acesso ao painel', text: 'Por omissão o painel só abre por túnel SSH (port forwarding). Podes permitir acesso direto, mas o login é sempre pedido.' },
+    { go: 'settings/logs', sel: '#content .panel', side: 'top', title: 'Logs do sistema', text: 'As mensagens do sistema e dos serviços, para perceber o que correu mal.' },
+    { go: 'settings/auditoria', sel: '#content .panel', side: 'top', title: 'Auditoria', text: 'Registo de quem fez o quê e quando. Podes exportar tudo em CSV.' },
+    { go: 'settings/tarefas', sel: '#content .panel', side: 'top', title: 'Tarefas e operações', text: 'Histórico das operações do painel: deploys, instalações e atualizações.' },
+    { go: 'settings/instalacao', sel: '#content .panel', side: 'top', title: 'Instalação', text: 'Como o painel está instalado, comandos úteis e a opção de o remover.' },
   ] },
 
   /* ---------- janelas ---------- */
@@ -166,13 +191,14 @@ const Tour = {
   /** Inicia um tour. `key` é uma chave de TOURS. */
   async start(key, opts = {}) {
     const t = TOURS[key]; if (!t) return;
-    Tour.autoRun = !!opts.auto; Tour.stop(true); Tour.steps = t.steps; Tour.key = key; Tour.i = 0; Tour.active = true;
+    Tour.autoRun = !!opts.auto; Tour.stop(true); Tour.steps = t.steps; Tour.key = key; Tour.i = 0; Tour.active = true; Tour.home = location.hash.slice(1).split('?')[0];
     document.addEventListener('keydown', Tour.keys, true); window.addEventListener('resize', Tour.place); document.addEventListener('scroll', Tour.place, true);
     await Tour.show(0);
   },
   stop(silent) {
     if (!Tour.active) return;
     Tour.active = false; document.removeEventListener('keydown', Tour.keys, true); window.removeEventListener('resize', Tour.place); document.removeEventListener('scroll', Tour.place, true);
+    Tour.host?.classList.remove('tour-on'); Tour.host = null;
     Tour.layer?.remove(); Tour.layer = Tour.hole = Tour.card = null;
     if (!silent) Tour.mark(Tour.key);
   },
@@ -188,12 +214,18 @@ const Tour = {
   async show(i) {
     const step = Tour.steps[i]; if (!step) { Tour.stop(); return; }
     Tour.i = i;
-    if (step.go) { const here = location.hash.slice(1).split('?')[0]; if (here !== step.go) { App.go(step.go); await new Promise(r => setTimeout(r, 350)); } }
+    if (!UI.stack.length) {
+      /* a rota deste passo: a do último `go` até aqui ou, antes de qualquer `go`, a página onde o tour começou */
+      let route = Tour.home; for (let k = i; k >= 0; k--) if (Tour.steps[k].go) { route = Tour.steps[k].go; break; }
+      const here = location.hash.slice(1).split('?')[0];
+      if (route && here !== route) { App.go(route); await new Promise(r => setTimeout(r, 450)); }
+    }
     await Tour.waitFor(step);
     if (!Tour.active) return;
     const host = UI.stack.at(-1)?.el || document.body;
     if (!Tour.layer || Tour.host !== host) {
-      Tour.layer?.remove(); Tour.host = host;
+      Tour.host?.classList.remove('tour-on'); Tour.layer?.remove(); Tour.host = host;
+      host.classList.add('tour-on');   /* a janela deixa de ser “contentor” do fixed (sem blur/transform) para o tour ficar por cima de tudo */
       Tour.layer = document.createElement('div'); Tour.layer.className = 'tour-layer'; Tour.layer.setAttribute('role', 'dialog'); Tour.layer.setAttribute('aria-label', 'Tour guiado');
       Tour.layer.innerHTML = '<div class="tour-hole"></div><div class="tour-card" tabindex="-1"></div>';
       host.append(Tour.layer); Tour.hole = $('.tour-hole', Tour.layer); Tour.card = $('.tour-card', Tour.layer);
