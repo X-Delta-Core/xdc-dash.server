@@ -75,7 +75,7 @@ def gh(path, token=None, params=None, timeout=12, headers=None):
     return r
 
 
-def add_credential(label, token):
+def add_credential(label, token, purpose=None):
     token = (token or '').strip()
     if not re.fullmatch(r'(gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{40,255})', token):
         raise ValueError('Token GitHub inválido: usa um fine-grained token (github_pat_…) ou um token clássico (ghp_…).')
@@ -88,7 +88,7 @@ def add_credential(label, token):
         rows = credentials()
         rows.append({'id': cid, 'label': (label or user.get('login') or 'GitHub')[:60], 'login': user.get('login'), 'avatar': user.get('avatar_url'),
                      'scopes': r.headers.get('x-oauth-scopes', ''), 'kind': 'fine-grained' if token.startswith('github_pat_') else 'classic',
-                     'expires': r.headers.get('github-authentication-token-expiration'), 'created': time.time()})
+                     'expires': r.headers.get('github-authentication-token-expiration'), 'created': time.time(), 'purpose': purpose})
         store.set_setting('git:token:' + cid, token)
         store.set_setting('git:credentials', rows)
     store.audit('git.credential.added', f"{user.get('login')} · {cid}")
@@ -401,7 +401,11 @@ def panel_status(force=False):
         store.set_setting('panel:status', out)
     caps = system.capabilities()
     dismissed = store.setting('panel:dismissed')
-    return {**out, 'config': {k: cfg[k] for k in ['repository', 'branch', 'credential', 'auto_check', 'interval', 'require_verified']},
+    hidden = any(c['id'] == cfg.get('credential') and c.get('purpose') == 'panel' for c in credentials())
+    shown = {k: cfg[k] for k in ['repository', 'branch', 'credential', 'auto_check', 'interval', 'require_verified']}
+    if hidden:
+        shown['credential'] = None
+    return {**out, 'config': {**shown, 'credential_hidden': hidden},
             'dismissed': bool(out.get('latest')) and dismissed == out['latest']['sha'],
             'can_apply': bool(caps['privileged'] and caps['systemd']), 'root': str(PANEL_ROOT), 'backups': panel_backups()}
 

@@ -75,10 +75,10 @@ async def usage_flusher():
 
 async def maintenance():
     """Alertas por email/Telegram e backups agendados, avaliados uma vez por minuto."""
-    from . import alerts, backups
+    from . import alerts, backups, ops
     await asyncio.sleep(30)
     while True:
-        for job in (alerts.evaluate_once, backups.tick):
+        for job in (alerts.evaluate_once, backups.tick, ops.tick):
             try:
                 await asyncio.get_running_loop().run_in_executor(telemetry_pool, job)
             except Exception:
@@ -121,9 +121,43 @@ async def lifespan(app):
 app = FastAPI(title='XDC Server API', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
+def is_loopback(host):
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address((host or '').split('%')[0])
+    except ValueError:
+        return False
+    return ip.is_loopback or bool(getattr(ip, 'ipv4_mapped', None) and ip.ipv4_mapped.is_loopback)
+
+
+_access_cache = {'at': 0.0, 'value': True}
+
+
+def tunnel_only():
+    """True = o painel só responde por túnel SSH (loopback). Por omissão está ligado; o admin pode desligá-lo em Definições → Segurança."""
+    if os.environ.get('XDC_ALLOW_REMOTE') == '1':
+        return False
+    if time.time() - _access_cache['at'] > 2:
+        try:
+            _access_cache['value'] = (store.setting('panel:access', None) or {}).get('tunnel_only', True) is not False
+        except Exception:
+            _access_cache['value'] = True
+        _access_cache['at'] = time.time()
+    return _access_cache['value']
+
+
+TUNNEL_HELP = 'O painel só aceita ligações por túnel SSH (port forwarding). No teu computador corre: ssh -L 8095:127.0.0.1:8095 utilizador@IP-DO-SERVIDOR e abre http://127.0.0.1:8095'
+
+
 @app.middleware('http')
 async def security(request: Request, call_next):
     path = request.url.path
+    peer = request.client.host if request.client else ''
+    if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/'):
+        if path.startswith('/api/'):
+            return JSONResponse({'detail': TUNNEL_HELP, 'tunnel_required': True}, status_code=403)
+        from fastapi.responses import HTMLResponse
+        return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>XDC Control</title><body style="font-family:system-ui;background:#0b0c0f;color:#f2f4f0;display:grid;place-items:center;min-height:100vh;margin:0"><main style="max-width:560px;padding:24px"><h1 style="font-size:22px">Acesso só por túnel SSH</h1><p style="color:#9aa0aa;line-height:1.6">Por segurança, o painel não aceita ligações diretas pela rede.</p><pre style="background:#16181e;padding:14px;border-radius:10px;overflow:auto">ssh -L 8095:127.0.0.1:8095 utilizador@IP-DO-SERVIDOR</pre><p style="color:#9aa0aa">Com o túnel aberto, abre <b>http://127.0.0.1:8095</b> no teu computador.</p></main>', status_code=403)
     public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo', '/api/git/oauth/callback'} or path.startswith('/api/hooks/')
     if path.startswith('/api/') and not public:
         token = request.cookies.get('xdc_session', '')
@@ -204,7 +238,9 @@ def health():
 def auth_status(request: Request):
     token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
     sessions = store.query('SELECT csrf FROM sessions WHERE token=? AND expires>?', (token, time.time()))
-    return {'setup_required': not bool(store.query('SELECT id FROM users')), 'authenticated': bool(sessions), 'csrf': sessions[0]['csrf'] if sessions else None}
+    peer = request.client.host if request.client else ''
+    return {'setup_required': not bool(store.query('SELECT id FROM users')), 'authenticated': bool(sessions), 'csrf': sessions[0]['csrf'] if sessions else None,
+            'via_tunnel': is_loopback(peer), 'secure': request.url.scheme == 'https' or is_loopback(peer), 'tunnel_only': tunnel_only()}
 
 
 @app.post('/api/auth/setup')
@@ -269,6 +305,13 @@ def enqueue(kind, callback):
             except Exception as exc:
                 log(str(exc))
                 status = 'failed'
+                try:
+                    from . import explain
+                    tail = (store.query('SELECT log FROM jobs WHERE id=?', (job_id,)) or [{'log': ''}])[0]['log'][-6000:]
+                    info = explain.explain(str(exc), tail)
+                    log(explain.block(info) if info else '\n✗ A operação falhou.\nO erro técnico acima indica o motivo; se não for claro, copia o log e partilha-o.')
+                except Exception:
+                    pass
             store.execute('UPDATE jobs SET status=?,finished=? WHERE id=?', (status, time.time(), job_id))
             store.audit(kind + '.' + status, job_id)
     pool.submit(worker)
@@ -743,8 +786,8 @@ def logs(service: str = 'nginx'):
 
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
-from . import alerts, backups, containers, dbusers, files, githublink, hardware, netsec  # noqa: E402
-for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink):
+from . import alerts, backups, containers, dbusers, files, githublink, hardware, netsec, ops, terminal  # noqa: E402
+for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink, terminal, ops):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

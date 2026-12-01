@@ -1,7 +1,9 @@
 """Testes das funcionalidades adicionais: cofre de segredos, 2FA e vários administradores, firewalld, containers e Compose,
 utilizadores de bases de dados, gestor de ficheiros, backups agendados, alertas, sites Python/Docker e certificado wildcard."""
+import base64
 import hashlib
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -527,9 +529,16 @@ class GithubLinkTests(unittest.TestCase):
                       [{'name': 'ultimo', 'full_name': 'org/ultimo', 'owner': {'login': 'org'}, 'private': True, 'html_url': 'https://github.com/org/ultimo', 'default_branch': 'dev'}]]
         pages = iter(fake_pages)
         gl._repo_cache.clear()
-        with patch.object(gitops, 'gh', lambda path, token=None, params=None, timeout=12: type('R', (), {'status_code': 200, 'headers': {}, 'json': lambda self: next(pages)})()):
+        def fake_gh(path, token=None, params=None, timeout=12, headers=None):
+            body = [{'login': 'org'}] if path == '/user/orgs' else next(pages)
+            return type('R', (), {'status_code': 200, 'headers': {}, 'json': lambda self: body})()
+        with patch.object(gitops, 'gh', fake_gh):
             r = self.client.get(f'/api/git/repos?credential={cid}').json()
         self.assertEqual(r['total'], 101)
+        self.assertEqual(r['account']['private'], 51)
+        self.assertEqual(r['account']['owners'], {'octo': 100, 'org': 1})
+        self.assertEqual(r['account']['orgs'], ['org'])
+        self.assertTrue(r['account']['private_access'])
         self.assertEqual(self.client.get(f'/api/git/repos?credential={cid}&q=ultimo').json()['repos'][0]['full_name'], 'org/ultimo')
         self.assertEqual(self.client.get('/api/git/repos?credential=inexistente').status_code, 400)
         gitops.delete_credential(cid)
@@ -787,6 +796,379 @@ class LinuxRegressionTests(unittest.TestCase):
         with patch.object(features.psutil, 'net_connections', lambda kind='inet': conns):
             by_port = {p['port']: p['exposure'] for p in features.ports()}
         self.assertEqual(by_port, {53: 'local', 5432: 'local', 631: 'local', 8095: 'public'})
+
+
+class RepoAccessTests(unittest.TestCase):
+    def test_limited_accounts_are_flagged_and_panel_credential_is_marked(self):
+        from server import githublink as gl, gitops
+        rows = [{'name': 'a', 'full_name': 'u/a', 'owner': 'u', 'private': False}]
+        store.set_setting('git:credentials', [{'id': 'aaaaaaaaaaaa', 'label': 'Conta', 'login': 'u', 'kind': 'classic', 'scopes': 'read:org', 'purpose': None},
+                                              {'id': 'bbbbbbbbbbbb', 'label': 'Atualizações do painel', 'login': 'u', 'kind': 'fine-grained', 'scopes': '', 'purpose': 'panel'}])
+        try:
+            with patch.object(gitops, 'token_for', lambda c: 'tok'), patch.object(gitops, 'gh', lambda *a, **k: type('R', (), {'status_code': 200, 'headers': {}, 'json': lambda self: []})()):
+                self.assertFalse(gl.account_info('aaaaaaaaaaaa', rows)['private_access'])      # sem o âmbito «repo» não vê privados
+                self.assertFalse(gl.account_info('bbbbbbbbbbbb', rows)['private_access'])      # fine-grained sem privados
+                rows.append({'name': 'p', 'full_name': 'u/p', 'owner': 'u', 'private': True})
+                self.assertTrue(gl.account_info('bbbbbbbbbbbb', rows)['private_access'])
+                self.assertEqual(gl.account_info('bbbbbbbbbbbb', rows)['purpose'], 'panel')
+        finally:
+            store.set_setting('git:credentials', [])
+
+    def test_bootstrap_marks_the_update_credential(self):
+        from server import bootstrap, gitops
+        fake = type('R', (), {'status_code': 200, 'headers': {'x-oauth-scopes': ''}, 'json': lambda self: {'login': 'dono', 'avatar_url': ''}})()
+        try:
+            with patch.object(gitops, 'gh', lambda *a, **k: fake):
+                cred = bootstrap.run('github_pat_' + 'b' * 60, 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'main')
+            self.assertEqual(cred['purpose'], 'panel')
+        finally:
+            store.set_setting('panel:update', {})
+            store.set_setting('git:credentials', [])
+
+
+class PanelLockoutTests(unittest.TestCase):
+    """Uma recomendação de firewall nunca pode fechar a porta pela qual o administrador está ligado."""
+
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def recs_for(self, client_ip):
+        from server import features
+        request = type('Req', (), {'client': type('C', (), {'host': client_ip})()})()
+        public = [{'port': 8095, 'proto': 'TCP', 'process': 'python', 'address': '0.0.0.0', 'exposure': 'public'}]
+        fw = {'engine': 'ufw', 'active': False, 'rules': [], 'defaults': {}, 'ssh_port': 22}
+        with patch.object(features, 'firewall', lambda: fw), patch.object(features, 'ports', lambda: public), patch.object(features.shutil, 'which', lambda n: None):
+            return {r['id']: r for r in features.firewall_recommendations(request)['recommendations']}
+
+    def test_lan_or_public_admin_gets_allow_from_own_ip_never_a_blanket_deny(self):
+        for ip in ('192.168.1.50', '203.0.113.9', '10.0.0.4'):
+            rec = self.recs_for(ip)['panel']
+            self.assertEqual((rec['rule']['action'], rec['rule']['source']), ('allow', ip), ip)
+            self.assertTrue(rec.get('then_deny'))
+
+    def test_tunnel_admin_may_close_the_port(self):
+        rec = self.recs_for('127.0.0.1')['panel']
+        self.assertEqual((rec['rule']['action'], rec['rule']['source']), ('deny', 'any'))
+        self.assertFalse(rec.get('then_deny'))
+
+    def test_manual_rule_that_would_lock_out_is_refused(self):
+        from server import features
+        with patch.object(features, 'fw_engine', lambda: 'ufw'), patch.object(features.system, 'require_linux', lambda: None):
+            r = self.client.post('/api/firewall/rules', json={'action': 'deny', 'port': '8095/tcp', 'source': 'any'}, headers=self.headers)
+        self.assertIn(r.status_code, (200, 400))
+        # o TestClient liga-se como «testclient», não como loopback: a regra tem de ser recusada
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('painel', r.json()['detail'])
+
+
+class TunnelOnlyTests(unittest.TestCase):
+    def test_remote_peers_are_refused_unless_explicitly_allowed(self):
+        from server import app as module
+        for host in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+            self.assertTrue(module.is_loopback(host), host)
+        for host in ('192.168.1.50', '203.0.113.9', 'testclient', ''):
+            self.assertFalse(module.is_loopback(host), host)
+        with patch.dict(os.environ, {'XDC_ALLOW_REMOTE': '0'}):
+            module._access_cache['at'] = 0
+            with TestClient(module.app) as remote:
+                r = remote.get('/api/health')
+                self.assertEqual(r.status_code, 403)
+                self.assertTrue(r.json()['tunnel_required'])
+                self.assertIn('ssh -L 8095:127.0.0.1:8095', r.json()['detail'])
+                page = remote.get('/')
+                self.assertEqual(page.status_code, 403)
+                self.assertIn('túnel SSH', page.text)
+        with TestClient(module.app) as allowed:  # XDC_ALLOW_REMOTE=1 nos testes
+            self.assertEqual(allowed.get('/api/health').status_code, 200)
+
+
+    def test_admin_can_switch_tunnel_requirement_with_password(self):
+        from server import app as module
+        s = shared_session()
+        client, headers = s['client'], {'x-csrf-token': s['csrf']}
+        try:
+            self.assertTrue(client.get('/api/panel/access').json()['tunnel_only'] in {True, False})
+            bad = client.post('/api/panel/access', json={'tunnel_only': False, 'password': 'errada-errada-1'}, headers=headers)
+            self.assertEqual(bad.status_code, 403)
+            ok = client.post('/api/panel/access', json={'tunnel_only': False, 'password': 'a-test-password-1234'}, headers=headers)
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(store.setting('panel:access', {}), {'tunnel_only': False})
+            back = client.post('/api/panel/access', json={'tunnel_only': True}, headers=headers)
+            self.assertEqual(back.status_code, 200)
+            self.assertEqual(store.setting('panel:access', {}), {'tunnel_only': True})
+            status = client.get('/api/auth/status').json()
+            self.assertIn('via_tunnel', status)
+            self.assertIn('tunnel_only', status)
+        finally:
+            store.set_setting('panel:access', {})
+            module._access_cache['at'] = 0
+
+
+class HiddenPanelCredentialTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def test_update_credential_is_invisible_everywhere(self):
+        from server import gitops
+        store.set_setting('git:credentials', [{'id': 'aaaaaaaaaaaa', 'label': 'Atualizações do painel', 'login': 'dono', 'kind': 'fine-grained', 'scopes': '', 'purpose': 'panel'},
+                                              {'id': 'bbbbbbbbbbbb', 'label': 'Minha conta', 'login': 'dono', 'kind': 'classic', 'scopes': 'repo', 'purpose': None}])
+        store.set_setting('git:token:aaaaaaaaaaaa', 'github_pat_' + 'z' * 60)
+        store.set_setting('panel:update', {**gitops.PANEL_DEFAULT, 'credential': 'aaaaaaaaaaaa'})
+        try:
+            listed = self.client.get('/api/git/credentials').json()
+            self.assertEqual([c['id'] for c in listed], ['bbbbbbbbbbbb'])
+            self.assertNotIn('zzzz', json.dumps(listed))
+            self.assertEqual(self.client.get('/api/git/repos?credential=aaaaaaaaaaaa').status_code, 400)
+            cfg = self.client.get('/api/panel').json()['update']['config']
+            self.assertIsNone(cfg['credential'])
+            self.assertTrue(cfg['credential_hidden'])
+            raw = store.query("SELECT value FROM settings WHERE key='git:token:aaaaaaaaaaaa'")[0]['value']
+            self.assertNotIn('zzzz', raw)  # cifrado em repouso
+            # guardar o formulário das atualizações não apaga a credencial interna
+            self.client.post('/api/panel/config', json={'repository': gitops.PANEL_DEFAULT['repository'], 'branch': 'main', 'credential': None, 'auto_check': True, 'interval': 5, 'require_verified': False}, headers=self.headers)
+            self.assertEqual(gitops.panel_config()['credential'], 'aaaaaaaaaaaa')
+        finally:
+            store.set_setting('git:credentials', [])
+            store.set_setting('panel:update', {})
+
+
+class ExplainTests(unittest.TestCase):
+    def test_real_causes_are_named(self):
+        from server import explain
+        cases = {
+            'useradd: cannot create directory /home/xdc-xdc-secret-8d8ba2': 'utilizador isolado',
+            'fatal: could not read Username for https://github.com: terminal prompts disabled': 'recusou o acesso',
+            'npm ERR! code ERESOLVE\nnpm ERR! ERESOLVE unable to resolve dependency tree': 'Conflito de dependências',
+            'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory': 'sem memória',
+            'write error: No space left on device': 'disco está cheio',
+            'nginx: [emerg] unknown directive "listn" in /etc/nginx/conf.d/x.conf:3': 'Nginx recusou',
+            'bash: npm: command not found': 'Node.js não está instalado',
+            'Health check HTTP falhou. A release anterior será restaurada': 'não respondeu',
+            'Could not resolve host: github.com': 'Sem ligação',
+            'E: Could not get lock /var/lib/dpkg/lock-frontend': 'ocupado',
+        }
+        for text, expected in cases.items():
+            info = explain.explain(text)
+            self.assertIsNotNone(info, text)
+            self.assertIn(expected, info['title'] + info['cause'], text)
+            self.assertTrue(info['action'])
+        self.assertIsNone(explain.explain('algo totalmente desconhecido'))
+        self.assertIn('Detalhe técnico', explain.block(explain.explain('No space left on device'), 'df: cheio'))
+
+    def test_failed_jobs_get_a_reason_block_in_the_log(self):
+        from server import app as module
+        job = module.enqueue('teste.falha', lambda log: (_ for _ in ()).throw(RuntimeError('useradd: cannot create directory /home/xdc-x')))
+        for _ in range(40):
+            row = store.query('SELECT status, log FROM jobs WHERE id=?', (job['job_id'],))[0]
+            if row['status'] != 'queued' and row['status'] != 'running':
+                break
+            time.sleep(0.1)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('✗ Não foi possível criar o utilizador isolado', row['log'])
+        self.assertIn('O que fazer:', row['log'])
+        self.assertIn('useradd: cannot create directory', row['log'])  # o erro técnico continua no log
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_node_version_follows_engines(self):
+        from server import runtimes
+        pick = runtimes.pick_node_major
+        self.assertEqual([pick(s) for s in (None, '>=18', '^20', '20.x', '18 || 20', '<=20', '~18.1', '24', '*')], [22, 22, 20, 20, 20, 20, 18, 24, 22])
+
+    def test_projects_list_what_will_be_installed(self):
+        from server import runtimes
+        with patch.object(runtimes.shutil, 'which', lambda n: None), patch.object(runtimes, 'php_sockets', lambda: []):
+            self.assertEqual(runtimes.project_needs({'runtime': 'node'}), ['Nginx', 'Node.js'])
+            self.assertEqual(runtimes.project_needs({'runtime': 'static', 'build': 'npm'}), ['Nginx', 'Node.js'])
+            self.assertEqual(runtimes.project_needs({'runtime': 'php'}), ['Nginx', 'PHP-FPM'])
+            self.assertEqual(runtimes.project_needs({'runtime': 'docker'}), ['Nginx', 'Docker'])
+
+    def test_site_users_never_live_in_home(self):
+        from server import deploy
+        calls = []
+        with patch.object(deploy.system, 'run', lambda args, **k: calls.append(args) or ('' if args[0] != 'id' else (_ for _ in ()).throw(RuntimeError('no such user')))), \
+             patch.object(Path, 'mkdir', lambda *a, **k: None), patch.object(Path, 'chmod', lambda *a, **k: None):
+            deploy.ensure_user('xdc-teste-abc123')
+        useradd = next(c for c in calls if c[0] == 'useradd')
+        self.assertIn('--no-create-home', useradd)
+        self.assertNotIn('--create-home', useradd)
+        self.assertTrue(useradd[useradd.index('--home-dir') + 1].replace('\\', '/').startswith(str(deploy.HOMES).replace('\\', '/')))
+        self.assertFalse(any('/home/' in str(a) for a in useradd))
+
+
+class TuningAndFirewallDepthTests(unittest.TestCase):
+    def test_custom_values_are_validated_and_profiles_exist(self):
+        from fastapi import HTTPException
+        from server import hardware as hw
+        plan = hw.build_plan(read=lambda k: '60' if 'swappiness' in k else '', facts={'ram': 4 << 30, 'swap': 0, 'linux': True})
+        ids = {p['id'] for p in plan}
+        for profile in hw.PROFILES.values():
+            self.assertTrue(set(profile[3]) <= ids | {'bbr'}, profile[0])
+        self.assertEqual(hw.clean_values({'swappiness': '15'}, plan), {'swappiness': '15'})
+        for bad in ({'swappiness': '500'}, {'swappiness': 'abc'}, {'syncookies': '1'}, {'nope': '1'}):
+            with self.assertRaises(HTTPException):
+                hw.clean_values(bad, plan)
+        self.assertEqual(next(p for p in plan if p['id'] == 'swappiness')['range']['max'], 100)
+        self.assertTrue(hw._cmp('50', '100', '<='))
+        self.assertFalse(hw._cmp('100', '50', '<='))
+
+    def test_custom_value_reaches_the_sysctl_file(self):
+        from server import hardware as hw
+        with tempfile.TemporaryDirectory() as tmp, patch.object(hw, 'SYSCTL_FILE', Path(tmp) / '99.conf'), patch.object(hw.system, 'run', lambda *a, **k: ''):
+            plan = hw.build_plan(read=lambda k: '60', facts={'ram': 4 << 30, 'swap': 1, 'linux': True})
+            hw.apply_ids(['swappiness'], plan, lambda m: None, {'swappiness': '15'})
+            self.assertEqual(hw.read_managed().get('vm.swappiness'), '15')
+
+    def test_firewall_posture_and_categories(self):
+        from server import features
+        fake = {'engine': 'ufw', 'active': True, 'rules': [{'n': 1, 'to': '3306/tcp', 'action': 'ALLOW', 'from': 'Anywhere', 'comment': ''}, {'n': 2, 'to': '22/tcp', 'action': 'LIMIT', 'from': 'Anywhere', 'comment': ''}],
+                'defaults': {'incoming': 'deny', 'outgoing': 'allow'}, 'jails': [], 'logging': 'off'}
+
+        class Req:
+            client = type('c', (), {'host': '127.0.0.1'})()
+        with patch.object(features, 'firewall', lambda: fake), patch.object(features, 'ports', lambda: []), patch.object(features.shutil, 'which', lambda n: None):
+            out = features.firewall_recommendations(Req())
+        ids = {r['id']: r for r in out['recommendations']}
+        self.assertIn('unsafe-3306', ids)
+        self.assertEqual(ids['unsafe-3306']['level'], 'critical')
+        self.assertEqual(ids['unsafe-3306']['op'], 'remove')
+        self.assertIn('logging', ids)
+        self.assertEqual(ids['logging']['category'], 'Deteção')
+        self.assertIn(out['grade'], 'ABCD')
+        self.assertTrue(any(p['key'] == 'firewall' and p['state'] == 'ok' for p in out['posture']))
+        self.assertTrue(any(p['key'] == 'ports' and p['state'] == 'bad' for p in out['posture']))
+
+
+class ConsoleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def test_info_and_windows_refusal(self):
+        info = self.client.get('/api/terminal/info').json()
+        self.assertIn('supported', info)
+        if not info['supported']:
+            r = self.client.post('/api/terminal/sessions', json={'password': 'a-test-password-1234'}, headers=self.headers)
+            self.assertEqual(r.status_code, 409)
+
+    def test_wrong_password_cannot_open_a_console_or_reboot(self):
+        from server import terminal
+        with patch.object(terminal, 'supported', lambda: True):
+            r = self.client.post('/api/terminal/sessions', json={'password': 'errada-errada-1'}, headers=self.headers)
+            self.assertEqual(r.status_code, 403)
+        with patch.object(system, 'require_linux', lambda: None):
+            r = self.client.post('/api/power', json={'action': 'reboot', 'password': 'errada-errada-1'}, headers=self.headers)
+            self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.client.post('/api/power', json={'action': 'format', 'password': 'x'}, headers=self.headers).status_code, 400)
+
+    def test_viewer_roles_cannot_touch_the_console_or_server_files(self):
+        for role in ('viewer', 'operator'):
+            for method, path in (('GET', '/api/terminal/info'), ('POST', '/api/terminal/sessions'), ('POST', '/api/power'), ('GET', '/api/files/server/root'), ('DELETE', '/api/files/server/root')):
+                self.assertTrue(accounts.forbidden_for(role, method, path), (role, method, path))
+        self.assertIsNone(accounts.forbidden_for('admin', 'GET', '/api/terminal/info'))
+
+    def test_server_file_browser_lists_and_protects_system_folders(self):
+        r = self.client.get('/api/files/server/root?path=')
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(r.json()['used'])
+        for path in ('etc', 'usr', 'var'):
+            self.assertEqual(self.client.delete('/api/files/server/root', params={'path': path}, headers=self.headers).status_code, 400 if (Path('/') / path).exists() else 404)
+        with tempfile.TemporaryDirectory() as tmp:
+            rel = str(Path(tmp)).replace('\\', '/').split(':', 1)[-1].lstrip('/')
+            made = self.client.post('/api/files/server/root/mkdir', json={'path': rel, 'name': 'nova-pasta'}, headers=self.headers)
+            self.assertEqual(made.status_code, 200, made.text)
+            self.assertTrue((Path(tmp) / 'nova-pasta').is_dir())
+
+    @unittest.skipUnless(system.LINUX and hasattr(os, 'fork'), 'PTY só em Linux')
+    def test_real_terminal_roundtrip(self):
+        import base64
+        from server import terminal
+        opened = self.client.post('/api/terminal/sessions', json={'password': 'a-test-password-1234', 'user': os.environ.get('USER') or 'root', 'cols': 90, 'rows': 24}, headers=self.headers)
+        self.assertEqual(opened.status_code, 200, opened.text)
+        sid = opened.json()['id']
+        try:
+            self.assertEqual(self.client.post(f'/api/terminal/sessions/{sid}/input', json={'data': 'echo XDC_$((20+22))\n'}, headers=self.headers).status_code, 200)
+            self.assertEqual(self.client.post(f'/api/terminal/sessions/{sid}/resize', json={'cols': 120, 'rows': 40}, headers=self.headers).status_code, 200)
+            t = terminal.SESSIONS[sid]
+            output = b''
+            for _ in range(60):
+                with t.cond:
+                    output = b''.join(d for _, d in t.chunks)
+                if b'XDC_42' in output:
+                    break
+                time.sleep(0.1)
+            self.assertIn(b'XDC_42', output)
+        finally:
+            self.assertEqual(self.client.delete(f'/api/terminal/sessions/{sid}', headers=self.headers).status_code, 200)
+        self.assertNotIn(sid, terminal.SESSIONS)
+
+
+class OpsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def test_cron_validation_and_rendering(self):
+        from server import ops
+        good = ['*/15 * * * *', '0 3 * * 1-5', '@daily', '30 4 1,15 * *']
+        bad = ['x y z', '* * * *', '$(rm -rf /) * * * *', '0 3 * * *; reboot']
+        self.assertTrue(all(ops.SCHEDULE.match(s) for s in good))
+        self.assertFalse(any(ops.SCHEDULE.match(s) for s in bad))
+        text = ops._cron_render([{'id': 'abcd1234', 'name': 'Backup', 'schedule': '0 3 * * *', 'user': 'root', 'command': "date +%F", 'enabled': True}, {'id': 'ffff0000', 'name': 'Off', 'schedule': '@daily', 'user': 'root', 'command': 'true', 'enabled': False}])
+        self.assertIn('0 3 * * * root date +\\%F >> ', text)
+        self.assertNotIn('ffff0000', text)
+        r = self.client.post('/api/ops/cron', json={'name': 'x', 'schedule': '0 3 * * *; reboot', 'user': 'root', 'command': 'true'}, headers=self.headers)
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post('/api/ops/cron', json={'name': 'x', 'schedule': '0 3 * * *', 'user': 'root', 'command': 'a\nb'}, headers=self.headers)
+        self.assertEqual(r.status_code, 400)
+
+    def test_ssh_key_parsing_and_fingerprint(self):
+        from server import ops
+        blob = base64.b64encode(b'x' * 51).decode()
+        line = f'ssh-ed25519 {blob} portatil'
+        m = ops.KEY.match(line)
+        self.assertTrue(m)
+        self.assertTrue(ops._fingerprint(m[2]).startswith('SHA256:'))
+        for bad in ('ssh-ed25519', 'rm -rf /', f'ssh-ed25519 {blob}\nssh-rsa AAAA', 'ssh-dss AAAA x'):
+            self.assertIsNone(ops.KEY.match(bad), bad)
+
+    def test_uptime_goes_down_after_two_failures_and_recovers_with_alerts(self):
+        from server import alerts, ops
+        sent = []
+        store.set_setting('ops:uptime', [{'id': 'aaaa1111', 'name': 'Site', 'kind': 'http', 'target': 'https://exemplo.pt', 'interval': 1, 'enabled': True}])
+        store.set_setting('ops:uptime_state', {})
+        results = iter([(True, 20, 'HTTP 200'), (False, 8000, 'timeout'), (False, 8000, 'timeout'), (True, 30, 'HTTP 200')])
+        try:
+            with patch.object(ops, 'check_monitor', lambda m: next(results)), patch.object(alerts, 'config', lambda: {'enabled': True}), patch.object(alerts, 'dispatch', lambda s, b, c=None: sent.append(s)):
+                now = 1_000_000.0
+                for i in range(4):
+                    ops.tick(now + i * 120)
+            state = ops._state()['aaaa1111']
+            self.assertTrue(state['up'])
+            self.assertEqual(len(sent), 2)
+            self.assertIn('em baixo', sent[0])
+            self.assertIn('voltou', sent[1])
+            listing = self.client.get('/api/ops/uptime').json()
+            self.assertEqual(listing['monitors'][0]['uptime'], 50.0)
+            bad = self.client.post('/api/ops/uptime', json={'name': 'x', 'kind': 'http', 'target': 'ftp://x', 'interval': 2}, headers=self.headers)
+            self.assertEqual(bad.status_code, 400)
+        finally:
+            store.set_setting('ops:uptime', [])
+            store.set_setting('ops:uptime_state', {})
+
+    def test_maintenance_listing_and_guard(self):
+        r = self.client.get('/api/ops/maintenance')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('disks', r.json())
+        if not system.LINUX:
+            self.assertEqual(self.client.post('/api/ops/maintenance/clean', json={'ids': ['apt']}, headers=self.headers).status_code, 409)
+        self.assertTrue(accounts.forbidden_for('operator', 'GET', '/api/ops/access'))
 
 if __name__ == '__main__':
     unittest.main()

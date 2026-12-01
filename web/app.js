@@ -6,7 +6,7 @@ const NAV = [
   ['Monitorização', [['overview', 'Visão geral', 'grid'], ['server', 'Servidor', 'server']]],
   ['Aplicações', [['sites', 'Sites e aplicações', 'globe'], ['apis', 'APIs protegidas', 'plug'], ['databases', 'Bases de dados', 'database'], ['containers', 'Containers', 'box'], ['services', 'Serviços', 'layers']]],
   ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield']]],
-  ['Sistema', [['settings', 'Definições', 'settings']]],
+  ['Sistema', [['console', 'Consola', 'terminal'], ['settings', 'Definições', 'settings']]],
 ];
 const NAV_FLAT = NAV.flatMap(([, items]) => items);
 const ALIASES = { deploys: 'settings', logs: 'settings', audit: 'settings', install: 'settings', axon: 'overview' };
@@ -19,7 +19,15 @@ const App = {
 
   go(hash) { if (location.hash === '#' + hash) App.navigate(); else location.hash = hash; },
   rerender() { App.navigate({ keepScroll: true, forced: true }); },
-  refreshSoon() { Net.cache.clear(); setTimeout(() => { if (!UI.stack.length) App.navigate({ keepScroll: true, forced: true }); }, 400); },
+  /* Recarrega a página atual. O log de uma operação (gaveta) não bloqueia; um formulário aberto sim, e nesse caso volta a tentar até fechar. */
+  refreshSoon(tries = 0) {
+    Net.cache.clear(); clearTimeout(App._refreshTimer);
+    App._refreshTimer = setTimeout(() => {
+      const blocking = UI.stack.some(h => !h.el.classList.contains('drawer'));
+      if (!blocking) App.navigate({ keepScroll: true, forced: true });
+      else if (tries < 40) App.refreshSoon(tries + 1);
+    }, tries ? 1500 : 400);
+  },
 
   /* ---------- routing ---------- */
   async navigate(opts = {}) {
@@ -74,23 +82,33 @@ const App = {
   },
 
   /* ---------- auth ---------- */
-  showAuth(setup) {
+  /* A criação do administrador só existe enquanto o servidor não tem nenhum; depois disso só se vê o login. */
+  showAuth(setup, info) {
     App.stopLive(); UI.closeAll();
     $('#shell').hidden = true; $('#auth').hidden = false; App.setupRequired = setup;
-    $('#mode-login').classList.toggle('active', !setup); $('#mode-setup').classList.toggle('active', setup);
-    $('#mode-login').setAttribute('aria-pressed', !setup); $('#mode-setup').setAttribute('aria-pressed', setup);
-    $('#setup-label').hidden = !setup; $('#setup-label input').required = setup;
+    $('#setup-label').hidden = !setup; $('#setup-label input').required = setup; $('#auth-steps').hidden = !setup; $('#password-meter').hidden = !setup;
     setText('#auth-title', setup ? 'Vamos preparar o servidor.' : 'Bem-vindo de volta.');
-    setText('#auth-description', setup ? 'Cria a conta de administrador com o token gerado pelo instalador. Usa uma palavra-passe forte com pelo menos 12 caracteres.' : 'Entra para gerir a tua infraestrutura.');
+    setText('#auth-description', setup ? 'Falta só criar a conta de administrador. Usa a chave de instalação que o instalador mostrou no terminal.' : 'Entra para gerir a tua infraestrutura.');
     setText('#auth-submit', setup ? 'Criar administrador' : 'Entrar no painel');
+    setText('#auth-foot', setup ? 'Esta etapa desaparece depois de criares o administrador.' : 'Cookie HttpOnly · proteção CSRF · tentativas limitadas');
     $('#auth-form [name=password]').autocomplete = setup ? 'new-password' : 'current-password';
+    info = info || App.authInfo || {}; App.authInfo = info;
+    const badge = $('#auth-badge');
+    if (info.via_tunnel === undefined) badge.hidden = true;
+    else {
+      badge.hidden = false;
+      badge.className = 'auth-badge ' + (info.via_tunnel ? 'ok' : info.secure ? 'ok' : 'warn');
+      badge.innerHTML = info.via_tunnel ? `${icon('lock')}<span><strong>Ligação por túnel SSH</strong> cifrada de ponta a ponta</span>`
+        : info.secure ? `${icon('lock')}<span><strong>Ligação HTTPS</strong> cifrada</span>`
+          : `${icon('warning')}<span><strong>Ligação direta sem HTTPS</strong> a palavra-passe viaja sem cifra; prefere o túnel SSH</span>`;
+    }
     setTimeout(() => $(setup ? '[name=setup_token]' : '[name=username]')?.focus(), 50);
   },
   async enter() {
     $('#auth').hidden = true; $('#shell').hidden = false;
     try { App.setLive(await api('/live')); } catch { }
     try { App.history = await api('/metrics?hours=1'); } catch { }
-    await App.navigate(); App.startLive();
+    await App.navigate(); App.startLive(); Tour.offer();
     clearInterval(App.clock); App.clock = setInterval(App.updateFreshness, 1000);
     clearInterval(App.jobTimer); App.jobTimer = setInterval(Jobs.poll, 5000); Jobs.poll();
     Notify.start();
@@ -230,6 +248,8 @@ function commandPalette() {
     ...SERVER_TABS.slice(1).map(([t, n]) => ({ group: 'Servidor', name: n, ico: 'server', hint: 'Servidor', run: () => App.go('server/' + t) })),
     ...SETTINGS.map(([id, n, ico]) => ({ group: 'Definições', name: n, ico, hint: 'Definições', run: () => App.go('settings/' + id) })),
     ...App.sites.map(s => ({ group: 'Sites', name: s.name, ico: 'globe', hint: s.domain, run: () => App.go('sites/' + s.id) })),
+    { group: 'Ajuda', name: 'Tour guiado do painel', ico: 'compass', hint: 'Tour', run: () => Tour.start('global') },
+    { group: 'Ajuda', name: 'Tour desta página', ico: 'compass', hint: 'Tour', run: () => Tour.start(Tour.pageKey() || 'global') },
     { group: 'Ações', name: 'Novo site ou aplicação', ico: 'plus', hint: 'N', run: () => SiteWizard.open() },
     { group: 'Ações', name: 'Nova API protegida', ico: 'plug', hint: 'API', run: () => ApiWizard.open() },
     { group: 'Ações', name: 'Criar subdomínio', ico: 'globe', hint: 'DNS', run: () => SubdomainWizard.open() },
@@ -341,7 +361,7 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- boot ---------- */
-Net.onUnauthorized = () => App.showAuth(false);
+Net.onUnauthorized = async () => { let info; try { info = await api('/auth/status'); } catch { } App.showAuth(false, info); };
 $('#auth-form').addEventListener('submit', async e => {
   e.preventDefault(); const form = e.target, btn = $('#auth-submit'), err = $('#auth-error');
   if (!form.checkValidity()) { const bad = form.querySelector(':invalid'); err.textContent = bad.name === 'password' ? 'A palavra-passe deve ter pelo menos 12 caracteres.' : bad.name === 'username' ? 'O utilizador deve ter pelo menos 3 caracteres.' : 'Preenche o token de instalação.'; bad.focus(); return; }
@@ -350,8 +370,17 @@ $('#auth-form').addEventListener('submit', async e => {
   catch (error) { err.textContent = error.message; if (error.data?.otp_required) { $('#otp-label').hidden = false; const o = $('#otp-label input'); o.required = true; o.focus(); } }
   finally { btn.classList.remove('is-busy'); btn.disabled = false; }
 });
-$('#mode-login').onclick = () => { $('#auth-error').textContent = ''; $('#otp-label').hidden = true; App.showAuth(false); };
-$('#mode-setup').onclick = () => { $('#auth-error').textContent = ''; App.showAuth(true); };
+const passwordStrength = v => {
+  let s = 0; if (v.length >= 12) s++; if (v.length >= 16) s++; if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++; if (/\d/.test(v)) s++; if (/[^A-Za-z0-9]/.test(v)) s++;
+  if (/^(.)\1+$/.test(v) || /(password|123456|qwerty|admin)/i.test(v)) s = Math.min(s, 1);
+  return v.length < 12 ? 0 : Math.max(1, Math.min(4, s - 1));
+};
+$('#auth-form [name=password]').addEventListener('input', e => {
+  if (!App.setupRequired) return;
+  const v = e.target.value, s = passwordStrength(v), meter = $('#password-meter');
+  meter.dataset.level = v ? s : ''; meter.querySelector('i').style.width = (v ? Math.max(8, s * 25) : 0) + '%';
+  setText('#password-hint', !v ? 'Usa 12 ou mais caracteres.' : v.length < 12 ? `Faltam ${12 - v.length} caracteres.` : ['', 'Fraca: mistura letras, números e símbolos.', 'Razoável: junta símbolos ou aumenta o tamanho.', 'Boa.', 'Excelente.'][s]);
+});
 $('#toggle-password').onclick = () => { const i = $('#auth-form [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#toggle-password').innerHTML = icon(i.type === 'password' ? 'eye' : 'eye-off'); };
 $('#logout').onclick = logout;
 $('#menu-toggle').onclick = () => App.openSidebar();
@@ -368,7 +397,7 @@ window.addEventListener('offline', () => { App.connected = false; App.updateFres
   Brand.load();
   try {
     const auth = await api('/auth/status');
-    if (!auth.authenticated) { App.showAuth(auth.setup_required); return; }
+    if (!auth.authenticated) { App.showAuth(auth.setup_required, auth); return; }
     Net.csrf = auth.csrf; await App.enter();
   } catch (e) { App.showAuth(false); $('#auth-error').textContent = 'Não foi possível ligar ao backend: ' + e.message; }
 })();

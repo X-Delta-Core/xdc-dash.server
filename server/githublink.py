@@ -192,18 +192,43 @@ def list_repositories(credential, max_pages=10):
     return rows
 
 
+def account_info(credential, rows):
+    """O que esta conta consegue ver: âmbitos, organizações e se os repositórios privados estão incluídos."""
+    cred = next((c for c in gitops.credentials() if c['id'] == credential), {})
+    scopes = [s.strip() for s in (cred.get('scopes') or '').split(',') if s.strip()]
+    private = sum(1 for r in rows if r['private'])
+    orgs = []
+    try:
+        r = gitops.gh('/user/orgs', gitops.token_for(credential))
+        orgs = [o['login'] for o in r.json()] if r.status_code == 200 and isinstance(r.json(), list) else []
+    except (gitops.GitError, ValueError):
+        pass
+    owners = {}
+    for r in rows:
+        owners[r['owner']] = owners.get(r['owner'], 0) + 1
+    # Um token clássico só vê código privado com o âmbito «repo»; um fine-grained vê o que foi escolhido na criação.
+    limited = (cred.get('kind') == 'classic' and 'repo' not in scopes) or (cred.get('kind') == 'fine-grained' and private == 0)
+    return {'login': cred.get('login'), 'kind': cred.get('kind'), 'scopes': scopes, 'private': private, 'public': len(rows) - private, 'orgs': orgs, 'owners': owners,
+            'private_access': not limited, 'purpose': cred.get('purpose'), 'client_id': client_id()}
+
+
 @router.get('/repos')
-def repos(credential: str, q: str = '', refresh: bool = False):
+def repos(credential: str, q: str = '', owner: str = '', refresh: bool = False):
     if refresh:
         _repo_cache.pop(credential, None)
+    if any(c['id'] == credential and c.get('purpose') == 'panel' for c in gitops.credentials()):
+        raise HTTPException(400, 'Esta credencial é interna e não serve para escolher repositórios.')
     try:
         rows = list_repositories(credential)
     except (ValueError, gitops.GitError) as exc:
         raise HTTPException(400, str(exc))
+    info = account_info(credential, rows)
     needle = q.strip().lower()
+    if owner:
+        rows = [r for r in rows if r['owner'] == owner]
     if needle:
         rows = [r for r in rows if needle in (r['full_name'] or '').lower() or needle in (r['description'] or '').lower() or needle in (r['language'] or '').lower()]
-    return {'total': len(rows), 'repos': rows[:300]}
+    return {'total': len(rows), 'repos': rows[:500], 'account': info}
 
 
 # ---------------------------------------------------------------- login direto (OAuth web flow, sem código)

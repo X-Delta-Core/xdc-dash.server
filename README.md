@@ -1,108 +1,136 @@
 # XDC Control
 
-Painel de gestão para servidores Linux, instalado na própria máquina. Monitoriza o servidor em tempo real, publica sites e aplicações a partir do GitHub, gere domínios e HTTPS, bases de dados, containers, firewall e backups — tudo numa interface leve, em português, que nunca muda nada sem a tua confirmação.
+**Painel de gestão para servidores Linux, instalado na própria máquina.** Vê o servidor em tempo real, publica sites e aplicações a partir do GitHub, gere domínios e HTTPS, bases de dados, containers e firewall, e até abre um terminal e um navegador de ficheiros no navegador — tudo numa interface leve, em português, que nunca muda nada sem a tua confirmação.
 
-- **Leve por desenho:** um processo Python (cerca de 90 MB de RAM), sem Node, sem base de dados externa, sem build do frontend. O serviço corre com limites (`MemoryMax`, `CPUQuota`) para nunca pesar no servidor.
-- **Seguro por omissão:** escuta só em `127.0.0.1`, cookie HttpOnly, CSRF, tentativas limitadas, 2FA, funções (admin, operador, só leitura) e segredos cifrados em repouso.
-- **Genérico:** não depende de nenhum domínio, nuvem ou serviço central. Cada servidor tem o seu painel.
+![Visão geral do painel](docs/screenshots/01-visao-geral.jpg)
 
-## Instalar (Linux)
+## Instalar (um comando)
 
-Requer Linux com systemd e acesso `sudo`. Funciona em Debian, Ubuntu, Fedora, RHEL, Rocky, Alma, Arch e Alpine (com systemd).
+Num servidor Linux com systemd (Debian, Ubuntu, Fedora, RHEL, Rocky, Alma, Arch ou Alpine), como utilizador com `sudo`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
+export XDC_GITHUB_TOKEN=github_pat_COLA_AQUI_O_TEU_TOKEN
+curl -fsSL -H "Authorization: token $XDC_GITHUB_TOKEN" https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo -E bash
 ```
 
-O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, aplica as otimizações seguras do sistema e confirma que o painel responde. No fim mostra o token da primeira instalação.
+> O repositório é **privado**, por isso o instalador precisa de um token só de leitura (ver [Criar o token](#criar-o-token-de-leitura)). Se o repositório for público basta: `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash`
 
-Aceder (o painel não fica exposto à Internet):
+O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, aplica as otimizações seguras do sistema, confirma que o painel responde e **imprime a chave de instalação**.
 
-```bash
-ssh -L 8095:127.0.0.1:8095 utilizador@servidor     # depois abre http://127.0.0.1:8095
-```
+### Abrir o painel (Port Forwarding)
 
-Na primeira página escolhe **Primeira instalação**, cola o token e cria o administrador.
+Por segurança o painel **só abre por túnel SSH**. Sem o túnel aberto não é acessível pela rede.
 
-| Situação | Comando |
-|---|---|
-| Repositório privado | ver «Repositório privado» abaixo (token com `Contents: Read-only`) |
-| Fixar uma versão | `sudo XDC_COMMIT=<sha> bash install.sh` |
-| Sem otimizações do sistema | `sudo XDC_TUNE=0 bash install.sh` |
-| Remover (mantém os dados) | `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall` |
-| Remover tudo | `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall --purge` |
-
-### Repositório privado
-
-O instalador e as atualizações funcionam com repositórios privados. Cria **um token só de leitura** no GitHub:
-
-1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
-2. **Resource owner:** a conta ou organização dona do repositório. **Repository access:** *Only select repositories* → este repositório.
-3. **Permissions:** `Contents: Read-only` (o `Metadata: Read-only` é automático). Validade à tua escolha (ex.: 1 ano).
-4. Instala com o token (o `curl` também precisa dele num repositório privado):
+1. No **teu computador** abre um terminal e corre (deixa-o aberto):
 
    ```bash
-   export XDC_GITHUB_TOKEN=github_pat_…
-   curl -fsSL -H "Authorization: token $XDC_GITHUB_TOKEN" https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo -E bash
+   ssh -L 8095:127.0.0.1:8095 UTILIZADOR@IP-DO-SERVIDOR
    ```
 
-O instalador guarda o token **cifrado** no servidor e liga-o às atualizações do painel; não é escrito em nenhum ficheiro de configuração. Se o repositório passar a público, deixa de ser necessário.
+2. Abre **http://127.0.0.1:8095** no navegador.
+3. No ecrã **«Vamos preparar o servidor»** cola a chave de instalação e cria o administrador. A chave deixa de existir e esse ecrã não volta a aparecer. Para a ver outra vez antes de criares o administrador: `sudo cat /var/lib/xdc-panel/setup-token`.
 
-Para publicar alterações (quem desenvolve) precisa de um token com `Contents: Read and write`, ou de iniciar sessão com o Git Credential Manager (`git push` abre o navegador uma vez).
-Para expor com HTTPS usa `scripts/nginx-panel.conf.example` e define `XDC_ORIGIN=https://painel.exemplo.pt` e `XDC_SECURE_COOKIE=1` em `/etc/xdc-panel/panel.env`.
+![Primeira instalação](docs/screenshots/00-instalacao.jpg)
+
+Preferes abrir o painel diretamente, sem túnel? Em **Definições → Segurança → Acesso ao painel** escolhe *Acesso direto* (pede a tua palavra-passe). O login é sempre pedido, e recomenda-se HTTPS e restringir o teu IP na firewall.
+
+### Criar o token de leitura
+
+1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
+2. **Resource owner:** a conta ou organização dona do repositório. **Repository access:** *Only select repositories* → `xdc-dash.server`.
+3. **Permissions:** `Contents: Read-only`. Validade à tua escolha.
+
+O token é guardado **cifrado** no servidor, só serve para as atualizações do painel e não aparece em lado nenhum da interface. Revoga-o no GitHub se o colares num sítio onde não devias.
+
+| Situação | Como |
+|---|---|
+| Atualizar | corre o mesmo comando; dados, sites e definições ficam intactos |
+| Fixar uma versão | `XDC_COMMIT=<sha>` antes do `bash` |
+| Sem otimizações do sistema | `XDC_TUNE=0` |
+| Remover (mantém os dados) | `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall` |
+| Remover tudo | `… --uninstall --purge` |
 
 ## O que faz
 
 | Área | Funcionalidades |
 |---|---|
-| **Visão geral** | CPU, memória, disco, rede e carga em gráficos em direto; alertas; atividade recente. |
-| **Servidor** | Resumo, CPU, memória, armazenamento, rede, **temperatura** (sensores, GPU, ventoinhas), **hardware** (lido com `lscpu`, `lsblk`, `dmidecode`, `lspci`), processos e **ajustes** (sysctl, swap, NTP, journald, TRIM) com valor atual vs. recomendado e reversão. |
-| **Sites e aplicações** | Estáticos, Node.js, PHP, Python e Docker Compose a partir do GitHub (ou ficheiros enviados à mão). Deteta o tipo de projeto, releases com rollback, deploy automático e webhook, variáveis de ambiente, logs e analytics. Acesso por domínio, subdomínio ou **IP + porta**. |
-| **APIs protegidas** | Gateway com chaves, âmbitos, limites e isolamento por utilizador de sistema. |
-| **Bases de dados** | PostgreSQL e MariaDB: explorador, SQL, backups agendados com retenção e cópia externa (SFTP/rclone), restauro, utilizadores e permissões. |
-| **Containers** | Docker: criar, parar, logs, stacks Compose validadas. |
-| **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban, ligações ativas e recomendações automáticas. |
-| **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e certificado wildcard por DNS-01. |
-| **Definições** | Utilizadores e 2FA, alertas (email e Telegram), GitHub, atualizações do painel, auditoria. |
+| **Visão geral** | CPU, memória, disco, rede e carga em gráficos suaves e animados, alertas e atividade recente. |
+| **Servidor** | Resumo, CPU, memória, armazenamento, rede, processos, temperatura, hardware e **Ajustes** de desempenho. Mais **Manutenção**, **Tarefas agendadas**, **Acessos SSH** e **Disponibilidade**. Reiniciar ou desligar o servidor. |
+| **Sites e aplicações** | Estáticos, Node.js, PHP, Python e Docker Compose a partir do GitHub (ou ficheiros enviados). Deteta o tipo, instala sozinho o que falta (Node.js, Nginx, PHP, Docker), releases com rollback, deploy automático, variáveis de ambiente, logs. Acesso por domínio, subdomínio ou IP + porta (pergunta se abre a porta na firewall). |
+| **APIs protegidas** | Gateway com chaves, âmbitos, limites e isolamento por utilizador. |
+| **Bases de dados** | PostgreSQL e MariaDB: explorador, SQL, backups agendados com retenção e cópia externa, restauro e utilizadores. |
+| **Containers e serviços** | Docker, stacks Compose com modelos prontos (PostgreSQL, MariaDB, Redis, Uptime Kuma); serviços systemd, catálogo e atualizações do sistema. |
+| **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e wildcard. |
+| **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban e uma **configuração recomendada** que analisa o servidor. |
+| **Consola** | Terminal real e navegador de ficheiros estilo SFTP. |
+| **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria. |
 
-## GitHub
+### Gráficos ao vivo
 
-Em **Definições → GitHub** liga a tua conta com «Entrar com o GitHub». O painel passa a listar todos os teus repositórios (públicos, privados e de organizações) ao criar projetos. O token fica cifrado no servidor e nunca volta ao navegador. Também podes usar um token pessoal (fine-grained, `Contents: Read-only`).
+As curvas são suaves, com gradiente, grelha e eixos. Quando chega uma amostra nova a curva **desliza** para a esquerda e a ponta cresce, como num monitor em tempo real, sem recarregar nem piscar.
+
+### Ajustes de desempenho e segurança
+
+Perfis prontos (Equilibrado, Sites e APIs, Bases de dados, Segurança máxima), pesquisa, filtros e **valores editáveis com slider**. Cada ajuste mostra o valor atual e o recomendado, aplica-se sem reiniciar e reverte-se individualmente.
+
+![Ajustes do servidor](docs/screenshots/02-ajustes.jpg)
+
+### Firewall com configuração recomendada
+
+Uma nota de A a D, o estado de cada camada (firewall, política, SSH, painel, Fail2ban, portas e kernel) e recomendações por categoria. O SSH é sempre garantido antes de ativar o bloqueio, e o painel recusa regras que te deixariam sem acesso.
+
+![Configuração recomendada da firewall](docs/screenshots/04-firewall-recomendada.jpg)
+
+### Consola: terminal e SFTP
+
+Um terminal completo no navegador (cores, `vim`, `htop`, histórico), com **copiar e colar pelo botão direito**. Pede a tua palavra-passe, abre como root ou outro utilizador, fica na auditoria e fecha sozinho após 20 minutos sem teclas. O separador **Ficheiros** navega por todas as pastas, cria pastas, envia, descarrega, renomeia e apaga.
+
+![Consola do servidor](docs/screenshots/10-consola.jpg)
+
+![Ficheiros do servidor](docs/screenshots/11-ficheiros.jpg)
+
+### Manutenção, tarefas agendadas, acessos SSH e disponibilidade
+
+| | |
+|---|---|
+| ![Manutenção](docs/screenshots/05-manutencao.jpg) **Manutenção:** espaço por pasta e limpeza segura de caches, logs e imagens Docker. | ![Tarefas agendadas](docs/screenshots/06-tarefas.jpg) **Tarefas agendadas:** cron com horários em linguagem simples e log de cada execução. |
+| ![Acessos SSH](docs/screenshots/07-acessos.jpg) **Acessos SSH:** utilizadores só com chave e desligar a palavra-passe com travões anti-bloqueio. | ![Disponibilidade](docs/screenshots/08-disponibilidade.jpg) **Disponibilidade:** monitor de sites e portas, com aviso por email ou Telegram. |
+
+### Segurança do acesso ao painel
+
+![Acesso ao painel](docs/screenshots/09-acesso-painel.jpg)
+
+### Tour guiado
+
+O botão da bússola no topo abre um **tour completo**: o painel inteiro, cada página e cada janela (assistentes, formulários, firewall, consola, log de operações), com destaque animado e explicação de cada botão, ícone e cor. Dentro de qualquer janela há um botão **?** que explica o que estás a ver.
+
+![Tour guiado](docs/screenshots/12-tour.jpg)
 
 ## Atualizações do painel
 
-O painel verifica o repositório a cada poucos minutos. Quando alguém faz commit, aparece **Atualização do painel disponível** (aviso no topo, sino e Definições), com a lista de commits. Ao aceitares:
-
-1. descarrega o tarball do commit exato (nunca a branch móvel);
-2. faz uma cópia de segurança do código atual;
-3. substitui só `server/`, `web/` e `scripts/`;
-4. reinstala dependências se `requirements.txt` mudou e testa a importação;
-5. reinicia o serviço; se a verificação falhar, repõe a cópia anterior sozinho.
-
-**Dados, sites, domínios, bases de dados, certificados e definições não são tocados**: vivem em `/var/lib/xdc-panel` e `/srv/xdc`. Em Definições → Atualizações podes exigir **commits assinados** (verificados pelo GitHub) e escolher o repositório e a branch. As 5 cópias mais recentes ficam disponíveis para repor.
+O painel verifica o repositório a cada poucos minutos. Quando há commits novos aparece **Atualização do painel disponível**. Ao aceitares: descarrega o commit exato, faz uma cópia de segurança, substitui só `server/`, `web/` e `scripts/`, testa, reinicia e, se falhar, repõe a cópia sozinho. **Dados, sites, domínios, bases de dados e definições não são tocados.** Podes exigir commits assinados em Definições → Atualizações.
 
 ## Configuração
 
-Ficheiro `/etc/xdc-panel/panel.env` (reinicia com `sudo systemctl restart xdc-panel`):
+Ficheiro `/etc/xdc-panel/panel.env` (depois: `sudo systemctl restart xdc-panel`):
 
 | Variável | Predefinição | Descrição |
 |---|---|---|
-| `XDC_BIND` / `XDC_PORT` | `127.0.0.1` / `8095` | Endereço e porta do painel. |
-| `XDC_ORIGIN` | — | Origem pública quando está atrás de HTTPS. |
-| `XDC_SECURE_COOKIE` | `0` | `1` atrás de HTTPS. |
+| `XDC_PORT` | `8095` | Porta do painel. |
+| `XDC_BIND` | `0.0.0.0` | Endereço de escuta. O acesso real é controlado em Definições → Segurança (por omissão, só túnel SSH). |
+| `XDC_ORIGIN` / `XDC_SECURE_COOKIE` | — / `0` | Para publicar atrás de HTTPS (`scripts/nginx-panel.conf.example`). |
 | `XDC_DATA` | `/var/lib/xdc-panel` | Dados do painel (0700). |
 | `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Pastas geridas. |
 | `XDC_PUBLIC_IPS` | detetado | IP público, se estiver atrás de NAT. |
-| `XDC_BROWSE_ROOTS` | `/srv:/var/www:/opt` | Pastas visíveis no explorador. |
-| `XDC_SECRET_KEY` | ficheiro `secret.key` | Chave de cifra dos segredos (opcional). |
 
 ## Segurança
 
-- Escuta em loopback; o acesso remoto é por túnel SSH ou Nginx com HTTPS.
-- Comandos sempre com lista de argumentos (nunca shell), validação de entradas, fila de operações auditada.
+- Por omissão só responde por **túnel SSH**; acesso direto é opcional e exige a palavra-passe.
+- Cookie HttpOnly, CSRF, tentativas limitadas, 2FA e funções (admin, operador, só leitura). Consola, ficheiros do servidor e reinício só para administradores.
+- Comandos sempre com lista de argumentos (nunca shell) e fila de operações auditada.
 - Sites e APIs correm com utilizadores de sistema isolados; builds nunca correm como root.
-- Tokens GitHub e Cloudflare, palavras-passe SMTP e segredos 2FA cifrados em repouso (Fernet); a chave fica fora da base de dados.
-- Funções: **admin** (tudo), **operador** (operações do dia a dia), **só leitura**.
+- Tokens, palavras-passe SMTP e segredos 2FA cifrados em repouso; a chave fica fora da base de dados.
+- Erros de operações explicados em português com a causa real e o que fazer.
 
 ## Desenvolvimento
 
@@ -110,11 +138,11 @@ Ficheiro `/etc/xdc-panel/panel.env` (reinicia com `sudo systemctl restart xdc-pa
 git clone https://github.com/X-Delta-Core/xdc-dash.server.git && cd xdc-dash.server
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m uvicorn server.app:app --port 8095         # Windows: scripts\dev.ps1
+python -m uvicorn server.app:app --port 8095
 python -m unittest discover -s tests
 ```
 
-No Windows o painel mostra dados reais do computador; operações específicas de Linux são recusadas. Estrutura: `server/` (FastAPI), `web/` (HTML, CSS e JS sem build), `scripts/` (instalador, serviço systemd, exemplo Nginx), `tests/`.
+No Windows o painel mostra dados reais do computador; as operações de Linux (consola, firewall, cron…) ficam indisponíveis. Estrutura: `server/` (FastAPI), `web/` (HTML, CSS e JS sem build), `scripts/` (instalador, serviço systemd, exemplo Nginx, VM de testes), `tests/`, `docs/` (imagens deste README).
 
 ## Licença
 

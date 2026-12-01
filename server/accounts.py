@@ -1,4 +1,4 @@
-﻿"""Vários administradores, permissões por função e autenticação em dois passos (TOTP, RFC 6238).
+"""Vários administradores, permissões por função e autenticação em dois passos (TOTP, RFC 6238).
 
 Funções:
   admin     tudo, incluindo utilizadores, definições, firewall, segredos e atualizações do painel;
@@ -21,8 +21,10 @@ from . import store, vault
 router = APIRouter(prefix='/api')
 ROLES = ('admin', 'operator', 'viewer')
 # Caminhos que só um administrador pode alterar (pedidos de escrita).
-ADMIN_ONLY = ('/api/users', '/api/settings', '/api/branding', '/api/panel', '/api/git/credentials', '/api/git/oauth', '/api/cloudflare',
+ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/api/users', '/api/settings', '/api/branding', '/api/panel', '/api/git/credentials', '/api/git/oauth', '/api/cloudflare',
               '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/tuning')
+# Áreas que nem sequer se podem ler sem ser administrador (consola e ficheiros do servidor).
+ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops')
 # Escritas permitidas a qualquer função autenticada (a sua própria sessão e 2FA).
 SELF_SERVICE = ('/api/auth/logout', '/api/auth/password', '/api/auth/2fa')
 
@@ -113,6 +115,8 @@ def current_user(request: Request):
 
 def forbidden_for(role, method, path):
     """Devolve uma mensagem se `role` não pode fazer este pedido; None se for permitido."""
+    if role != 'admin' and path.startswith(ADMIN_READ):
+        return 'Esta área exige uma conta de administrador.'
     if method in {'GET', 'HEAD', 'OPTIONS'}:
         if path.startswith('/api/users') and role != 'admin':
             return 'Só administradores veem a lista de utilizadores.'

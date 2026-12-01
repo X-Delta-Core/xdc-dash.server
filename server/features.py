@@ -203,7 +203,14 @@ def upgrade(data: UpgradeRequest):
     manager = system.package_manager()
     command = [manager, 'install', '-y', '--only-upgrade', *packages] if manager == 'apt-get' else [manager, 'upgrade', '-y', *packages]
     _cache.pop('updates', None)
-    return _core().enqueue('package.upgrade', lambda log: system.run(command, timeout=1800))
+
+    def perform(log):
+        try:
+            log(system.run(command, timeout=1800))
+        finally:
+            _cache.pop('updates', None)  # a lista só é recalculada depois de terminar, senão a página mostrava os pacotes antigos
+            _cache.pop('services', None)
+    return _core().enqueue('package.upgrade', perform)
 
 
 # ---------------------------------------------------------------- timers (scheduled tasks)
@@ -226,6 +233,13 @@ def timer_action(name: str, action: str):
 
 
 # ---------------------------------------------------------------- ports and firewall
+def _loopback(ip):
+    try:
+        return ipaddress.ip_address((ip or '').split('%')[0]).is_loopback
+    except ValueError:
+        return False
+
+
 def _public(ip):
     try:
         a = ipaddress.ip_address(ip.split('%')[0])
@@ -328,7 +342,7 @@ class FirewallRule(BaseModel):
 
 
 @router.post('/firewall/rules')
-def firewall_add(data: FirewallRule):
+def firewall_add(data: FirewallRule, request: Request):
     system.require_linux()
     if not fw_engine():
         raise HTTPException(409, 'Nenhuma firewall gerida (UFW ou firewalld) está instalada.')
@@ -341,6 +355,9 @@ def firewall_add(data: FirewallRule):
             raise HTTPException(400, 'Origem inválida: usa "any" ou um IP/rede.')
     if data.action in {'deny', 'reject'} and data.port.split('/')[0] in {'22', str(ssh_port())}:
         raise HTTPException(400, 'Recusado: esta regra podia cortar o teu acesso SSH.')
+    me = request.client.host if request.client else ''
+    if data.action in {'deny', 'reject'} and data.source == 'any' and data.port.split('/')[0] == os.environ.get('XDC_PORT', '8095') and not _loopback(me):
+        raise HTTPException(400, 'Recusado: esta regra fechava a porta do painel e ficavas sem acesso. Permite o teu IP primeiro ou acede por túnel SSH.')
     comment = re.sub(r'[^\w .,:-]', '', data.comment)[:60]
     rule = {'action': data.action, 'port': data.port, 'source': data.source}
     return _core().enqueue(f'firewall.{data.action}.{data.port}', lambda log: fw_apply_rule(rule, comment))
@@ -920,12 +937,13 @@ def firewall_recommendations(request: Request):
     panel_port = int(os.environ.get('XDC_PORT', '8095'))
     me = request.client.host if request.client else ''
     if any(p['port'] == panel_port for p in public):
-        if _public(me):
+        if not _loopback(me):
+            # Estás a aceder pela rede (IP público ou da LAN): bloquear a porta cortava-te o acesso. Só o teu IP fica permitido.
             add(id='panel', level='critical', title=f'Painel exposto na porta {panel_port}: permitir só o teu IP ({me})',
-                detail='O painel deve ficar atrás do Nginx com HTTPS ou de um túnel SSH. Esta regra limita o acesso direto ao teu IP atual.',
-                rule={'action': 'allow', 'port': f'{panel_port}/tcp', 'source': me, 'comment': 'Painel XDC (admin)'}, applied=bool(_covered(rules, panel_port)))
+                detail='O painel deve ficar atrás do Nginx com HTTPS ou de um túnel SSH. Esta regra limita o acesso direto ao teu IP atual e bloqueia os restantes.',
+                rule={'action': 'allow', 'port': f'{panel_port}/tcp', 'source': me, 'comment': 'Painel XDC (admin)'}, applied=bool(_covered(rules, panel_port)), then_deny=True)
         else:
-            add(id='panel', level='critical', title=f'Painel exposto publicamente na porta {panel_port}', detail='Bloqueia o acesso direto e usa o Nginx com HTTPS ou um túnel SSH.',
+            add(id='panel', level='critical', title=f'Painel exposto publicamente na porta {panel_port}', detail='Estás a aceder por túnel SSH, por isso bloquear a porta é seguro. Usa depois o Nginx com HTTPS se quiseres acesso direto.',
                 rule={'action': 'deny', 'port': f'{panel_port}/tcp', 'source': 'any', 'comment': 'Painel XDC'}, applied=bool(_covered(rules, panel_port)))
     for p in public:
         if p['port'] in DANGEROUS and p['proto'] == 'TCP':
@@ -947,11 +965,72 @@ def firewall_recommendations(request: Request):
         add(id='enable', level='critical', title='Ativar a firewall', detail=f'É ativada depois de garantir a regra SSH na porta {sp}.', op='enable')
     if not shutil.which('fail2ban-client'):
         add(id='fail2ban', level='warning', title='Instalar o Fail2ban', detail='Bloqueia automaticamente IPs com tentativas repetidas de login (SSH, Nginx).', op='install', package='fail2ban')
+    # ---- camadas extra: deteção, regras inseguras, SSH, painel e kernel
+    tunnel = _core().tunnel_only()
+    if fw['engine'] == 'ufw' and fw['active'] and (fw.get('logging') or '').lower().startswith('off'):
+        add(id='logging', level='warning', title='Registar as ligações bloqueadas', detail='Sem registos não sabes quem tentou entrar. O nível «low» é leve e rotativo (/var/log/ufw.log).', op='logging')
+    for r in rules:
+        port = re.match(r'^(\d{1,5})(?:/(tcp|udp))?', r['to'])
+        anywhere = r['from'].lower().startswith('anywhere')
+        if r['action'] == 'ALLOW' and port and int(port[1]) in DANGEROUS and anywhere:
+            add(id=f'unsafe-{port[1]}', level='critical', title=f'Regra insegura: {DANGEROUS[int(port[1])]} aberto à Internet ({r["to"]})',
+                detail='Bases de dados e caches nunca devem aceitar ligações da Internet. Remove a regra e acede por túnel SSH ou por uma origem restrita.',
+                op='remove', rule={'action': 'allow', 'port': f'{port[1]}/{port[2] or "tcp"}', 'source': 'any', 'comment': ''})
+        elif r['action'] == 'ALLOW' and r['to'].lower().startswith('anywhere') and anywhere:
+            add(id=f'allow-all-{r["n"]}', level='critical', title=f'A regra {r["n"]} permite todo o tráfego de entrada',
+                detail='Esta regra anula a política «negar entradas». Remove-a na tabela de regras e deixa só as portas necessárias.', op='info')
+    if not tunnel and any(p['port'] == panel_port for p in public):
+        add(id='tunnel', level='warning', title='Exigir túnel SSH para aceder ao painel',
+            detail='O painel está acessível diretamente pela rede. Com o túnel obrigatório só quem tem SSH ao servidor o consegue abrir' + (' (a tua ligação direta atual é cortada; abre o túnel antes).' if not _loopback(me) else '.'), op='panel-tunnel')
+    try:
+        from . import hardware
+        facts = hardware.collect_facts()
+        sshd = facts.get('sshd') or {}
+        kernel_pending = [p for p in hardware.build_plan(facts=facts) if p['group'] == 'Segurança' and p['status'] == 'todo' and p['op'] != 'manual']
+    except Exception:
+        sshd, kernel_pending = {}, []
+    if sshd.get('passwordauthentication') == 'yes':
+        add(id='ssh-password', level='warning', title='O SSH aceita palavra-passe', detail='Ataques de força bruta visam sobretudo palavras-passe. Adiciona a tua chave SSH (Servidor → Acessos) e depois define PasswordAuthentication no.', op='info')
+    if sshd.get('permitrootlogin') == 'yes':
+        add(id='ssh-root', level='warning', title='O SSH permite login direto como root', detail='Usa um utilizador normal com sudo e define PermitRootLogin no.', op='info')
+    if kernel_pending:
+        add(id='kernel-sec', level='warning', title=f'{len(kernel_pending)} ajustes de segurança do kernel em falta', detail='Proteções de rede e do sistema (SYN flood, redirecionamentos, dmesg…). Aplica-as em Servidor → Ajustes.', op='info', link='#server/ajustes')
+    if shutil.which('fail2ban-client') and not any(j['jail'] == 'sshd' for j in (fw.get('jails') or [])):
+        add(id='f2b-sshd', level='warning', title='Ativar a proteção SSH do Fail2ban', detail='O Fail2ban está instalado mas sem a jail «sshd»: tentativas repetidas de login não são bloqueadas.', op='f2b-config')
     order = {'critical': 0, 'warning': 1, 'info': 2}
+    categories = {'install-ufw': 'Base', 'enable': 'Base', 'default-deny': 'Base', 'ssh': 'Acesso', 'ssh-password': 'Acesso', 'ssh-root': 'Acesso', 'panel': 'Painel', 'tunnel': 'Painel',
+                  'docker': 'Docker', 'fail2ban': 'Deteção', 'f2b-sshd': 'Deteção', 'logging': 'Deteção', 'kernel-sec': 'Sistema'}
+    for r in recs:
+        key = r['id']
+        r['category'] = categories.get(key) or ('Serviços web' if key.startswith('web-') else 'Portas e regras')
     recs.sort(key=lambda r: (r['applied'], order[r['level']]))
     pending = [r for r in recs if not r['applied'] and r.get('op') != 'info' and not r.get('optional')]
     score = max(0, 100 - sum({'critical': 25, 'warning': 10, 'info': 0}[r['level']] for r in pending))
-    return {'recommendations': recs, 'score': score, 'ssh_port': sp, 'engine': fw['engine'], 'active': fw['active'], 'your_ip': me}
+    done = lambda rid: not any(r['id'] == rid and not r['applied'] for r in recs)
+    posture = [
+        {'key': 'firewall', 'label': 'Firewall', 'state': 'ok' if fw['active'] else 'bad', 'detail': (fw['engine'] or 'não instalada') + (' ativa' if fw['active'] else ' inativa')},
+        {'key': 'policy', 'label': 'Entradas bloqueadas por omissão', 'state': 'ok' if fw['defaults'].get('incoming') in {'deny', 'reject'} else 'bad', 'detail': fw['defaults'].get('incoming') or '—'},
+        {'key': 'ssh', 'label': 'SSH com limite de tentativas', 'state': 'ok' if any(r['action'] == 'LIMIT' for r in rules) else 'warn', 'detail': f'porta {sp}'},
+        {'key': 'panel', 'label': 'Painel só por túnel', 'state': 'ok' if tunnel else 'warn', 'detail': 'túnel SSH obrigatório' if tunnel else 'acesso direto permitido'},
+        {'key': 'f2b', 'label': 'Fail2ban', 'state': 'ok' if any(j['jail'] == 'sshd' for j in (fw.get('jails') or [])) else 'warn', 'detail': f"{len(fw.get('jails') or [])} jails" if fw.get('jails') else 'inativo'},
+        {'key': 'ports', 'label': 'Portas sensíveis fechadas', 'state': 'ok' if not any(r['level'] == 'critical' and not r['applied'] and (r['id'].startswith(('deny-', 'unsafe-', 'allow-all')) or r['id'] == 'panel') for r in recs) else 'bad', 'detail': 'sem bases de dados expostas' if done('docker') else 'a rever'},
+        {'key': 'kernel', 'label': 'Proteções do kernel', 'state': 'ok' if done('kernel-sec') else 'warn', 'detail': 'sysctl de segurança'},
+    ]
+    grade = 'A' if score >= 90 else 'B' if score >= 75 else 'C' if score >= 55 else 'D'
+    return {'recommendations': recs, 'score': score, 'grade': grade, 'posture': posture, 'tunnel_only': tunnel, 'ssh_port': sp, 'engine': fw['engine'], 'active': fw['active'], 'your_ip': me}
+
+
+F2B_FILE = Path('/etc/fail2ban/jail.d/xdc.local')
+
+
+def f2b_configure(ssh_port_number):
+    """Jail do SSH ativa, bloqueio de 1 h que dobra a cada reincidência e 5 tentativas em 10 minutos."""
+    F2B_FILE.parent.mkdir(parents=True, exist_ok=True)
+    F2B_FILE.write_text('# Managed by XDC Control\n[DEFAULT]\nbantime = 1h\nfindtime = 10m\nmaxretry = 5\nbantime.increment = true\nbantime.maxtime = 4w\n\n'
+                        f'[sshd]\nenabled = true\nport = {int(ssh_port_number)}\n')
+    system.run(['systemctl', 'enable', 'fail2ban'], check=False)
+    system.run(['systemctl', 'restart', 'fail2ban'], check=False)
+    return f'Fail2ban configurado: jail sshd na porta {ssh_port_number}, bloqueio de 1 h com escalada.'
 
 
 class ApplyRecs(BaseModel):
@@ -965,10 +1044,14 @@ def firewall_apply(data: ApplyRecs, request: Request):
     chosen = [recs[i] for i in data.ids if i in recs and not recs[i]['applied']]
     if not chosen:
         raise HTTPException(400, 'Nada para aplicar.')
+    me = request.client.host if request.client else ''
+    for r in chosen:
+        if r.get('rule') and r['rule']['action'] in {'deny', 'reject'} and r['rule']['port'].split('/')[0] == os.environ.get('XDC_PORT', '8095') and not _loopback(me):
+            raise HTTPException(400, 'Recusado: esta regra fechava a porta do painel e ficavas sem acesso. Acede por túnel SSH ou permite só o teu IP.')
     sp = ssh_port()
 
     def perform(log):
-        rank = lambda r: 0 if r.get('op') == 'install' else 1 if r['id'] == 'ssh' else 2 if r.get('rule') else 3 if r.get('op') == 'default' else 4
+        rank = lambda r: 0 if r.get('op') == 'install' else 1 if r['id'] == 'ssh' else 2 if r.get('rule') else 3 if r.get('op') == 'default' else 5 if r.get('op') in {'panel-tunnel'} else 4
         if any(r.get('op') in {'enable', 'default'} for r in chosen) and not _covered(firewall()['rules'], sp):
             log(fw_ensure_ssh(sp))
             log(f'Regra SSH {sp}/tcp garantida antes de alterar a política.')
@@ -978,9 +1061,29 @@ def firewall_apply(data: ApplyRecs, request: Request):
                 log(system.install(r['package']))
                 if r['package'] in {'fail2ban', 'firewalld'}:
                     system.run(['systemctl', 'enable', '--now', r['package']], check=False)
+                if r['package'] == 'fail2ban':
+                    log(f2b_configure(sp))
+            elif r.get('op') == 'remove' and r.get('rule'):
+                spec = r['rule']['port']
+                if not re.fullmatch(r'\d{1,5}/(tcp|udp)', spec):
+                    raise RuntimeError('Regra inválida.')
+                if fw_engine() == 'firewalld':
+                    log(firewalld.remove_rule('port:' + spec))
+                else:
+                    log(system.run(['ufw', '--force', 'delete', 'allow', spec]))
+            elif r.get('op') == 'logging':
+                log(system.run(['ufw', 'logging', 'low']))
+            elif r.get('op') == 'f2b-config':
+                log(f2b_configure(sp))
+            elif r.get('op') == 'panel-tunnel':
+                store.set_setting('panel:access', {'tunnel_only': True})
+                _core()._access_cache['at'] = 0
+                log('O painel passa a aceitar apenas ligações por túnel SSH.')
             elif r.get('rule'):
                 rule = r['rule']
                 log(fw_apply_rule(rule, re.sub(r'[^\w .,:-]', '', rule['comment'])[:60]))
+                if r.get('then_deny'):
+                    log(fw_apply_rule({'action': 'deny', 'port': rule['port'], 'source': 'any'}, 'Painel XDC (resto)'))
             elif r.get('op') == 'default':
                 if fw_engine() == 'firewalld':
                     log(firewalld.set_default('deny'))

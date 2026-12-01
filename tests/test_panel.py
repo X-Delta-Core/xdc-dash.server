@@ -11,6 +11,7 @@ from unittest.mock import patch
 TEST_DATA = tempfile.TemporaryDirectory(prefix='xdc-tests-')
 os.environ['XDC_DATA'] = TEST_DATA.name
 os.environ['XDC_DISABLE_WATCHER'] = '1'
+os.environ['XDC_ALLOW_REMOTE'] = '1'  # o cliente de testes não é loopback
 
 from fastapi.testclient import TestClient
 from server import app as module, deploy, store, system

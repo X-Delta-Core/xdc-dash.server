@@ -53,6 +53,7 @@ const ICONS = {
   github: 'M9 19c-5 1.5-5-2.5-7-3 M15 22v-3.9a3.4 3.4 0 0 0-.9-2.6c3.1-.3 6.4-1.5 6.4-7A5.4 5.4 0 0 0 19 4.8 5 5 0 0 0 18.9 1S17.7.7 15 2.5a13.4 13.4 0 0 0-7 0C5.3.7 4.1 1 4.1 1A5 5 0 0 0 4 4.8a5.4 5.4 0 0 0-1.5 3.7c0 5.4 3.3 6.6 6.4 7a3.4 3.4 0 0 0-.9 2.6V22',
   commit: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M3 12h6 M15 12h6', branch: 'M6 3v12 M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 9a9 9 0 0 1-9 9',
   image: 'M3 3h18v18H3z M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M21 15l-5-5L5 21', palette: 'M12 22a10 10 0 1 1 10-10c0 3-2.5 3-4 3h-2a2 2 0 0 0-1 3.7A2 2 0 0 1 12 22z M7.5 11.5h.01 M10.5 7.5h.01 M15.5 7.5h.01',
+  compass: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z m3.5 5.5-2 5-5 2 2-5z', unlock: 'M7 11V8a5 5 0 0 1 9.5-2 M5 11h14v10H5z', help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7 M12 17v.01',
   sparkles: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z', 'shield-check': 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z m-3 9 2 2 4-4',
   power: 'M12 2v10 M18.4 6.6a9 9 0 1 1-12.8 0', route: 'M6 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M9 16h6a3 3 0 0 0 0-6h-1',
 };
@@ -99,31 +100,63 @@ function hydrate(root = document) {
 /* ---------------- brand mark + animated SVG charts ---------------- */
 const XMARK = '<svg class="x-mark" viewBox="120 140 760 725" aria-hidden="true"><path d="M153 160H372L498 343L615 493L868 845H645L507 640L393 500Z"/><path d="M642 160H850L627 471L522 338Z"/><path d="M377 520L490 653L363 845H142Z"/></svg>';
 const Chart = {
-  /** Normalised polyline + closed area for values in a w×h viewBox. */
-  path(vals, max, w, h) {
-    const clean = vals.map(v => Number.isFinite(v) ? v : 0);
-    const m = max || Math.max(1, ...clean) * 1.15;
-    const n = Math.max(2, clean.length);
-    const pts = clean.map((v, i) => [(i / (n - 1)) * w, h - Math.min(1, Math.max(0, v / m)) * (h - 6) - 3]);
-    const line = pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
-    return { line, area: pts.length ? `M0,${h} L${line.split(' ').join(' L')} L${w},${h} Z` : '', max: m };
+  /** Curva suave (interpolação cúbica monótona: nunca ultrapassa os valores, sem "ondas" falsas) por uns pontos [[x,y],…]. */
+  smooth(pts) {
+    const n = pts.length, f = v => v.toFixed(1);
+    if (n < 2) return n ? `M${f(pts[0][0])},${f(pts[0][1])}` : '';
+    const dx = [], m = [], t = new Array(n);
+    for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = (pts[i + 1][1] - pts[i][1]) / (dx[i] || 1); }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (m[i] === 0) { t[i] = t[i + 1] = 0; continue; }
+      const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+      if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+    }
+    let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
+    for (let i = 0; i < n - 1; i++) d += ` C${f(pts[i][0] + dx[i] / 3)},${f(pts[i][1] + t[i] * dx[i] / 3)} ${f(pts[i + 1][0] - dx[i] / 3)},${f(pts[i + 1][1] - t[i + 1] * dx[i] / 3)} ${f(pts[i + 1][0])},${f(pts[i + 1][1])}`;
+    return d;
   },
-  /** Multi-series area/line chart with hover tooltip. series: [{vals, cls, area, dash, name}] */
-  lines(series, { w = 600, h = 190, max, limit, cls = 'h-190', label = 'Gráfico', unit = '', times = null, format = 'num' } = {}) {
-    const m = max || Math.max(1, ...series.flatMap(s => s.vals.filter(Number.isFinite))) * 1.15;
-    const grid = [0.25, 0.5, 0.75].map(f => `<line class="gridline" x1="0" y1="${(h * f).toFixed(1)}" x2="${w}" y2="${(h * f).toFixed(1)}"/>`).join('');
-    const body = series.map(s => { const p = Chart.path(s.vals, m, w, h); return (s.area ? `<path class="ar ${s.cls}" d="${p.area}"/>` : '') + `<polyline class="ln ${s.cls}${s.dash ? ' dash' : ''}" points="${p.line}"/>`; }).join('');
+  /** Pontos de uma série num viewBox w×h. `slots` é o nº de posições no eixo X e `shift` desloca tudo para a esquerda (animação). */
+  points(vals, m, w, h, slots = vals.length, shift = 0) {
+    const s = Math.max(2, slots) - 1;
+    return vals.map((v, i) => [(i - shift) / s * w, h - Math.min(1, Math.max(0, (Number.isFinite(v) ? v : 0) / m)) * (h - 6) - 3]);
+  },
+  /** Linha e área (fechada em baixo) já suavizadas. */
+  paths(pts, h) {
+    const line = Chart.smooth(pts);
+    return { line, area: pts.length > 1 ? `${line} L${pts.at(-1)[0].toFixed(1)},${h} L${pts[0][0].toFixed(1)},${h} Z` : '' };
+  },
+  defs(classes) {
+    return `<defs>${[...new Set(classes)].map(c => `<linearGradient id="gr-${c}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="gs ${c}"/><stop offset="1" class="gs end ${c}"/></linearGradient>`).join('')}</defs>`;
+  },
+  /** Corpo comum do SVG; o estado (valores e escala) vai em data-spec para a animação poder interpolar entre atualizações. */
+  svg(kind, series, { w, h, max, limit, cls, label, tip, grid = true }) {
+    const clean = series.map(s => ({ ...s, vals: s.vals.map(v => Number.isFinite(v) ? v : 0) }));
+    const m = max || Math.max(1, ...clean.flatMap(s => s.vals)) * 1.15;
+    const spec = { w, h, m, limit: limit ?? null, s: clean.map(s => ({ v: clean.length ? s.vals.map(v => +v.toFixed(3)) : [], c: s.cls, a: s.area ? 1 : 0, d: s.dash ? 1 : 0, t: s.thin ? 1 : 0 })) };
+    const gl = grid ? [0.25, 0.5, 0.75].map(f => `<line class="gridline" x1="0" y1="${(h * f).toFixed(1)}" x2="${w}" y2="${(h * f).toFixed(1)}"/>`).join('') : '';
+    const body = clean.map(s => {
+      const p = Chart.paths(Chart.points(s.vals.length > 1 ? s.vals : [0, 0], m, w, h), h);
+      return (s.area ? `<path class="ar ${s.cls}" d="${p.area}"/>` : '') + `<path class="ln ${s.cls}${s.dash ? ' dash' : ''}${s.thin ? ' thin' : ' glow'}" d="${p.line}"/>`;
+    }).join('');
     const lim = limit != null ? `<line class="limit" x1="0" x2="${w}" y1="${(h - limit / m * (h - 6) - 3).toFixed(1)}" y2="${(h - limit / m * (h - 6) - 3).toFixed(1)}"/>` : '';
+    return { m, html: `<svg class="${kind} ${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}${tip ? ` data-tip="${tip}"` : ''} data-spec="${esc(JSON.stringify(spec))}">${Chart.defs(clean.map(s => s.cls))}${gl}${body}${lim}</svg>` };
+  },
+  /** Gráfico de áreas/linhas suaves com eixos, grelha, brilho, tooltip e animação contínua. series: [{vals, cls, area, dash, name}] */
+  lines(series, { w = 600, h = 190, max, limit, cls = 'h-190', label = 'Gráfico', unit = '', times = null, format = 'num' } = {}) {
     const tip = esc(JSON.stringify({ s: series.map(s => ({ n: s.name || '', c: s.cls, v: s.vals.map(v => Number.isFinite(v) ? +v.toFixed(2) : null) })), u: unit, f: format, t: times }));
-    return `<svg class="chart ${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}" data-tip="${tip}">${grid}${body}${lim}</svg>`;
+    const { m, html } = Chart.svg('chart', series, { w, h, max, limit, cls, label, tip });
+    const fy = v => format === 'pct' ? `${Math.round(v)}%` : format === 'rate' ? fmt.rate(v * 1048576) : fmt.num(v, v < 10 ? 1 : 0) + (unit ? ' ' + unit : '');
+    const tt = t => t ? new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
+    const xl = times && times.length > 1 ? `<span class="xl l">${esc(tt(times[0]))}</span><span class="xl r">${esc(tt(times.at(-1)))}</span>` : '';
+    return `<div class="cwrap">${html}<span class="yl y1">${esc(fy(m * 0.75))}</span><span class="yl y2">${esc(fy(m * 0.5))}</span><span class="yl y3">${esc(fy(m * 0.25))}</span>${xl}</div>`;
   },
   spark(vals, cls = 'k1', max, h = 50) {
-    const p = Chart.path(vals.length > 1 ? vals : [0, 0], max, 200, h);
-    return `<svg class="sp" viewBox="0 0 200 ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="ar ${cls}" d="${p.area}"/><polyline class="ln ${cls} thin" points="${p.line}"/></svg>`;
+    return Chart.svg('sp', [{ vals: vals.length > 1 ? vals : [0, 0], cls, area: true, thin: true }], { w: 200, h, max, cls: '', grid: false }).html;
   },
   mini(vals, cls = 'k1', w = 80, h = 24) {
-    const p = Chart.path(vals.length > 1 ? vals : [0, 0], null, w, h);
-    return `<svg class="mini h-24" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline class="ln ${cls} thin" points="${p.line}"/></svg>`;
+    return Chart.svg('mini', [{ vals: vals.length > 1 ? vals : [0, 0], cls, thin: true }], { w, h, cls: 'h-24', grid: false }).html;
   },
   /** Paired bars, e.g. disk read/write. pairs: [[a,b],…] */
   bars(pairs, { w = 400, h = 140, clsA = 'k1', clsB = 'k3', cls = 'h-140' } = {}) {
@@ -180,19 +213,48 @@ function tweenText(node, value) {
   const d = (String(value).split(/[,.]/)[1] || '').replace(/\D/g, '').length;
   tween(node, 'text', a, b, (v, k) => { node.nodeValue = k === 1 ? value : v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d }); }, 600);
 }
-/** Live charts: the series is replaced in place and nothing already drawn moves. Only the newest samples are revealed,
-    drawn in from left to right along the line (and under the area). A different window or period reveals the whole chart. */
-const CHART_EASE = 'cubic-bezier(.22,1,.36,1)';
+/** Gráficos ao vivo: nada é redesenhado do zero. Quando chega uma amostra nova a curva desliza para a esquerda e a ponta cresce
+    (como um monitor em tempo real); se só mudam valores, interpola-os; se a janela muda, faz uma transição suave entre as duas curvas.
+    Os elementos do SVG ficam sempre os mesmos, só o atributo `d` é animado — por isso não há cintilação. */
+const CHART_MS = { slide: 1100, morph: 750 };
+const lerp = (a, b, k) => a + (b - a) * k;
+const readSpec = el => { try { return JSON.parse(el.getAttribute('data-spec')); } catch { return null; } };
+function resample(vals, n) { if (vals.length === n) return vals; if (vals.length < 2) return Array(n).fill(vals[0] || 0); return Array.from({ length: n }, (_, i) => { const x = i * (vals.length - 1) / (n - 1), a = Math.floor(x), b = Math.min(vals.length - 1, a + 1); return lerp(vals[a], vals[b], x - a); }); }
+function chartPaint(svg, spec, mode, k, from) {
+  const lines = svg.querySelectorAll('path.ln'), areas = svg.querySelectorAll('path.ar'), m = lerp(from.m, spec.m, k);
+  let ai = 0;
+  spec.s.forEach((s, i) => {
+    let pts;
+    if (mode === 'slide') pts = Chart.points(from.s[i].v.concat(s.v.at(-1)), m, spec.w, spec.h, s.v.length, k);
+    else pts = Chart.points(resample(from.s[i].v, s.v.length).map((a, j) => lerp(a, s.v[j], k)), m, spec.w, spec.h);
+    const p = Chart.paths(pts, spec.h);
+    lines[i]?.setAttribute('d', p.line);
+    if (s.a) areas[ai++]?.setAttribute('d', p.area);
+  });
+  if (spec.limit != null) { const y = (spec.h - spec.limit / m * (spec.h - 6) - 3).toFixed(1), l = svg.querySelector('.limit'); l?.setAttribute('y1', y); l?.setAttribute('y2', y); }
+}
 function chartSwap(from, to) {
-  if (from.innerHTML === to.innerHTML && from.getAttribute('data-tip') === to.getAttribute('data-tip')) return;
-  const count = el => ((el.querySelector('polyline.ln')?.getAttribute('points') || '').match(/ /g) || []).length;
-  const n = count(to), sameWindow = count(from) === n && n > 1;
+  const raw = to.getAttribute('data-spec');
+  if (from.getAttribute('data-spec') === raw && from.getAttribute('data-tip') === to.getAttribute('data-tip')) return;
+  const spec = readSpec(to), old = from._spec || readSpec(from);
   for (const { name, value } of [...to.attributes]) if (from.getAttribute(name) !== value) from.setAttribute(name, value);
-  from.replaceChildren(...to.childNodes);
-  if (reduceMotion() || !from.animate) return;
-  if (!sameWindow) { from.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 800, easing: CHART_EASE }); return; }
-  const tail = Math.min(30, Math.max(3, 400 / Math.max(n, 12)));
-  from.querySelectorAll('polyline.ln, path.ar').forEach(el => el.animate([{ clipPath: `inset(-4px ${tail}% -4px 0)` }, { clipPath: 'inset(-4px -4px -4px 0)' }], { duration: 1100, easing: CHART_EASE }));
+  const finish = () => { cancelAnimationFrame(from._raf); from.replaceChildren(...to.childNodes); from._spec = spec; };
+  const same = spec && old && spec.s.length === old.s.length && spec.w === old.w && spec.h === old.h && spec.s.every((s, i) => s.c === old.s[i].c && s.a === old.s[i].a);
+  if (!same || reduceMotion() || document.hidden || !from.isConnected) { finish(); return; }
+  if (from._raf) { cancelAnimationFrame(from._raf); chartPaint(from, from._spec, 'morph', 1, from._spec); }
+  const n = spec.s[0].v.length, tol = Math.max(1e-3, spec.m * 0.004);
+  const slide = n > 2 && old.s[0].v.length === n && spec.s.every((s, i) => old.s[i].v.slice(1).every((v, j) => Math.abs(v - s.v[j]) <= tol));
+  const mode = slide ? 'slide' : 'morph', ms = CHART_MS[mode], start = performance.now(), target = to, ref = old;
+  from._spec = spec;
+  const step = now => {
+    const t = Math.min(1, (now - start) / ms), k = mode === 'slide' ? 1 - Math.pow(1 - t, 2) : ease(t);
+    if (t < 1) { chartPaint(from, spec, mode, k, ref); from._raf = requestAnimationFrame(step); return; }
+    from._raf = 0;
+    const nl = target.querySelectorAll('path.ln'), na = target.querySelectorAll('path.ar'), fl = from.querySelectorAll('path.ln'), fa = from.querySelectorAll('path.ar');
+    nl.forEach((p, i) => fl[i]?.setAttribute('d', p.getAttribute('d'))); na.forEach((p, i) => fa[i]?.setAttribute('d', p.getAttribute('d')));
+    target.querySelectorAll('.limit').forEach((l, i) => { const f = from.querySelectorAll('.limit')[i]; f?.setAttribute('y1', l.getAttribute('y1')); f?.setAttribute('y2', l.getAttribute('y2')); });
+  };
+  from._raf = requestAnimationFrame(step);
 }
 function morph(from, to) {
   if (from.nodeType === 1 && from.namespaceURI === SVGNS && from.tagName === 'svg' && /\b(chart|sp|mini)\b/.test(from.getAttribute('class') || '') && !from.classList.contains('bars') && to.tagName?.toLowerCase() === 'svg') { chartSwap(from, to); return; }
@@ -675,7 +737,7 @@ const GitCheck = {
   fields(st) {
     const creds = GitCheck.credentials || [];
     return `<div class="form-grid">${W.field('repository', 'Repositório GitHub', W.input(st, 'repository', 'type="url" placeholder="https://github.com/organizacao/projeto"'), 'URL HTTPS, sem tokens. Repositórios privados precisam de uma conta GitHub ligada.', 'wide')}`
-      + W.field('credential', 'Conta GitHub', `<div class="input-group">${W.select(st, 'credential', [['', 'Repositório público (sem conta)'], ...creds.map(c => [c.id, `${c.label} · @${c.login}`])])}<button type="button" class="button" data-git-add>${icon('plus')}Ligar conta</button></div>`, 'Token guardado só no servidor; nunca volta ao navegador.')
+      + W.field('credential', 'Conta GitHub', `<div class="input-group">${W.select(st, 'credential', [['', 'Repositório público (sem conta)'], ...creds.filter(c => c.purpose !== 'panel' && c.label !== 'Atualizações do painel').map(c => [c.id, `${c.label} · @${c.login}`])])}<button type="button" class="button" data-git-add>${icon('plus')}Ligar conta</button></div>`, 'Token guardado só no servidor; nunca volta ao navegador.')
       + W.field('branch', 'Branch', st.branches?.length ? W.select(st, 'branch', st.branches.map(b => [b, b])) : W.input(st, 'branch', 'placeholder="main"'))
       + `<div class="wide" data-git-result>${GitCheck.result(st)}</div><div class="wide"><button type="button" class="button" data-git-verify>${icon('refresh')}Verificar ligação ao GitHub</button></div></div>`;
   },

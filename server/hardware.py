@@ -350,7 +350,31 @@ SYSCTLS = [
     ('rp-filter', 'net.ipv4.conf.all.rp_filter', '1', 'Segurança', 'Filtro de endereços falsificados', 'Descarta pacotes cuja origem não faz sentido para a interface.', '=='),
     ('redirects', 'net.ipv4.conf.all.accept_redirects', '0', 'Segurança', 'Ignorar redirecionamentos ICMP', 'Impede que um vizinho malicioso altere as rotas do servidor.', '=='),
     ('icmp-broadcast', 'net.ipv4.icmp_echo_ignore_broadcasts', '1', 'Segurança', 'Ignorar pings de broadcast', 'Evita amplificação de ataques Smurf.', '=='),
+    ('send-redirects', 'net.ipv4.conf.all.send_redirects', '0', 'Segurança', 'Não enviar redirecionamentos ICMP', 'Um servidor não é um router: impede que seja usado para desviar tráfego.', '=='),
+    ('source-route', 'net.ipv4.conf.all.accept_source_route', '0', 'Segurança', 'Recusar pacotes com rota de origem', 'Impede que um atacante dite o caminho dos pacotes para contornar a firewall.', '=='),
+    ('log-martians', 'net.ipv4.conf.all.log_martians', '1', 'Segurança', 'Registar pacotes impossíveis', 'Regista tráfego com origens falsificadas, útil para detetar ataques.', '=='),
+    ('rfc1337', 'net.ipv4.tcp_rfc1337', '1', 'Segurança', 'Proteção contra TIME-WAIT assassination', 'Ignora RST em ligações a fechar, evitando que sejam terminadas por pacotes forjados.', '=='),
+    ('kptr', 'kernel.kptr_restrict', '2', 'Segurança', 'Esconder endereços do kernel', 'Dificulta a exploração de falhas locais do kernel.', '>='),
+    ('dmesg', 'kernel.dmesg_restrict', '1', 'Segurança', 'Restringir o dmesg ao administrador', 'Utilizadores normais deixam de ler mensagens do kernel.', '=='),
+    ('symlinks', 'fs.protected_symlinks', '1', 'Segurança', 'Proteger ligações simbólicas', 'Bloqueia ataques de corrida em pastas como /tmp.', '=='),
+    ('hardlinks', 'fs.protected_hardlinks', '1', 'Segurança', 'Proteger hard links', 'Impede criar hard links para ficheiros de outros utilizadores.', '=='),
+    ('netdev-backlog', 'net.core.netdev_max_backlog', '16384', 'Rede', 'Fila da placa de rede maior', 'Evita perder pacotes quando a placa recebe mais do que o processador consegue ler.', '>='),
+    ('tcp-fastopen', 'net.ipv4.tcp_fastopen', '3', 'Rede', 'TCP Fast Open', 'Poupa uma ida e volta em ligações repetidas (cliente e servidor).', '>='),
+    ('keepalive', 'net.ipv4.tcp_keepalive_time', '600', 'Rede', 'Detetar ligações mortas mais cedo', 'Liberta ligações de clientes que desapareceram em 10 minutos em vez de 2 horas.', '<='),
+    ('vfs-cache', 'vm.vfs_cache_pressure', '50', 'Memória', 'Manter a cache de ficheiros', 'Mantém nomes e pastas em memória, acelerando sites com muitos ficheiros.', '<='),
+    ('dirty-ratio', 'vm.dirty_ratio', '15', 'Memória', 'Escritas em disco mais frequentes', 'Evita pausas longas quando muita memória suja é gravada de uma vez.', '<='),
+    ('max-map', 'vm.max_map_count', '262144', 'Sistema', 'Mais mapeamentos de memória', 'Exigido por Elasticsearch, bases de dados e algumas aplicações Java/Node.', '>='),
 ]
+
+# Intervalo permitido para valores personalizados (o painel valida no servidor) e perfis de utilização.
+RANGES = {'swappiness': (0, 100, ''), 'somaxconn': (128, 65535, ''), 'syn-backlog': (128, 65535, ''), 'file-max': (65536, 10000000, ''), 'inotify': (8192, 4194304, ''),
+          'netdev-backlog': (1000, 262144, ''), 'keepalive': (60, 7200, 's'), 'vfs-cache': (10, 200, ''), 'dirty-ratio': (5, 40, '%'), 'max-map': (65530, 4194304, ''), 'swapfile': (256, 16384, 'MB')}
+PROFILES = {
+    'equilibrado': ('Equilibrado', 'Ajustes seguros para qualquer servidor.', 'scale', ['swappiness', 'somaxconn', 'syn-backlog', 'file-max', 'inotify', 'syncookies', 'rp-filter', 'bbr', 'swapfile', 'ntp', 'journald', 'fstrim']),
+    'web': ('Sites e APIs', 'Muitas ligações curtas: Nginx, Node, PHP.', 'globe', ['somaxconn', 'syn-backlog', 'netdev-backlog', 'tcp-fastopen', 'keepalive', 'file-max', 'inotify', 'bbr', 'vfs-cache', 'swappiness', 'swapfile', 'ntp', 'journald']),
+    'database': ('Bases de dados', 'Memória estável, escritas suaves e mais mapeamentos.', 'database', ['swappiness', 'dirty-ratio', 'vfs-cache', 'max-map', 'file-max', 'somaxconn', 'swapfile', 'ntp', 'journald', 'fstrim']),
+    'seguro': ('Segurança máxima', 'Todas as proteções de rede e do sistema.', 'shield-check', ['syncookies', 'rp-filter', 'redirects', 'icmp-broadcast', 'send-redirects', 'source-route', 'log-martians', 'rfc1337', 'kptr', 'dmesg', 'symlinks', 'hardlinks', 'unattended', 'ntp', 'journald']),
+}
 
 
 def _sysctl_read(key):
@@ -359,7 +383,7 @@ def _sysctl_read(key):
 
 def _cmp(current, recommended, op):
     try:
-        return int(current) >= int(recommended) if op == '>=' else int(current) == int(recommended)
+        return int(current) >= int(recommended) if op == '>=' else int(current) <= int(recommended) if op == '<=' else int(current) == int(recommended)
     except ValueError:
         return False
 
@@ -373,7 +397,7 @@ def build_plan(read=_sysctl_read, facts=None):
         if cur == '':
             plan.append({'id': cid, 'group': group, 'title': title, 'detail': detail, 'key': key, 'current': None, 'recommended': rec, 'status': 'na', 'op': 'sysctl', 'impact': 'baixo'})
             continue
-        plan.append({'id': cid, 'group': group, 'title': title, 'detail': detail, 'key': key, 'current': cur, 'recommended': rec, 'op': 'sysctl', 'impact': 'baixo',
+        plan.append({'id': cid, 'group': group, 'title': title, 'detail': detail, 'key': key, 'current': cur, 'recommended': rec, 'op': 'sysctl', 'impact': 'baixo', 'cmp': op,
                      'status': 'ok' if _cmp(cur, rec, op) else 'todo'})
     congestion = read('net.ipv4.tcp_congestion_control')
     available = read('net.ipv4.tcp_available_congestion_control').split()
@@ -401,6 +425,12 @@ def build_plan(read=_sysctl_read, facts=None):
         value = (f.get('sshd') or {}).get(key)
         plan.append({'id': cid, 'group': 'Segurança', 'title': title, 'detail': hint, 'key': None, 'current': value or 'predefinido', 'recommended': 'no', 'op': 'manual', 'impact': 'alto',
                      'status': 'info' if value in bad or value is None else 'ok'})
+    for p in plan:
+        if p['id'] in RANGES:
+            low, high, unit = RANGES[p['id']]
+            p['range'] = {'min': low, 'max': high, 'unit': unit}
+        p['profiles'] = [k for k, v in PROFILES.items() if p['id'] in v[3]]
+        p['managed'] = False
     return plan
 
 
@@ -444,15 +474,53 @@ def read_managed():
 def tuning_get():
     system_ok = system.LINUX
     plan = build_plan(facts=collect_facts()) if system_ok else build_plan(read=lambda k: '', facts={'linux': False})
-    return {'supported': system_ok, 'privileged': system.capabilities()['privileged'], 'plan': plan, 'managed': read_managed(), 'file': str(SYSCTL_FILE),
+    managed = read_managed()
+    for p in plan:
+        p['managed'] = bool(p.get('key') and p['key'] in managed)
+    usable = [p for p in plan if p['status'] in {'ok', 'todo'}]
+    score = round(100 * sum(p['status'] == 'ok' for p in usable) / len(usable)) if usable else None
+    summary = {}
+    if system_ok:
+        try:
+            du = shutil.disk_usage('/')
+            summary = {'ram': psutil.virtual_memory().total, 'swap': psutil.swap_memory().total, 'cores': psutil.cpu_count() or 1, 'kernel': platform.release(), 'disk_free': du.free,
+                       'load': round(os.getloadavg()[0], 2) if hasattr(os, 'getloadavg') else None}
+        except OSError:
+            pass
+    return {'supported': system_ok, 'privileged': system.capabilities()['privileged'], 'plan': plan, 'managed': managed, 'file': str(SYSCTL_FILE), 'score': score, 'summary': summary,
+            'profiles': [{'id': k, 'title': v[0], 'detail': v[1], 'icon': v[2], 'ids': v[3]} for k, v in PROFILES.items()],
             'pending': sum(1 for p in plan if p['status'] == 'todo')}
 
 
 class ApplyIn(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=40)
+    values: dict[str, str] = Field(default_factory=dict, max_length=40)
 
 
-def apply_ids(ids, plan, log):
+class RevertIn(BaseModel):
+    ids: list[str] = Field(default_factory=list, max_length=40)
+
+
+def clean_values(values, plan):
+    """Valida os valores personalizados: só números dentro do intervalo permitido de cada ajuste."""
+    out = {}
+    by_id = {p['id']: p for p in plan}
+    for cid, raw in (values or {}).items():
+        if cid not in by_id or cid not in RANGES:
+            raise HTTPException(400, f'O ajuste «{cid}» não aceita valores personalizados.')
+        low, high, unit = RANGES[cid]
+        try:
+            number = int(str(raw).strip())
+        except ValueError:
+            raise HTTPException(400, f'«{by_id[cid]["title"]}»: indica um número inteiro.')
+        if not low <= number <= high:
+            raise HTTPException(400, f'«{by_id[cid]["title"]}»: o valor tem de estar entre {low} e {high}{" " + unit if unit else ""}.')
+        out[cid] = str(number)
+    return out
+
+
+def apply_ids(ids, plan, log, values=None):
+    values = values or {}
     by_id = {p['id']: p for p in plan}
     managed = read_managed()
     previous = store.setting('tuning:previous', {}) or {}
@@ -463,7 +531,7 @@ def apply_ids(ids, plan, log):
             continue
         if p['op'] == 'sysctl':
             previous.setdefault(p['key'], p['current'])
-            sysctl_changes[p['key']] = p['recommended']
+            sysctl_changes[p['key']] = values.get(cid, p['recommended'])
     if sysctl_changes:
         managed.update(sysctl_changes)
         SYSCTL_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -477,7 +545,9 @@ def apply_ids(ids, plan, log):
         if not p or p['status'] != 'todo':
             continue
         if p['op'] == 'swapfile':
-            size = min(2048, max(512, psutil.virtual_memory().total // 2 // 1048576))
+            size = int(values['swapfile']) if values.get('swapfile') else min(2048, max(512, psutil.virtual_memory().total // 2 // 1048576))
+            if shutil.disk_usage('/').free < (size + 1024) * 1048576:
+                raise RuntimeError(f'Sem espaço para uma swap de {size} MB: o disco precisa de pelo menos {size + 1024} MB livres.')
             if Path('/swapfile').exists():
                 raise RuntimeError('/swapfile já existe; remove-o ou ativa-o manualmente.')
             system.run(['fallocate', '-l', f'{size}M', '/swapfile'], timeout=120)
@@ -511,14 +581,36 @@ def tuning_apply(data: ApplyIn):
     chosen = [i for i in data.ids if i in valid]
     if not chosen:
         raise HTTPException(400, 'Nada para aplicar: os ajustes escolhidos já estão ativos ou não se aplicam.')
-    store.audit('tuning.apply', ', '.join(chosen))
-    return _core().enqueue('tuning.apply', lambda log: apply_ids(chosen, plan, log))
+    values = {k: v for k, v in clean_values(data.values, plan).items() if k in chosen}
+    store.audit('tuning.apply', ', '.join(f'{i}={values[i]}' if i in values else i for i in chosen))
+    return _core().enqueue('tuning.apply', lambda log: apply_ids(chosen, plan, log, values))
 
 
 @router.post('/tuning/revert')
-def tuning_revert():
+def tuning_revert(data: RevertIn | None = None):
     system.require_linux()
     previous = store.setting('tuning:previous', {}) or {}
+    if data and data.ids:
+        keys = {p['key']: p for p in build_plan(facts=collect_facts()) if p['id'] in data.ids and p.get('key')}
+        managed = read_managed()
+        chosen = [k for k in keys if k in managed]
+        if not chosen:
+            raise HTTPException(400, 'Estes ajustes não foram aplicados pelo painel, por isso não há nada para reverter.')
+
+        def partial(log):
+            for key in chosen:
+                old = previous.pop(key, None)
+                managed.pop(key, None)
+                if old not in {None, ''}:
+                    system.run(['sysctl', '-w', f'{key}={old}'], check=False)
+                log(f'{key} → {old if old not in {None, ""} else "valor do sistema (aplica-se no próximo arranque)"}')
+            if managed:
+                SYSCTL_FILE.write_text(render_sysctl(managed))
+            else:
+                SYSCTL_FILE.unlink(missing_ok=True)
+            store.set_setting('tuning:previous', previous)
+        store.audit('tuning.revert', ', '.join(data.ids))
+        return _core().enqueue('tuning.revert', partial)
 
     def perform(log):
         SYSCTL_FILE.unlink(missing_ok=True)

@@ -76,23 +76,77 @@ Object.assign(ServerTabs, {
     if (!d.supported) return `<section class="panel">${H.empty('Ajustes disponíveis em Linux', 'Num servidor Linux o painel analisa o kernel, a rede, a memória, os logs e a segurança, e propõe ajustes com o valor atual e o recomendado.', 'settings')}</section>`;
     const groups = {};
     d.plan.forEach(p => (groups[p.group] = groups[p.group] || []).push(p));
-    const todo = d.plan.filter(p => p.status === 'todo' && p.op !== 'manual');
-    const statusBadge = s => ({ ok: badge('ok', 'Ativo'), todo: badge('warn', 'Recomendado'), info: badge('info', 'Manual'), na: badge('mute', 'Não aplicável') }[s]);
-    const item = p => `<label class="tune ${p.status}"><input type="checkbox" data-tune="${esc(p.id)}" ${p.status === 'todo' && p.op !== 'manual' ? 'checked' : 'disabled'}><span class="tune-main"><strong>${esc(p.title)}</strong><small>${esc(p.detail)}</small></span><span class="tune-vals">${p.key ? `<code>${esc(p.key)}</code>` : ''}<span class="vals"><b>${esc(p.current ?? '—')}</b>${p.status === 'ok' ? '' : ` ${icon('arrow-right')} <b class="rec">${esc(p.recommended)}</b>`}</span></span>${statusBadge(p.status)}</label>`;
+    const todo = d.plan.filter(p => p.status === 'todo' && p.op !== 'manual'), applied = d.plan.filter(p => p.managed);
+    const tone = d.score == null ? '' : d.score >= 85 ? 'ok' : d.score >= 60 ? 'warn' : 'bad', s = d.summary || {};
+    const statusBadge = p => p.managed ? badge('ok', 'Aplicado pelo painel') : ({ ok: badge('ok', 'Ativo'), todo: badge('warn', 'Recomendado'), info: badge('info', 'Manual'), na: badge('mute', 'Não aplicável') }[p.status]);
+    const editor = p => {
+      if (p.status !== 'todo' || !p.range) return '';
+      const r = p.range, v = p.recommended.replace(/\D.*$/, '');
+      return `<span class="tune-edit" data-stop><input type="range" min="${r.min}" max="${r.max}" value="${esc(v)}" data-tune-range="${esc(p.id)}" aria-label="Valor de ${esc(p.title)}"><input type="number" min="${r.min}" max="${r.max}" value="${esc(v)}" data-tune-val="${esc(p.id)}" data-default="${esc(v)}" aria-label="Valor personalizado"><small>${esc(r.unit || '')} · recomendado ${esc(v)}</small></span>`;
+    };
+    const item = p => `<div class="tune ${p.status} ${p.managed ? 'managed' : ''}" data-tune-row="${esc(p.id)}" data-status="${p.status}" data-managed="${p.managed ? 1 : 0}" data-profiles="${esc((p.profiles || []).join(' '))}" data-text="${esc((p.title + ' ' + p.detail + ' ' + (p.key || '')).toLowerCase())}"><input type="checkbox" data-tune="${esc(p.id)}" aria-label="Aplicar ${esc(p.title)}" ${p.status === 'todo' && p.op !== 'manual' ? '' : 'disabled'}><span class="tune-main"><strong>${esc(p.title)}</strong><small>${esc(p.detail)}</small>${editor(p)}</span><span class="tune-vals">${p.key ? `<code>${esc(p.key)}</code>` : ''}<span class="vals"><b>${esc(p.current ?? '—')}</b>${p.status === 'ok' ? '' : ` ${icon('arrow-right')} <b class="rec">${esc(p.recommended)}</b>`}</span></span><span class="row">${statusBadge(p)}${p.managed ? `<button class="button tiny" data-action="tuning-revert-one" data-id="${esc(p.id)}" title="Repõe o valor anterior">Reverter</button>` : ''}</span></div>`;
     return (!d.privileged ? H.notice('O painel não está a correr com privilégios de administrador, por isso só consegue mostrar os ajustes. Instala-o como serviço para os aplicar.', 'warning', 'lock') : '')
-      + `<section class="panel"><div class="panel-head"><div><h2>Otimização do servidor</h2><p>${todo.length ? `${todo.length} ${todo.length === 1 ? 'ajuste recomendado' : 'ajustes recomendados'}` : 'Tudo ajustado'} · alterações do kernel ficam em <code>${esc(d.file)}</code> e podem ser revertidas</p></div><div class="row">${Object.keys(d.managed).length ? H.btn('Reverter ajustes', 'tuning-revert', 'refresh', 'sm danger') : ''}${H.btn('Aplicar selecionados', 'tuning-apply', 'check', 'primary sm', todo.length ? '' : 'disabled')}</div></div>`
-      + Object.entries(groups).map(([g, list]) => `<div class="tune-group"><h3>${esc(g)}</h3>${list.map(item).join('')}</div>`).join('') + `</section>`;
+      + `<section class="panel tune-page"><div class="tune-head"><div class="tune-score ${tone}" data-w="${d.score ?? 0}" title="Ajustes ativos"><span data-tween>${d.score ?? '—'}</span></div><div class="stack"><div><h2>Otimização do servidor</h2><p class="muted">${todo.length ? `${todo.length} ${todo.length === 1 ? 'ajuste recomendado' : 'ajustes recomendados'} para este servidor` : 'Tudo ajustado: o servidor segue as boas práticas de desempenho e segurança.'}${applied.length ? ` · ${applied.length} aplicados pelo painel em <code>${esc(d.file)}</code>` : ''}</p></div>`
+      + `<div class="tune-facts">${s.ram ? `<span>Memória <b>${fmt.bytes(s.ram)}</b></span>` : ''}${s.ram ? `<span>Swap <b>${s.swap ? fmt.bytes(s.swap) : 'nenhuma'}</b></span>` : ''}${s.cores ? `<span>Núcleos <b>${s.cores}</b></span>` : ''}${s.load != null ? `<span>Carga <b>${s.load}</b></span>` : ''}${s.disk_free ? `<span>Disco livre <b>${fmt.bytes(s.disk_free)}</b></span>` : ''}${s.kernel ? `<span>Kernel <b>${esc(s.kernel)}</b></span>` : ''}</div>`
+      + `<div class="row wrap">${H.btn('Atualizar', 'tuning-refresh', 'refresh', 'sm')}${applied.length ? H.btn('Reverter tudo', 'tuning-revert', 'refresh', 'sm danger') : ''}</div></div></div>`
+      + `<div class="profiles" role="group" aria-label="Perfis de utilização">${d.profiles.map(p => `<button type="button" class="profile" data-action="tune-profile" data-id="${esc(p.id)}" aria-pressed="false"><strong>${icon(p.icon)}${esc(p.title)}</strong><small>${esc(p.detail)}</small></button>`).join('')}</div>`
+      + `<div class="tune-bar"><label class="search grow"><input type="search" placeholder="Procurar ajustes (swap, BBR, SSH, rede…)" data-tune-search aria-label="Procurar ajustes"></label><div class="button-group" role="group" aria-label="Filtro">${[['all', 'Todos'], ['todo', 'Recomendados'], ['ok', 'Ativos'], ['managed', 'Do painel']].map(([k, l], i) => `<button type="button" data-action="tune-filter" data-filter="${k}" aria-pressed="${i === 0}" class="${i === 0 ? 'active' : ''}">${l}</button>`).join('')}</div><button class="button sm" data-action="tune-select-all">Selecionar recomendados</button><button class="button sm" data-action="tune-select-none">Limpar</button></div>`
+      + Object.entries(groups).map(([g, list]) => `<div class="tune-group" data-tune-group><h3>${esc(g)}</h3>${list.map(item).join('')}</div>`).join('')
+      + `<div class="tune-empty" hidden>${H.empty('Nenhum ajuste corresponde', 'Muda o filtro ou a pesquisa.', 'search')}</div>`
+      + `<div class="tune-sum"><span class="muted"><strong id="tune-count">0</strong> selecionados · os ajustes do kernel aplicam-se já, sem reiniciar, e podem ser revertidos individualmente</span>${H.btn('Aplicar selecionados', 'tuning-apply', 'check', 'primary', 'disabled')}</div></section>`;
   },
 });
+
+/* Interação local da página Ajustes: perfis, filtros, pesquisa e valores personalizados não precisam de ir ao servidor. */
+const Tune = {
+  rows: () => $$('[data-tune-row]'),
+  selected: () => $$('[data-tune]:checked:not(:disabled)'),
+  count() { const n = Tune.selected().length, b = $('[data-action="tuning-apply"]'); setText('#tune-count', n); if (b) b.disabled = !n; },
+  filter() {
+    const q = ($('[data-tune-search]')?.value || '').trim().toLowerCase(), f = $('[data-action="tune-filter"].active')?.dataset.filter || 'all';
+    let shown = 0;
+    Tune.rows().forEach(r => {
+      const hit = (!q || r.dataset.text.includes(q)) && (f === 'all' || (f === 'managed' ? r.dataset.managed === '1' : r.dataset.status === f));
+      r.hidden = !hit; if (hit) shown++;
+    });
+    $$('[data-tune-group]').forEach(g => g.hidden = !$$('[data-tune-row]:not([hidden])', g).length);
+    const e = $('.tune-empty'); if (e) e.hidden = shown > 0;
+  },
+  values() {
+    const out = {};
+    Tune.selected().forEach(c => { const i = $(`[data-tune-val="${c.dataset.tune}"]`); if (i && i.value !== '' && i.value !== i.dataset.default) out[c.dataset.tune] = i.value; });
+    return out;
+  },
+};
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.matches?.('[data-tune-search]')) Tune.filter();
+  else if (t.matches?.('[data-tune-range]')) { const n = $(`[data-tune-val="${t.dataset.tuneRange}"]`); n.value = t.value; $(`[data-tune="${t.dataset.tuneRange}"]`).checked = true; Tune.count(); }
+  else if (t.matches?.('[data-tune-val]')) { const r = $(`[data-tune-range="${t.dataset.tuneVal}"]`); if (r) r.value = t.value; $(`[data-tune="${t.dataset.tuneVal}"]`).checked = true; Tune.count(); }
+});
+document.addEventListener('change', e => { if (e.target.matches?.('[data-tune]')) { $$('[data-action="tune-profile"]').forEach(b => b.setAttribute('aria-pressed', 'false')); Tune.count(); } });
+document.addEventListener('click', e => { const row = e.target.closest?.('[data-tune-row]'); if (row && !e.target.closest('input,button,a,[data-stop]')) { const c = $('[data-tune]:not(:disabled)', row); if (c) { c.checked = !c.checked; Tune.count(); } } });
 
 const platformNote = h => h.os.id === 'windows' ? 'Servidor de desenvolvimento Windows: num Linux o inventário completo vem de lscpu, lsblk, dmidecode e lspci.' : '';
 Object.assign(ACTIONS, {
   'hw-refresh': async () => { App.ctx.state.extra = await ServerLoad.hardware(true); App.rerender(); },
   'hw-export': () => { const h = App.ctx.state.extra; downloadFile(JSON.stringify(h, null, 2), `xdc-hardware-${h.os.hostname}.json`, 'application/json'); UI.toast('Inventário exportado.', { type: 'success' }); },
   'tuning-apply': () => {
-    const ids = $$('[data-tune]:checked:not(:disabled)').map(c => c.dataset.tune), plan = App.ctx.state.extra.plan.filter(p => ids.includes(p.id));
+    const ids = Tune.selected().map(c => c.dataset.tune), plan = App.ctx.state.extra.plan.filter(p => ids.includes(p.id)), values = Tune.values();
     if (!ids.length) { UI.toast('Seleciona pelo menos um ajuste.', { type: 'warning' }); return; }
-    operation({ title: `Aplicar ${ids.length} ${ids.length === 1 ? 'ajuste' : 'ajustes'}`, icon: 'settings', confirmLabel: 'Aplicar', message: 'Os ajustes do kernel são guardados num ficheiro gerido pelo painel e aplicados de imediato, sem reiniciar. Podes reverter tudo depois.', details: plan.map(p => `${esc(p.title)}: <code>${esc(p.current ?? '—')}</code> → <code>${esc(p.recommended)}</code>`), request: () => post('/tuning/apply', { ids }) });
+    operation({ title: `Aplicar ${ids.length} ${ids.length === 1 ? 'ajuste' : 'ajustes'}`, icon: 'settings', confirmLabel: 'Aplicar', message: 'Os ajustes do kernel são guardados num ficheiro gerido pelo painel e aplicados de imediato, sem reiniciar. Podes reverter cada um depois.', details: plan.map(p => `${esc(p.title)}: <code>${esc(p.current ?? '—')}</code> → <code>${esc(values[p.id] ?? p.recommended)}</code>${values[p.id] ? ' (personalizado)' : ''}`), request: () => post('/tuning/apply', { ids, values }) });
   },
+  'tuning-refresh': async () => { App.ctx.state.extra = await api('/tuning', { force: true }); App.rerender(); UI.toast('Ajustes atualizados.', { type: 'success', duration: 1800 }); },
   'tuning-revert': () => operation({ title: 'Reverter ajustes', danger: true, icon: 'refresh', confirmLabel: 'Reverter', message: 'Remove o ficheiro de ajustes do painel e repõe os valores que o sistema tinha antes. Swap, NTP, journald e TRIM mantêm-se.', request: () => post('/tuning/revert') }),
-});
+  'tuning-revert-one': el => operation({ title: 'Reverter ajuste', danger: true, icon: 'refresh', confirmLabel: 'Reverter', message: 'O valor anterior é reposto agora e removido do ficheiro gerido pelo painel.', request: () => post('/tuning/revert', { ids: [el.dataset.id] }) }),
+  'tune-profile': el => {
+    const pressed = el.getAttribute('aria-pressed') !== 'true';
+    $$('[data-action="tune-profile"]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    $$('[data-tune]:not(:disabled)').forEach(c => c.checked = false);
+    if (pressed) { el.setAttribute('aria-pressed', 'true'); const p = App.ctx.state.extra.profiles.find(x => x.id === el.dataset.id); p.ids.forEach(id => { const c = $(`[data-tune="${id}"]:not(:disabled)`); if (c) c.checked = true; }); }
+    Tune.count();
+    const n = Tune.selected().length; if (pressed) UI.toast(n ? `${n} ajustes do perfil «${el.querySelector('strong').textContent}» selecionados.` : 'Este perfil já está todo aplicado.', { type: n ? 'info' : 'success', duration: 2200 });
+  },
+  'tune-filter': el => { $$('[data-action="tune-filter"]').forEach(b => { const on = b === el; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); }); Tune.filter(); },
+  'tune-select-all': () => { $$('[data-tune]:not(:disabled)').forEach(c => c.checked = !c.closest('[hidden]')); Tune.count(); },
+  'tune-select-none': () => { $$('[data-tune]').forEach(c => c.checked = false); $$('[data-action="tune-profile"]').forEach(b => b.setAttribute('aria-pressed', 'false')); Tune.count(); },});

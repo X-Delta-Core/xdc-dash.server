@@ -8,7 +8,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import store, system
+from . import runtimes, store, system
 
 ROOT = Path(os.environ.get('XDC_SITES', '/srv/xdc/sites'))
 SLUG = re.compile(r'[a-z][a-z0-9-]{1,30}')
@@ -66,15 +66,39 @@ def validate(config):
     return config
 
 
+def user_home(user):
+    try:
+        import pwd
+        return pwd.getpwnam(user).pw_dir
+    except (ImportError, KeyError):
+        return None
+
+
 def as_user(user, args, cwd=None, timeout=600, env=None):
+    env = dict(env or {})
+    home = user_home(user)
+    if home and 'HOME' not in env:
+        env['HOME'] = home
+        env.setdefault('npm_config_cache', str(Path(home) / '.npm'))
     return system.run(['runuser', '-u', user, '--', *args], cwd=cwd, timeout=timeout, env=env)
 
 
+HOMES = ROOT.parent / 'homes'
+
+
 def ensure_user(user, home=None):
+    """Utilizador de sistema isolado. A pasta pessoal fica em /srv/xdc/homes (o serviço do painel não pode escrever em /home)."""
     try:
         system.run(['id', '-u', user])
+        return
     except RuntimeError:
-        system.run(['useradd', '--system', '--user-group', '--create-home', *(['--home-dir', home] if home else []), '--shell', '/usr/sbin/nologin', user])
+        pass
+    home = Path(home) if home else HOMES / user
+    home.parent.mkdir(parents=True, exist_ok=True)
+    system.run(['useradd', '--system', '--user-group', '--no-create-home', '--home-dir', str(home), '--shell', '/usr/sbin/nologin', user])
+    home.mkdir(parents=True, exist_ok=True)
+    system.run(['chown', f'{user}:{user}', str(home)])
+    home.chmod(0o700)
 
 
 def prepare_release(cfg, base, user, log, private=False):
@@ -102,6 +126,16 @@ def prepare_release(cfg, base, user, log, private=False):
             'message': raw[3][:200] if len(raw) > 3 else ''}
     shutil.rmtree(release / '.git', ignore_errors=True)
     runtime, build = cfg.get('runtime'), cfg.get('build', 'none')
+    if runtime == 'node' or build == 'npm':
+        try:
+            spec = (json.loads((release / 'package.json').read_text()).get('engines') or {}).get('node')
+        except (OSError, ValueError):
+            spec = None
+        runtimes.ensure_node(log, spec)
+    if runtime == 'python':
+        runtimes.ensure_python_venv(log)
+    if runtime == 'php' and (release / 'composer.json').exists():
+        runtimes.ensure_php(log, composer=True)
     if build == 'npm':
         log('npm ci && npm run build…')
         log(as_user(user, ['npm', 'ci'], cwd=release, timeout=1200))
@@ -149,11 +183,7 @@ def as_site(site, args, cwd=None, timeout=600):
 
 
 def provision_user(site):
-    user = user_for(site)
-    try:
-        system.run(['id', '-u', user])
-    except RuntimeError:
-        system.run(['useradd', '--system', '--user-group', '--create-home', '--shell', '/usr/sbin/nologin', user])
+    ensure_user(user_for(site))
 
 
 def _listen(site):
@@ -271,6 +301,7 @@ WorkingDirectory={site_path(site)}/current
 Environment=NODE_ENV=production
 Environment=PORT={site['port']}
 Environment=HOST=127.0.0.1
+Environment=HOME={user_home(user) or '/nonexistent'}
 EnvironmentFile=-{site_path(site)}/shared/.env
 ExecStart={_exec_start(site)}
 Restart=on-failure
@@ -279,7 +310,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths={site_path(site)}
+ReadWritePaths={site_path(site)} {user_home(user) or site_path(site)}
 CPUAccounting=true
 MemoryAccounting=true
 TasksMax=256
@@ -323,8 +354,13 @@ def switch(link, release):
 def deploy(site_id, log):
     system.require_linux()
     site = validate(store.site(site_id) or {})
-    if not system.capabilities()['systemd'] or not shutil.which('nginx'):
-        raise RuntimeError('Instala Nginx e usa um servidor com systemd antes de publicar sites.')
+    if not system.capabilities()['systemd']:
+        raise RuntimeError('Esta operação requer instalação como serviço privilegiado numa máquina Linux com systemd.')
+    runtimes.ensure_nginx(log)
+    if site.get('runtime') == 'php':
+        runtimes.ensure_php(log)
+    if site.get('runtime') == 'docker':
+        runtimes.ensure_docker(log)
     base = site_path(site)
     provision_user(site)
     ROOT.mkdir(parents=True, exist_ok=True)
