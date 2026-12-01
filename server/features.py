@@ -81,7 +81,8 @@ def services_detail():
     for r in rows:
         d = info.get(r['name'] + '.service', {})
         mem = d.get('MemoryCurrent', '')
-        r.update(pid=int(d['MainPID']) if d.get('MainPID', '0').isdigit() and d.get('MainPID') != '0' else None,
+        main_pid = d.get('MainPID', '0')
+        r.update(pid=int(main_pid) if main_pid.isdigit() and main_pid != '0' else None,
                  memory=int(mem) if mem.isdigit() and int(mem) < 2 ** 62 else None,
                  since=d.get('ActiveEnterTimestamp') or None, enabled=d.get('UnitFileState'),
                  restarts=int(d['NRestarts']) if d.get('NRestarts', '').isdigit() else 0, unit_file=d.get('FragmentPath'))
@@ -254,7 +255,11 @@ def ports():
                 names[c.pid] = '—'
         proc = names.get(c.pid, '—')
         ip = c.laddr.ip
-        exposure = 'local' if ip in {'127.0.0.1', '::1'} else 'docker' if proc == 'docker-proxy' else 'public'
+        try:
+            loopback = ipaddress.ip_address(ip.split('%')[0]).is_loopback  # 127.0.0.0/8 inclui 127.0.0.53 (systemd-resolved)
+        except ValueError:
+            loopback = False
+        exposure = 'local' if loopback else 'docker' if proc == 'docker-proxy' else 'public'
         prev = rows.get(key)
         if not prev or prev['exposure'] == 'local':
             rows[key] = {'port': c.laddr.port, 'proto': proto, 'process': proc, 'address': ip, 'exposure': exposure}

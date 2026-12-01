@@ -76,16 +76,18 @@ if (-not (Get-VMSwitch -Name $SwitchName -ErrorAction SilentlyContinue)) {
 }
 
 # ---------------------------------------------------------------- VM geração 2 com Secure Boot para Linux
-if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { throw "A VM $Name já existe. Usa -Remove para a apagar primeiro." }
-$vhd = Join-Path (Get-VMHost).VirtualHardDiskPath "$Name.vhdx"
-Say "A criar a VM $Name ($Cpus vCPU, $MemoryGB GB de RAM, disco de $DiskGB GB)…"
-New-VM -Name $Name -Generation 2 -MemoryStartupBytes ($MemoryGB * 1GB) -NewVHDPath $vhd -NewVHDSizeBytes ($DiskGB * 1GB) -SwitchName $SwitchName | Out-Null
+if (-not (Get-VM -Name $Name -ErrorAction SilentlyContinue)) {
+    $vhd = Join-Path (Get-VMHost).VirtualHardDiskPath "$Name.vhdx"
+    Say "A criar a VM $Name ($Cpus vCPU, $MemoryGB GB de RAM, disco de $DiskGB GB)…"
+    New-VM -Name $Name -Generation 2 -MemoryStartupBytes ($MemoryGB * 1GB) -NewVHDPath $vhd -NewVHDSizeBytes ($DiskGB * 1GB) -SwitchName $SwitchName | Out-Null
+} else { Say "A VM $Name já existe: a retomar a configuração." }
 Set-VM -Name $Name -ProcessorCount $Cpus -AutomaticCheckpointsEnabled $false -CheckpointType Disabled
 Set-VMFirmware -VMName $Name -EnableSecureBoot On -SecureBootTemplate 'MicrosoftUEFICertificateAuthority'
-Add-VMDvdDrive -VMName $Name -Path $iso
+if (-not (Get-VMDvdDrive -VMName $Name)) { Add-VMDvdDrive -VMName $Name -Path $iso } else { Get-VMDvdDrive -VMName $Name | Set-VMDvdDrive -Path $iso }
 Set-VMFirmware -VMName $Name -FirstBootDevice (Get-VMDvdDrive -VMName $Name)
-Enable-VMIntegrationService -VMName $Name -Name 'Guest Service Interface'
-Start-VM -Name $Name
+Get-VMIntegrationService -VMName $Name | Enable-VMIntegrationService
+if ((Get-VM -Name $Name).State -ne 'Running') {     Start-VM -Name $Name
+}
 Start-Process vmconnect.exe -ArgumentList 'localhost', $Name
 Ok "VM $Name ligada. Na consola, instala o Ubuntu Server:"
 Write-Host @"
