@@ -4,9 +4,11 @@
 
 ![Visão geral do painel](docs/screenshots/01-visao-geral.jpg)
 
+> **Estado: versão 0.4 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+
 ## Instalar (um comando)
 
-Num servidor Linux com systemd (Debian, Ubuntu, Fedora, RHEL, Rocky, Alma, Arch ou Alpine), como utilizador com `sudo`:
+**Requisitos:** um servidor Linux com **systemd**, **Python 3.11 ou superior** e um utilizador com `sudo`. Testado em **Ubuntu Server 24.04** (numa VM e nos testes automáticos do GitHub). O instalador também prepara Debian, Fedora/RHEL/Rocky/Alma, Arch e Alpine, mas essas ainda não foram validadas: se tentares, diz-nos como correu.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
@@ -14,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/s
 
 > Sem tokens nem contas: o repositório é público. (Só se um dia o tornares privado é que o instalador precisa de um token de leitura: ver [Criar o token](#criar-o-token-de-leitura).)
 
-O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, cria a **conta Linux da consola** (`xdcadmin`, com sudo, sem palavra-passe e sem login por SSH), aplica as otimizações seguras do sistema e confirma que o painel responde. No fim aparece **«TUDO PRONTO — DASHBOARD ATIVO»** com o comando de Port Forwarding já preenchido (utilizador e IP do servidor), o endereço a abrir e a **chave de instalação**.
+O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, cria a **conta Linux da consola** (`xdcadmin`, com sudo, sem palavra-passe e sem login por SSH), aplica as otimizações seguras do sistema e confirma que o painel responde. Se algo falhar numa atualização, **repõe sozinho a versão anterior**. No fim aparece **«TUDO PRONTO — DASHBOARD ATIVO»** com a versão instalada, o comando de Port Forwarding já preenchido (utilizador e IP do servidor), o endereço a abrir e a **chave de instalação**.
 
 ### Abrir o painel (Port Forwarding)
 
@@ -46,8 +48,9 @@ O token é guardado **cifrado** no servidor, só serve para as atualizações do
 | Situação | Comando |
 |---|---|
 | **Instalar ou atualizar** (dados, sites e definições ficam intactos) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
-| Fixar uma versão | `curl -fsSL …/install.sh \| sudo XDC_COMMIT=<sha> bash` |
-| Sem otimizações do sistema | `curl -fsSL …/install.sh \| sudo XDC_TUNE=0 bash` |
+| Fixar um commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
+| Sem otimizações do sistema | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
+| Outra porta | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (só na primeira instalação; depois edita `/etc/xdc-panel/panel.env`) |
 | Ver a chave de instalação (antes de criares o administrador) | `sudo cat /var/lib/xdc-panel/setup-token` |
 | Ver o estado do painel | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
 | Remover o painel (mantém dados e sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
@@ -128,6 +131,8 @@ O painel verifica o repositório público a cada poucos minutos, sem token nem c
 
 **Dados, sites, domínios, bases de dados e definições não são tocados.** Em *Definições → Atualizações do painel* podes escolher o canal (ramo), exigir commits com assinatura verificada pelo GitHub, repor uma versão anterior com um clique ou, no servidor, correr outra vez o comando de instalação, que faz o mesmo.
 
+Durante a fase 0.x o painel acompanha o ramo `main`: cada commit aceite é uma versão nova (o número aparece no rodapé e em *Definições → Atualizações do painel*). A atualização pelo painel não altera o serviço systemd nem o `panel.env`; se uma versão mudar isso, o [CHANGELOG](CHANGELOG.md) avisa e basta correr o comando de instalação outra vez.
+
 ## Configuração
 
 Ficheiro `/etc/xdc-panel/panel.env` (depois: `sudo systemctl restart xdc-panel`):
@@ -145,7 +150,8 @@ Ficheiro `/etc/xdc-panel/panel.env` (depois: `sudo systemctl restart xdc-panel`)
 
 - Por omissão só responde por **túnel SSH**; acesso direto é opcional e exige a palavra-passe.
 - Cookie HttpOnly, CSRF, tentativas limitadas, 2FA e funções (admin, operador, só leitura). Consola, ficheiros do servidor e reinício só para administradores.
-- Comandos sempre com lista de argumentos (nunca shell) e fila de operações auditada.
+- Comandos sempre com lista de argumentos (nunca shell) e fila de operações auditada. Em *Definições → Auditoria* exportas o registo completo (CSV) para guardar fora do servidor.
+- Lista de alterações por versão em [CHANGELOG.md](CHANGELOG.md).
 - Sites e APIs correm com utilizadores de sistema isolados; builds nunca correm como root.
 - Tokens, palavras-passe SMTP e segredos 2FA cifrados em repouso; a chave fica fora da base de dados.
 - Erros de operações explicados em português com a causa real e o que fazer.

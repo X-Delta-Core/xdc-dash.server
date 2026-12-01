@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -24,7 +24,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '3.1'
+VERSION = '0.4.0'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -777,6 +777,30 @@ def jobs():
 @app.get('/api/audit')
 def audit():
     return store.query('SELECT * FROM audit ORDER BY id DESC LIMIT 200')
+
+
+def _csv_cell(value):
+    """Células que começam por = + - @ seriam fórmulas no Excel/Calc (CSV injection): ficam como texto."""
+    text = '' if value is None else str(value)
+    return "'" + text if text[:1] in {'=', '+', '-', '@', '\t', '\r'} else text
+
+
+@app.get('/api/audit/export')
+def audit_export(format: str = 'csv'):
+    """Exporta o registo de auditoria completo (até 100 000 linhas) para guardar fora do servidor. Só administradores."""
+    import csv
+    import io
+    rows = store.query('SELECT time, actor, action, detail FROM audit ORDER BY id DESC LIMIT 100000')
+    stamp = time.strftime('%Y%m%d')
+    if format == 'json':
+        return JSONResponse(rows, headers={'Content-Disposition': f'attachment; filename="xdc-audit-{stamp}.json"', 'Cache-Control': 'no-store'})
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(['time_utc', 'actor', 'action', 'detail'])
+    for r in rows:
+        writer.writerow([time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(r['time'] or 0)), _csv_cell(r['actor']), _csv_cell(r['action']), _csv_cell(r['detail'])])
+    return Response('﻿' + buffer.getvalue(), media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename="xdc-audit-{stamp}.csv"', 'Cache-Control': 'no-store'})
 
 
 @app.get('/api/logs')

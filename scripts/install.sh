@@ -30,7 +30,7 @@ if [[ ${1:-} == --uninstall ]]; then
         COPY=$(mktemp /tmp/xdc-uninstall.XXXXXX); cp "${BASH_SOURCE[0]}" "$COPY"; XDC_UNINSTALL_COPY=1 exec bash "$COPY" "$@"
     fi
     PURGE=0; [[ ${2:-} == --purge ]] && PURGE=1
-    CONSOLE=$(grep -s '^XDC_CONSOLE_USER=' "$ENV_FILE" | cut -d= -f2); CONSOLE=${CONSOLE:-xdcadmin}
+    CONSOLE=$(grep -s '^XDC_CONSOLE_USER=' "$ENV_FILE" | cut -d= -f2 || true); CONSOLE=${CONSOLE:-xdcadmin}  # sem painel instalado o grep falha: não pode parar o script
     say 'A parar e a remover o painel…'
     systemctl disable --now xdc-panel 2>/dev/null || true
     rm -f /etc/systemd/system/xdc-panel.service
@@ -61,7 +61,7 @@ if [[ ${1:-} == --uninstall ]]; then
         if getent passwd "$CONSOLE" | cut -d: -f5 | grep -q 'XDC Control consola'; then pkill -u "$CONSOLE" >/dev/null 2>&1 || true; userdel -r "$CONSOLE" >/dev/null 2>&1 || true; fi
         rm -rf "$DATA" /etc/xdc-panel /srv/xdc /var/www/xdc-acme
         systemctl daemon-reload; sysctl --system >/dev/null 2>&1 || true
-        rm -f "${BASH_SOURCE[0]}"
+        [[ ${XDC_UNINSTALL_COPY:-} == 1 ]] && rm -f "${BASH_SOURCE[0]:-}" || true  # só apaga a cópia temporária (em modo curl | bash não há ficheiro)
         echo
         ok 'Tudo removido: o servidor ficou sem o painel, sem os sites que ele geria e sem as contas que ele criou.'
         echo '  Ficam os pacotes do sistema (Nginx, Docker, PHP, Node…) e as regras da firewall. Se quiseres voltar ao estado de fábrica da firewall: sudo ufw reset'
@@ -108,10 +108,12 @@ COMMIT=$(git -C "$SOURCE" rev-parse HEAD 2>/dev/null || true)
 install -d -m 755 "$TARGET" /srv/xdc /srv/xdc/sites /srv/xdc/www /srv/xdc/stacks /var/www/xdc-acme
 install -d -m 711 /srv/xdc/apis
 install -d -m 700 "$DATA" /etc/xdc-panel
+BACKUP_FILE=''
 if [[ -f "$TARGET/server/app.py" ]]; then
     install -d -m 700 "$DATA/panel-backups"
-    tar -czf "$DATA/panel-backups/$(date +%Y%m%d-%H%M%S)-$(cut -c1-12 "$TARGET/.xdc-commit" 2>/dev/null || echo manual).tar.gz" \
-        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md LICENSE NOTICE CONTRIBUTING.md .xdc-commit 2>/dev/null) 2>/dev/null || true
+    BACKUP_FILE="$DATA/panel-backups/$(date +%Y%m%d-%H%M%S)-$(cut -c1-12 "$TARGET/.xdc-commit" 2>/dev/null || echo manual).tar.gz"
+    tar -czf "$BACKUP_FILE" \
+        -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md LICENSE NOTICE CLA.md CONTRIBUTING.md CHANGELOG.md .xdc-commit 2>/dev/null) 2>/dev/null || true
     ls -1t "$DATA"/panel-backups/*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
 fi
 for item in server web scripts; do
@@ -120,15 +122,21 @@ for item in server web scripts; do
     rm -rf "$TARGET/$item" && mv "$TARGET/.$item.next" "$TARGET/$item"
 done
 cp "$SOURCE/requirements.txt" "$TARGET/requirements.txt"
-for doc in README.md LICENSE NOTICE CONTRIBUTING.md; do [[ -f "$SOURCE/$doc" ]] && cp "$SOURCE/$doc" "$TARGET/$doc"; done || true
-[[ -n "$COMMIT" ]] && echo "$COMMIT" > "$TARGET/.xdc-commit"
+for doc in README.md LICENSE NOTICE CLA.md CONTRIBUTING.md CHANGELOG.md; do [[ -f "$SOURCE/$doc" ]] && cp "$SOURCE/$doc" "$TARGET/$doc"; done || true
+if [[ -n "$COMMIT" ]]; then echo "$COMMIT" > "$TARGET/.xdc-commit"; else rm -f "$TARGET/.xdc-commit"; fi  # sem git não há commit: o marcador antigo ficaria a mentir
 find "$TARGET" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
 # ---------------------------------------------------------------- Python
 say 'A instalar dependências Python (cerca de 30 MB)…'
 [[ -x "$TARGET/.venv/bin/python" ]] || python3 -m venv "$TARGET/.venv"
 "$TARGET/.venv/bin/python" -m pip install -q --no-cache-dir -r "$TARGET/requirements.txt"
-(cd "$TARGET" && XDC_DATA="$DATA" "$TARGET/.venv/bin/python" -c 'import server.app') || die 'A verificação do código falhou; a instalação anterior foi mantida em panel-backups.'
+if ! (cd "$TARGET" && XDC_DATA="$DATA" "$TARGET/.venv/bin/python" -c 'import server.app'); then
+    if [[ -n $BACKUP_FILE && -s $BACKUP_FILE ]]; then  # atualização: repõe a versão que já funcionava e não mexe no serviço em execução
+        rm -rf "$TARGET/server" "$TARGET/web" "$TARGET/scripts"
+        tar -xzf "$BACKUP_FILE" -C "$TARGET" && die "A nova versão não passou na verificação. Repus a versão anterior ($(basename "$BACKUP_FILE")); o painel continua como estava."
+    fi
+    die 'A verificação do código falhou. Nada foi iniciado; volta a correr o instalador ou abre uma issue com a mensagem acima.'
+fi
 
 # ---------------------------------------------------------------- conta da consola
 # Conta Linux própria para o terminal do painel: administrador (sudo), sem palavra-passe e sem chave SSH, por isso só serve para a consola.
@@ -209,7 +217,8 @@ echo
 printf '%b\n' "${G}  ╔══════════════════════════════════════════════════════════════════╗${N}"
 printf '%b\n' "${G}  ║   ✓  TUDO PRONTO — DASHBOARD ATIVO                               ║${N}"
 printf '%b\n' "${G}  ╚══════════════════════════════════════════════════════════════════╝${N}"
-line "XDC Control${COMMIT:+ (versão ${COMMIT:0:7})} está a funcionar neste servidor."
+PANEL_VERSION=$(sed -n "s/^VERSION = '\(.*\)'.*/\1/p" "$TARGET/server/app.py" | head -n 1 || true)
+line "XDC Control${PANEL_VERSION:+ v$PANEL_VERSION}${COMMIT:+ (${COMMIT:0:7})} está a funcionar neste servidor."
 echo
 line "${W}Como abrir o dashboard${N} ${D}(Port Forwarding — o painel só abre por túnel SSH)${N}"
 echo

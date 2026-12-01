@@ -65,7 +65,12 @@ body::before {
 }
 .search-field { height: 38px; border-radius: var(--r-pill); background: var(--glass-2); border-color: var(--glass-line); padding: 0 14px; }
 .search-field:focus-within { background: var(--glass); }
-.theme-dots { border-radius: var(--r-pill); background: var(--glass-2); border: 1px solid var(--glass-line); }
+.topbar .breadcrumb { display: flex; align-items: center; }
+#breadcrumb { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#session-left { white-space: nowrap; }
+.tdot, .tdot.sm { width: 24px; height: 24px; } /* alvo de toque mínimo de 24 px (WCAG 2.5.8) */
+.tdot.rainbow svg, .tdot.custom-on svg { width: 12px; height: 12px; }
+.theme-dots { gap: 6px; padding: 5px 8px; border-radius: var(--r-pill); background: var(--glass-2); border: 1px solid var(--glass-line); }
 .status-pill, .badge, .chip { border-radius: var(--r-pill); }
 
 /* ---------- cartões ---------- */

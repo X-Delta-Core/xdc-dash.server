@@ -28,7 +28,8 @@ PANEL_ROOT = Path(__file__).resolve().parents[1]
 PANEL_DEFAULT = {'repository': 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'branch': 'main', 'credential': None,
                  'auto_check': True, 'interval': 5, 'require_verified': False}
 # Só o código do painel é substituído numa atualização; dados, sites, domínios, bases de dados e definições vivem fora (XDC_DATA, /srv/xdc).
-PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CONTRIBUTING.md']
+_TAR_FILTER = {'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}  # Python 3.14 passa a exigir o filtro; versões antigas não o conhecem
+PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md']
 _lock = threading.Lock()
 
 
@@ -426,7 +427,7 @@ def _safe_extract(data, target):
             if p.is_absolute() or '..' in p.parts or m.issym() or m.islnk() or m.isdev():
                 continue
             members.append(m)
-        tar.extractall(target, members=members)
+        tar.extractall(target, members=members, **_TAR_FILTER)
     tops = [p for p in Path(target).iterdir() if p.is_dir()]
     if len(tops) != 1:
         raise GitError('Arquivo da atualização com estrutura inesperada.')
@@ -541,7 +542,7 @@ def _restore(path, log):
     shutil.rmtree(staging, ignore_errors=True)
     (staging / 'x').mkdir(parents=True)
     with tarfile.open(path, 'r:gz') as tar:
-        tar.extractall(staging / 'x', members=[m for m in tar.getmembers() if not Path(m.name).is_absolute() and '..' not in Path(m.name).parts and not m.issym()])
+        tar.extractall(staging / 'x', members=[m for m in tar.getmembers() if not Path(m.name).is_absolute() and '..' not in Path(m.name).parts and not m.issym()], **_TAR_FILTER)
     _install_tree(staging / 'x', log)
     if (staging / 'x' / '.xdc-commit').exists():
         shutil.copy2(staging / 'x' / '.xdc-commit', PANEL_ROOT / '.xdc-commit')

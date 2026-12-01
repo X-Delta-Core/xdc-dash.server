@@ -1,0 +1,74 @@
+# Alterações
+
+O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. O número segue [SemVer](https://semver.org/lang/pt-BR/): `0.MINOR.PATCH`. Sobe o MINOR quando há funcionalidades novas ou mudanças que merecem atenção, o PATCH nas correções. A versão **1.0** chega quando o instalador e as atualizações estiverem validados em várias distribuições.
+
+A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
+
+## 0.4.0 · 2026-12-01
+
+**Licença, autoria e contribuições**
+- Licença própria, a [XDC Source-Available License 1.0](LICENSE): uso gratuito (também em empresas), sem modificar, revender, redistribuir nem oferecer como serviço. [NOTICE](NOTICE) com as marcas.
+- Assinatura `XDC-SIG` em cada ficheiro de código; o painel confere-as ao arrancar e não arranca se faltarem. `scripts/sign.py` assina ficheiros novos e `--check` verifica.
+- Acordo de contribuição ([CLA](CLA.md)) com bot no GitHub, [CONTRIBUTING](CONTRIBUTING.md), `CODEOWNERS` e testes automáticos em cada pull request.
+
+**Interface**
+- Desenho «glass»: fundo com luz ambiente, cartões, barras, janelas e menus translúcidos, separadores em cápsula, botões com relevo e entrada suave das páginas. Respeita «reduzir transparência» e «reduzir movimento».
+- Ecrã de instalação e de login redesenhados: logótipo no topo com «X DELTA CORE» ao lado, cartão ao centro, sem deslizar em portátil ou telemóvel.
+- Auditoria de todas as páginas (escuro, claro, 1024 px e telemóvel): contraste dos botões e textos, áreas de toque de 24 px, cartões de interfaces de rede sem transbordar, caminho do topo com o nome do separador e reticências, editor da marca no telemóvel.
+- Rodapé e *Definições → Atualizações* mostram a versão (`v0.4.0`) além do commit.
+
+**Cópias e auditoria**
+- Cópias do painel (*snapshots*) cifradas e restauráveis, e uma cópia automática antes de cada atualização.
+- *Exportar tudo (CSV)* na auditoria: registo completo (até 100 000 linhas), só administradores, com proteção contra fórmulas em folhas de cálculo.
+
+**Instalador e atualizações**
+- Comando único e público, sem token: `curl -fsSL …/install.sh | sudo bash`. No fim mostra «TUDO PRONTO — DASHBOARD ATIVO» com o comando de Port Forwarding já preenchido, o endereço a abrir e a chave de instalação.
+- `--uninstall` remove o painel; `--uninstall --purge` remove também dados, sites e APIs publicados, contas `xdc-*` e `xdcadmin`, regras de cron, sudo, SSH, Fail2ban e kernel. Pode repetir-se sem erro e funciona por `curl | bash`.
+- As atualizações recusam versões sem as assinaturas do autor antes de tocarem em qualquer ficheiro e levam também `LICENSE`, `NOTICE`, `CLA.md`, `CONTRIBUTING.md` e `CHANGELOG.md`.
+- A extração das atualizações usa o filtro seguro do Python (compatível com 3.14).
+
+**Correções**
+- A página *Manutenção* já não falha em discos grandes (o `du` demorava e a página devolvia erro).
+- Ficheiro de ambiente sem comentários na mesma linha (o systemd tratava-os como parte do valor e o painel não arrancava).
+- Instalador corrigido para `curl | bash` e para servidores sem painel instalado.
+
+## 0.3.0 · 2026-12-01
+
+**Consola e administração**
+- **Consola** no navegador: terminal real (cores, `vim`, `htop`) com copiar e colar pelo botão direito, e navegador de ficheiros estilo SFTP. Só administradores, com palavra-passe, fica na auditoria e fecha após 20 minutos sem teclas.
+- **Manutenção:** espaço por pasta e limpeza segura de caches, logs e imagens Docker.
+- **Tarefas agendadas** (cron) com horários em linguagem simples e log de cada execução.
+- **Acessos SSH:** utilizadores só com chave e desligar a palavra-passe com travões anti-bloqueio.
+- **Disponibilidade:** monitor de sites e portas com aviso por email ou Telegram.
+
+**Segurança e guias**
+- O painel só abre por túnel SSH por defeito (acesso direto opcional, com palavra-passe).
+- Conta Linux própria da consola (`xdcadmin`), sem palavra-passe e sem login por SSH.
+- Instalação automática de Node.js, Nginx, PHP e Docker conforme o tipo de projeto.
+- Ajustes de desempenho e segurança com perfis, valores editáveis e recomendado ao lado do atual; firewall com **configuração recomendada** e nota de A a D.
+- Erros de operações explicados em português, com a causa real e o que fazer.
+- **Tour guiado** completo do painel e botão «?» nas janelas.
+- Escolha do repositório GitHub numa lista; instalação por um único comando com chave de setup.
+
+**Correções:** serviços sem `MainPID`, endereços de loopback classificados como locais, regressões de permissões e caminhos em Linux, script da VM de testes retoma VMs existentes.
+
+## 0.2.0 · 2026-11-30
+
+- **Utilizadores e funções** (administrador, operador, só leitura) e **2FA** por código.
+- Segredos cifrados em repouso (tokens, palavras-passe SMTP, segredos 2FA); a chave fica fora da base de dados.
+- **GitHub:** ligar a conta por OAuth, contas guardadas cifradas e escolha de repositórios.
+- **Projetos:** Python e Docker Compose, envio manual de ficheiros e acesso por IP e porta (com pergunta sobre a firewall) além de domínio.
+- **Bases de dados:** explorador, SQL, utilizadores, backups agendados com retenção e restauro (PostgreSQL e MariaDB).
+- **Containers** e stacks Compose com modelos prontos; firewall UFW e firewalld, Fail2ban e IPs bloqueados.
+- Monitorização de hardware e temperatura, alertas por email e Telegram, gestor de ficheiros, assistente de criação de projetos.
+- Script `dev-vm.ps1` para criar uma VM Ubuntu no Hyper-V de testes.
+
+## 0.1.0 · 2026-11-30
+
+Primeira versão do painel.
+- Visão geral em tempo real (CPU, memória, disco, rede), gráficos suaves e página do servidor com processos, serviços e logs.
+- **Sites e aplicações** a partir do GitHub (estáticos, Node.js e PHP): releases com rollback atómico, deploy automático por webhook assinado, variáveis de ambiente, utilizadores de sistema isolados e builds sem root.
+- **APIs protegidas** com chaves, âmbitos, limites e isolamento.
+- **Domínios e SSL:** domínio principal, subdomínios, Cloudflare e Let's Encrypt.
+- **Atualizações do painel** a partir do repositório, com cópia de segurança, teste de arranque e reversão automática.
+- Instalador `install.sh` idempotente (serviço systemd, ambiente Python, dados em `/var/lib/xdc-panel`), interface em português sem build, cookie HttpOnly, CSRF, tentativas limitadas e fila de operações auditada.
