@@ -6,6 +6,29 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.6.0 · 2026-12-02
+
+**Adapts to a server that is already running**
+- Detects, read-only, what already runs on the server: Docker applications (Compose projects and containers), systemd services written by the administrator, Nginx proxies (on the host or inside Docker, including Nginx Proxy Manager) and Traefik labels.
+- *Sites and applications* shows them with state, technology, domains and actions. *Domains and SSL* gains an **On this server** tab and lists certificates managed by other proxies.
+- The panel no longer installs Nginx on top of a proxy holding ports 80/443, nor replaces software installed some other way (for example `docker-ce`).
+
+**Full applications**
+- New project type: frontend (React, Vite…) plus backend (ASP.NET, Node.js or Python) on the same address. The wizard analyses the whole repository, checks the startup files and creates one service per component.
+- The health check waits for startup, accepts APIs without a home page and shows the service log on failure. Variables such as `ConnectionStrings__Default` are now accepted.
+
+**Delete and clean up**
+- Delete sites (with or without files), applications, containers, images, volumes, networks and stacks, always with confirmation. Old image cleanup that keeps recent versions.
+- Remove packages installed by the panel (configuration and data are kept).
+
+**Catalogs and operations**
+- *Containers → Catalog*: 16 ready-to-install applications, with passwords generated on the server and published on `127.0.0.1` by default.
+- Each installation card shows progress with a live log; clicking again no longer repeats it.
+
+**Fixes**
+- Long command output is no longer truncated (services such as Docker were missing from the list).
+- Node projects without `package-lock.json` can now be built.
+
 ## 0.5.0 · 2026-12-01
 
 **Languages**

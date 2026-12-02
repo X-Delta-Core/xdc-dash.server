@@ -934,3 +934,14 @@ html:root.t-claro { --success: #087a52; }
 html:root.t-claro .sidebar { --acc2: #93a5ff; }
 .brand-preview { --faint: #8d94a1; }
 @media (max-width: 560px) { .panel-head { flex-wrap: wrap; } }.brand-preview { --acc2: #93a5ff; }
+
+/* operações em curso nos cartões do catálogo */
+.spinner { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--acc); animation: spin 1s linear infinite; align-self: center; }
+.progress-line { height: 4px; border-radius: 4px; overflow: hidden; background: var(--hover); }
+.progress-line i { display: block; width: 40%; height: 100%; border-radius: 4px; background: var(--acc); animation: progress-slide 1.4s ease-in-out infinite; }
+@keyframes progress-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.icon-button.danger:hover:not(:disabled) { color: var(--danger); }
+.comp-editor { display: grid; gap: 10px; }
+.comp-row { border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.comp-row select { width: auto; max-width: 70%; flex: none; }
+@media (prefers-reduced-motion: reduce) { .progress-line i { animation: none; width: 100%; opacity: .6; } }

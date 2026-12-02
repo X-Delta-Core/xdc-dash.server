@@ -13,7 +13,47 @@ const RUNTIME_CHOICES = [
   { value: 'php', label: 'PHP', icon: 'terminal', description: 'Laravel, WordPress ou PHP puro via PHP-FPM.' },
   { value: 'python', label: 'Python', icon: 'cpu', description: 'Django, Flask ou FastAPI com Gunicorn/Uvicorn.' },
   { value: 'docker', label: 'Docker Compose', icon: 'layers', description: 'Stack do repositório publicada em 127.0.0.1.' },
+  { value: 'app', label: 'Aplicação completa', icon: 'layers', description: 'Frontend + backend: React ou Node com ASP.NET, Node ou Python.' },
 ];
+const DEFAULT_COMPONENTS = [{ id: 'web', kind: 'static', dir: 'frontend', path: '/', output: 'dist', build: true }, { id: 'api', kind: 'dotnet', dir: 'backend', project: '', path: '/api', port: 5080, health: '/' }];
+const KIND_LABEL = { static: 'Ficheiros estáticos (Nginx)', node: 'Processo Node.js', dotnet: 'ASP.NET (.NET)', python: 'Processo Python' };
+
+const Components = {
+  editor(s) {
+    const field = (i, key, label, value, attrs = '') => `<label class="field"><span class="field-label"><span>${label}</span></span><input data-comp="${i}" data-key="${key}" value="${esc(value ?? '')}" autocomplete="off" spellcheck="false" ${attrs}></label>`;
+    return `<div class="comp-editor">${s.components.map((c, i) => `<div class="comp-row"><div class="row"><strong class="grow">${esc(c.id)}</strong><select data-comp="${i}" data-key="kind" aria-label="Tipo do componente">${Object.entries(KIND_LABEL).map(([v, l]) => `<option value="${v}" ${c.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>${s.components.length > 1 ? `<button type="button" class="icon-button danger" data-comp-remove="${i}" aria-label="Retirar componente">${icon('trash')}</button>` : ''}</div><div class="form-grid mt">`
+      + field(i, 'dir', 'Pasta no repositório', c.dir, 'class="mono"') + field(i, 'path', 'Responde em', c.path, 'class="mono"')
+      + (c.kind === 'static' ? field(i, 'output', 'Pasta gerada pelo build', c.output, 'class="mono" placeholder="dist"') : field(i, 'port', 'Porta interna', c.port, 'type="number" min="1024" max="65535" class="mono"') + field(i, 'health', 'Caminho de verificação', c.health || '/', 'class="mono"'))
+      + (c.kind === 'dotnet' ? field(i, 'project', 'Ficheiro .csproj (vazio: detetar)', c.project, 'class="mono"') : '')
+      + (c.kind === 'python' ? field(i, 'start_command', 'Comando de arranque', c.start_command, 'class="mono" placeholder=".venv/bin/uvicorn main:app --host 127.0.0.1 --port $PORT"') : '')
+      + '</div></div>').join('')}${s.components.length < 4 ? `<button type="button" class="button sm" data-comp-add>${icon('plus')}Acrescentar componente</button>` : ''}</div>`;
+  },
+  mount(body, s, ctl) {
+    $$('[data-comp]', body).forEach(el => el.oninput = el.onchange = () => {
+      const c = s.components[Number(el.dataset.comp)], key = el.dataset.key;
+      if (c[key] === el.value) return;
+      c[key] = key === 'port' ? Number(el.value) : el.value;
+      if (key !== 'kind') return;
+      if (c.kind === 'static') Object.assign(c, { path: '/', output: c.output || 'dist', build: true });
+      else Object.assign(c, { port: c.port || 3000 + Number(el.dataset.comp), health: c.health || '/', build: true });
+      ctl.redraw();
+    });
+    $$('[data-comp-remove]', body).forEach(b => b.onclick = () => { s.components.splice(Number(b.dataset.compRemove), 1); ctl.redraw(); });
+    $('[data-comp-add]', body)?.addEventListener('click', () => { let n = s.components.length + 1; while (s.components.some(c => c.id === 'c' + n)) n++; s.components.push({ id: 'c' + n, kind: 'node', dir: '.', path: '/c' + n, port: 3000 + n, health: '/', build: true }); ctl.redraw(); });
+  },
+  validate(s) {
+    const c = s.components || [], paths = c.map(x => x.path), ports = c.filter(x => x.kind !== 'static').map(x => Number(x.port));
+    if (!c.length) return 'Acrescenta pelo menos um componente.';
+    if (!paths.includes('/')) return 'Um dos componentes tem de responder em /.';
+    if (new Set(paths).size !== paths.length) return 'Cada componente precisa de um caminho diferente.';
+    if (c.some(x => x.kind === 'static' && x.path !== '/')) return 'Ficheiros estáticos só podem responder em /.';
+    if (ports.some(p => !(p >= 1024 && p <= 65535)) || new Set(ports).size !== ports.length) return 'Cada processo precisa de uma porta própria entre 1024 e 65535.';
+    const used = new Set(App.sites.flatMap(x => [x.ip_port, PROXIED_RT.includes(x.runtime) ? x.port : null, ...(x.components || []).map(y => y.port)]));
+    const clash = ports.find(p => used.has(p) || (s.access === 'ip' && p === Number(s.ip_port)));
+    return clash ? `A porta ${clash} já está a ser usada.` : null;
+  },
+  checks(list) { return list?.length ? `<div class="panel pad stack mt"><strong>Ficheiros de arranque verificados</strong>${list.map(x => `<div class="row"><span class="sdot ${x.ok ? '' : 'warn'}"></span><span class="grow2">${esc(x.text)}</span>${badge(x.ok ? 'ok' : 'warn', x.ok ? 'Encontrado' : 'Em falta')}</div>`).join('')}</div>` : ''; },
+};
 const PROXIED_RT = ['node', 'python', 'docker'];
 const RUNTIME_DEFAULTS = { static: { build: 'none', public_dir: '.' }, php: { build: 'none', public_dir: '.' }, node: { build: 'none', public_dir: '.' }, python: { build: 'none', public_dir: '.', start_command: '.venv/bin/gunicorn app:app --bind 127.0.0.1:$PORT' }, docker: { build: 'none', public_dir: '.', compose_file: 'docker-compose.yml' } };
 
@@ -22,21 +62,23 @@ const SiteWizard2 = {
     s.cand = c.id; s.runtime = c.runtime; s.build = c.build || 'none'; s.public_dir = c.public_dir || '.';
     if (c.start_command) s.start_command = c.start_command;
     if (c.compose_file) s.compose_file = c.compose_file;
-    s.notes = c.notes || []; s.framework = c.label;
+    s.notes = c.notes || []; s.framework = c.label; s.checks = c.checks || [];
+    s.components = c.runtime === 'app' ? structuredClone(c.components) : null;
   },
-  applyRuntime(s, runtime) { s.runtime = runtime; s.cand = null; s.notes = []; Object.assign(s, { build: 'none', public_dir: '.' }, RUNTIME_DEFAULTS[runtime]); },
+  applyRuntime(s, runtime) { s.runtime = runtime; s.cand = null; s.notes = []; s.checks = []; s.components = runtime === 'app' ? structuredClone(DEFAULT_COMPONENTS) : null; Object.assign(s, { build: 'none', public_dir: '.' }, RUNTIME_DEFAULTS[runtime]); },
   freePort(sites, from = 3000) { const used = new Set(sites.flatMap(x => [x.port, x.ip_port]).filter(Boolean)); let p = from; while (used.has(p)) p++; return p; },
   fqdn(s) { return s.access === 'sub' ? `${(s.sub || '').trim().toLowerCase()}.${s.zone}` : s.access === 'custom' ? (s.domain_raw || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : ''; },
   address(s, ip) { return s.access === 'ip' ? `http://${ip || 'IP-DO-SERVIDOR'}:${s.ip_port || '…'}` : `https://${SiteWizard2.fqdn(s) || '…'}`; },
 
   async open() {
-    const [, zonesRes] = await Promise.all([GitCheck.load(), api('/zones').catch(() => ({ zones: [], server_ips: [] }))]);
+    const [, zonesRes, pkgs] = await Promise.all([GitCheck.load(), api('/zones').catch(() => ({ zones: [], server_ips: [] })), api('/packages', { force: true }).catch(() => ({}))]);
+    const proxyOwner = pkgs.web_ports_taken;
     ZONES = zonesRes.zones; const ips = zonesRes.server_ips.filter(ip => !ip.includes(':'));
     if (!App.sites.length) { try { App.sites = (await api('/sites')).sites; } catch { } }
     const st = {
       source: 'git', runtime: 'static', build: 'none', branch: 'main', public_dir: '.', port: SiteWizard2.freePort(App.sites.filter(x => PROXIED_RT.includes(x.runtime))), php_socket: '/run/php/php8.3-fpm.sock',
       start_command: RUNTIME_DEFAULTS.python.start_command, compose_file: 'docker-compose.yml', name: '', id: '', repository: '', credential: '', auto_deploy: true, deploy_now: true, touched: false,
-      access: ZONES.length ? 'sub' : 'custom', zone: ZONES[0]?.name || '', sub: '', domain_raw: '', ip_port: SiteWizard2.freePort(App.sites, 8100), notes: [], cand: null, override: false,
+      access: proxyOwner ? 'ip' : ZONES.length ? 'sub' : 'custom', components: null, checks: [], zone: ZONES[0]?.name || '', sub: '', domain_raw: '', ip_port: SiteWizard2.freePort(App.sites, 8100), notes: [], cand: null, override: false,
     };
     UI.wizard({
       title: 'Novo site ou aplicação', eyebrow: 'Assistente de criação', icon: 'rocket', submitLabel: 'Criar projeto', submitIcon: 'rocket', state: st, size: 'lg',
@@ -62,15 +104,17 @@ const SiteWizard2 = {
             return `<h3 class="wtitle">Analisámos o repositório</h3><div class="analysis">${H.tile('github', 'ok')}<div class="grow2"><strong>${esc(v.full_name)}</strong> ${badge(v.private ? 'warn' : 'info', v.private ? 'Privado' : 'Público')}<small class="muted">${esc(v.description || 'Sem descrição')} · ${v.branches.length} branches${v.language ? ' · ' + esc(v.language) : ''}</small></div></div>`
               + `<p class="muted mb">${cands.length ? 'Este é o tipo de projeto que detetámos. Confirma, ou escolhe outro se não estiver certo.' : 'Não reconhecemos o tipo de projeto. Escolhe como o queres publicar.'}</p>`
               + (cands.length && !s.override ? `<div class="cand-list">${list}</div><button type="button" class="button sm mt" data-override>${icon('settings')}Nenhum destes: escolher outro tipo</button>` : `${W.cards(s, 'runtime', RUNTIME_CHOICES)}${cands.length ? `<button type="button" class="button sm mt" data-back-cands>${icon('arrow-left')}Voltar às sugestões</button>` : ''}`)
+              + (s.runtime === 'app' && s.components ? `<h3 class="wtitle mt">Como arranca cada parte</h3>${Components.editor(s)}${s.override ? '' : Components.checks(s.checks)}` : '')
               + (s.notes?.length && !s.override ? `<div class="mt">${H.notice('<strong>A ter em conta:</strong><ul class="mt-sm">' + s.notes.map(n => `<li>${esc(n)}</li>`).join('') + '</ul>', 'warning', 'sparkles')}</div>` : '');
           },
           mount: (body, s, ctl) => {
+            if (s.runtime === 'app' && s.components) Components.mount(body, s, ctl);
             $$('[data-cand]', body).forEach(b => b.onclick = () => { const c = s.verify.candidates.find(x => x.id === b.dataset.cand); SiteWizard2.applyCandidate(s, c); ctl.redraw(); });
             $('[data-override]', body)?.addEventListener('click', () => { s.override = true; ctl.redraw(); });
             $('[data-back-cands]', body)?.addEventListener('click', () => { s.override = false; s.cand = null; ctl.redraw(); });
           },
           onInput: (k, s, ctl) => { if (k === 'runtime') { const c = (s.verify?.candidates || []).find(x => x.runtime === s.runtime); if (c && !s.override) SiteWizard2.applyCandidate(s, c); else SiteWizard2.applyRuntime(s, s.runtime); ctl.redraw(); } },
-          validate: s => !s.runtime ? { _: 'Escolhe o tipo de projeto.' } : null },
+          validate: s => !s.runtime ? { _: 'Escolhe o tipo de projeto.' } : s.runtime === 'app' && Components.validate(s) ? { _: Components.validate(s) } : null },
 
         /* 3 · Nome e acesso */
         { title: 'Nome e acesso',
@@ -85,7 +129,7 @@ const SiteWizard2 = {
               ? W.field('sub', 'Subdomínio', `<div class="input-group">${W.input(s, 'sub', 'placeholder="loja" class="mono"')}<span class="addon after">.</span>${W.select(s, 'zone', zones.map(z => [z.name, z.name]))}</div>`, 'O registo DNS é criado automaticamente (Cloudflare) ou coberto pelo wildcard.', 'wide')
               : s.access === 'custom' ? W.field('domain_raw', 'Domínio', W.input(s, 'domain_raw', 'placeholder="app.exemplo.pt" class="mono"'), 'Aponta o registo A deste domínio para o servidor antes de ativar HTTPS.', 'wide')
                 : W.field('ip_port', 'Porta de acesso', W.input(s, 'ip_port', 'type="number" min="1024" max="65535" class="mono"'), `Sugerida e livre: ${SiteWizard2.freePort(App.sites, 8100)}. Podes mudar o acesso mais tarde em Sites → Definições.`, 'wide');
-            return `<h3 class="wtitle">Nome do projeto</h3><div class="form-grid">${W.field('name', 'Nome', W.input(s, 'name', 'maxlength="80" placeholder="Loja online"'))}${W.field('id', 'Identificador / pasta', W.input(s, 'id', 'maxlength="31" class="mono"'), 'Pasta /srv/xdc/sites/&lt;id&gt; e utilizador isolado. Não muda depois.')}</div>`
+            return (proxyOwner ? H.notice(`As portas 80/443 deste servidor já são usadas por <code>${esc(proxyOwner)}</code>. Publica por <strong>IP e porta</strong> e, no teu proxy, aponta o domínio para essa porta.`, 'warning') : '') + `<h3 class="wtitle">Nome do projeto</h3><div class="form-grid">${W.field('name', 'Nome', W.input(s, 'name', 'maxlength="80" placeholder="Loja online"'))}${W.field('id', 'Identificador / pasta', W.input(s, 'id', 'maxlength="31" class="mono"'), 'Pasta /srv/xdc/sites/&lt;id&gt; e utilizador isolado. Não muda depois.')}</div>`
               + `<h3 class="wtitle mt">Como vão aceder?</h3>${W.cards(s, 'access', cards)}<div class="form-grid mt">${input}<div class="wide"><span class="hud-label">Endereço final</span><div class="url-preview">${icon(s.access === 'ip' ? 'server' : 'lock')}<span data-addr>${esc(SiteWizard2.address(s, ip))}</span></div></div></div>`
               + (s.access === 'ip' ? `<div class="mt">${H.notice(`Abre a porta <code>${esc(s.ip_port || '…')}</code> em <strong>Rede e firewall</strong> para aceder de fora. O HTTPS não está disponível sem domínio; podes passar para um domínio depois, sem perder nada.`, 'warning', 'shield')}</div>` : '');
           },
@@ -114,11 +158,11 @@ const SiteWizard2 = {
           render: s => {
             const proxied = PROXIED_RT.includes(s.runtime), req = REQUIREMENTS[s.runtime] || REQUIREMENTS.static;
             return `<h3 class="wtitle">Como corre no servidor</h3><div class="form-grid">`
-              + (proxied ? W.field('port', 'Porta interna', W.input(s, 'port', 'type="number" min="1024" max="65535"'), s.runtime === 'docker' ? 'Disponível no Compose como ${PORT}; publica-a como 127.0.0.1:${PORT}:porta-do-container.' : 'A aplicação deve escutar em PORT (127.0.0.1).') : W.field('public_dir', 'Pasta pública', W.input(s, 'public_dir', 'placeholder="dist, public ou ."'), 'Relativa à raiz do projeto.'))
+              + (s.runtime === 'app' ? '' : proxied ? W.field('port', 'Porta interna', W.input(s, 'port', 'type="number" min="1024" max="65535"'), s.runtime === 'docker' ? 'Disponível no Compose como ${PORT}; publica-a como 127.0.0.1:${PORT}:porta-do-container.' : 'A aplicação deve escutar em PORT (127.0.0.1).') : W.field('public_dir', 'Pasta pública', W.input(s, 'public_dir', 'placeholder="dist, public ou ."'), 'Relativa à raiz do projeto.'))
               + (s.runtime === 'python' ? W.field('start_command', 'Comando de arranque', W.input(s, 'start_command', 'class="mono"'), 'Relativo à release; o ambiente virtual é criado a partir de requirements.txt.', 'wide')
                 : s.runtime === 'docker' ? W.field('compose_file', 'Ficheiro Compose', W.input(s, 'compose_file', 'class="mono"'), 'Privilégios, rede do host e o socket do Docker são recusados.', 'wide')
                   : s.runtime === 'php' ? W.field('php_socket', 'Socket PHP-FPM', W.input(s, 'php_socket', 'class="mono"'))
-                    : s.source === 'git' ? W.field('build', 'Build', W.select(s, 'build', [['none', 'Sem build'], ['npm', 'npm ci + npm run build']])) : '')
+                    : s.source === 'git' && s.runtime !== 'app' ? W.field('build', 'Build', W.select(s, 'build', [['none', 'Sem build'], ['npm', 'npm ci + npm run build']])) : '')
               + (s.source === 'git' ? W.toggle(s, 'auto_deploy', 'Publicar automaticamente quando houver commits novos', 'O painel verifica o GitHub a cada poucos minutos e atualiza a interface.') : '')
               + W.toggle(s, 'deploy_now', 'Fazer a primeira publicação logo a seguir') + `</div>`
               + (s.notes?.length ? `<div class="mt">${H.notice('<strong>Antes de publicar:</strong><ul class="mt-sm">' + s.notes.map(n => `<li>${esc(n)}</li>`).join('') + '</ul>', 'warning', 'sparkles')}</div>` : '')
@@ -129,6 +173,7 @@ const SiteWizard2 = {
             if (proxied && (!(s.port >= 1024 && s.port <= 65535) || App.sites.some(x => (PROXIED_RT.includes(x.runtime) && x.port === Number(s.port)) || x.ip_port === Number(s.port)) || (s.access === 'ip' && Number(s.port) === Number(s.ip_port)))) return { port: 'Porta entre 1024 e 65535, livre.' };
             if (s.runtime === 'python' && !/^[A-Za-z0-9_./-]+( [A-Za-z0-9_./:=$@,-]+){0,12}$/.test(s.start_command || '')) return { start_command: 'Comando simples, sem ; | & ou aspas.' };
             if (s.runtime === 'docker' && !/^[A-Za-z0-9_./-]{1,80}\.ya?ml$/.test(s.compose_file || '')) return { compose_file: 'Ex.: docker-compose.yml' };
+            if (s.runtime === 'app') return Components.validate(s) ? { _: Components.validate(s) } : null;
             if (!proxied && !String(s.public_dir).trim()) return { public_dir: 'Campo obrigatório.' };
             return null;
           } },
@@ -136,17 +181,17 @@ const SiteWizard2 = {
         /* 5 · Revisão */
         { title: 'Revisão',
           render: s => `<h3 class="wtitle">Confirma antes de criar</h3>${kvRows([
-            ['Tipo', `${esc(s.framework || RUNTIMES[s.runtime]?.[0] || s.runtime)} · ${esc(RUNTIMES[s.runtime]?.[0] || '')}`], ['Nome', esc(s.name)], ['Identificador', `<code>${esc(s.id)}</code>`],
+            ['Tipo', s.runtime === 'app' ? esc(RUNTIMES.app[0]) : `${esc(s.framework || RUNTIMES[s.runtime]?.[0] || s.runtime)} · ${esc(RUNTIMES[s.runtime]?.[0] || '')}`], ['Nome', esc(s.name)], ['Identificador', `<code>${esc(s.id)}</code>`],
             ['Endereço', `<code>${esc(SiteWizard2.address(s, ips[0]))}</code>`],
             s.source === 'git' ? ['Repositório', `${esc(repoName(s.repository))} · <code>${esc(s.branch)}</code>${s.verify?.private ? ' · privado' : ''}`] : ['Origem', 'Ficheiros enviados pelo navegador'],
             s.source === 'git' ? ['Último commit', s.verify?.commit ? `<code>${esc(s.verify.commit.sha.slice(0, 7))}</code> ${esc(s.verify.commit.message)}` : '—'] : null,
-            PROXIED_RT.includes(s.runtime) ? ['Porta interna', s.port] : ['Pasta pública', `<code>${esc(s.public_dir)}</code>`],
-            s.runtime === 'python' ? ['Arranque', `<code>${esc(s.start_command)}</code>`] : s.runtime === 'docker' ? ['Compose', `<code>${esc(s.compose_file)}</code>`] : s.source === 'git' && s.runtime !== 'php' ? ['Build', s.build === 'npm' ? 'npm ci + npm run build' : 'Sem build'] : null,
+            s.runtime === 'app' ? ['Componentes', s.components.map(c => `<code>${esc(c.path)}</code> ${esc(KIND_LABEL[c.kind])} · ${esc(c.dir)}${c.port ? ' · porta ' + esc(c.port) : ''}`).join('<br>')] : PROXIED_RT.includes(s.runtime) ? ['Porta interna', s.port] : ['Pasta pública', `<code>${esc(s.public_dir)}</code>`],
+            s.runtime === 'python' ? ['Arranque', `<code>${esc(s.start_command)}</code>`] : s.runtime === 'docker' ? ['Compose', `<code>${esc(s.compose_file)}</code>`] : s.source === 'git' && !['php', 'app'].includes(s.runtime) ? ['Build', s.build === 'npm' ? 'npm ci + npm run build' : 'Sem build'] : null,
             s.source === 'git' ? ['Deploy automático', s.auto_deploy ? 'Sim' : 'Não'] : null, ['Publicar agora', s.deploy_now ? 'Sim' : 'Não']])}<div data-needs></div>`,
           async mount(body, s) {
             const box = $('[data-needs]', body); if (!box) return;
             try {
-              const r = await api(`/ops/needs?runtime=${encodeURIComponent(s.runtime || '')}&build=${encodeURIComponent(s.build || 'none')}`, { force: true });
+              const r = await api(`/ops/needs?runtime=${encodeURIComponent(s.runtime || '')}&build=${encodeURIComponent(s.build || 'none')}&kinds=${encodeURIComponent((s.components || []).map(c => c.kind).join(','))}`, { force: true });
               box.innerHTML = r.needs.length ? H.notice(`<strong>O painel vai instalar sozinho:</strong> ${r.needs.map(n => `<code>${esc(n)}</code>`).join(', ')}. Cada passo aparece no log da publicação.`, 'info', 'download') : H.notice('Este servidor já tem tudo o que o projeto precisa.', 'success', 'check-circle');
             } catch { }
           } },
@@ -155,8 +200,8 @@ const SiteWizard2 = {
         const proxied = PROXIED_RT.includes(s.runtime), domain = SiteWizard2.fqdn(s);
         const payload = {
           id: s.id, name: s.name.trim(), source: s.source, access: s.access === 'ip' ? 'ip' : 'domain', domain, ip_port: s.access === 'ip' ? Number(s.ip_port) : null,
-          repository: s.source === 'git' ? s.repository.trim() : '', branch: s.branch || 'main', runtime: s.runtime, build: ['php', 'python', 'docker'].includes(s.runtime) ? 'none' : (s.build || 'none'),
-          public_dir: ['docker', 'python'].includes(s.runtime) ? '.' : (s.public_dir || '.'), port: proxied ? Number(s.port) || 3000 : 3000, php_socket: s.php_socket,
+          repository: s.source === 'git' ? s.repository.trim() : '', branch: s.branch || 'main', runtime: s.runtime, build: ['php', 'python', 'docker', 'app'].includes(s.runtime) ? 'none' : (s.build || 'none'),
+          components: s.runtime === 'app' ? s.components : [], public_dir: ['docker', 'python', 'app'].includes(s.runtime) ? '.' : (s.public_dir || '.'), port: proxied ? Number(s.port) || 3000 : 3000, php_socket: s.php_socket,
           credential: s.source === 'git' ? (s.credential || null) : null, auto_deploy: s.source === 'git' && !!s.auto_deploy, start_command: s.runtime === 'python' ? s.start_command : '', compose_file: s.compose_file || 'docker-compose.yml',
         };
         await post('/sites', payload);

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import httpx
 
-from . import store, system
+from . import stack, store, system
 
 GITHUB = 'https://api.github.com'
 REPO_RE = re.compile(r'https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?')
@@ -299,10 +299,25 @@ def fetch_text(owner, repo, path, ref, token=None, limit=300_000):
 
 
 def _safe_candidates(files, owner, repo, branch, token):
+    cache = {}
+
+    def read(path):
+        if path not in cache:
+            cache[path] = fetch_text(owner, repo, path, branch, token)
+        return cache[path]
     try:
-        return analyze_from(files, lambda p: fetch_text(owner, repo, p, branch, token))
+        out = analyze_from(files, read)
     except (GitError, ValueError, OSError):
-        return []
+        out = []
+    try:
+        tree = gh(f'/repos/{owner}/{repo}/git/trees/{branch}', token, {'recursive': '1'})
+        paths = [t['path'] for t in tree.json().get('tree', []) if t.get('type') == 'blob'] if tree.status_code == 200 else []
+        full = stack.analyze(paths, read)
+    except (GitError, ValueError, OSError, KeyError, AttributeError):
+        full = None
+    if full:
+        out = [full, *[c for c in out if c['id'] != 'static-unknown']]
+    return out
 
 
 def detect_files(names):

@@ -222,6 +222,9 @@ def _body(d):
     check = f'    location = /.well-known/xdc-check {{ default_type text/plain; return 200 "{hashlib.sha256(d["name"].encode()).hexdigest()[:16]}"; }}\n'
     if d['target'] == 'redirect':
         return check + f"    location / {{ return 301 {d['redirect'].rstrip('/')}$request_uri; }}"
+    if d['target'] == 'site' and (store.site(d['site']) or {}).get('runtime') == 'app':
+        site = store.site(d['site'])
+        return check + '    ' + deploy.stack.locations(site, deploy.site_path(site))
     if d['target'] == 'proxy' or (d['target'] == 'site' and (store.site(d['site']) or {}).get('runtime') in deploy.PROXIED):
         port = d['port'] if d['target'] == 'proxy' else store.site(d['site'])['port']
         return check + f'''    location / {{

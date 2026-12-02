@@ -24,7 +24,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.5.0'
+VERSION = '0.6.0'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -287,7 +287,17 @@ def logout(request: Request):
     return response
 
 
-def enqueue(kind, callback):
+def running_job(kind):
+    rows = store.query("SELECT id FROM jobs WHERE kind=? AND status IN ('queued','running') ORDER BY created DESC LIMIT 1", (kind,))
+    return rows[0]['id'] if rows else None
+
+
+def enqueue(kind, callback, unique=False):
+    """`unique`: se a mesma operação já está em fila ou a correr, devolve-a em vez de a repetir."""
+    if unique:
+        existing = running_job(kind)
+        if existing:
+            return {'job_id': existing, 'existing': True}
     pending = store.query("SELECT id FROM jobs WHERE status IN ('queued','running')")
     if len(pending) >= 8:
         raise HTTPException(429, 'A fila de operações está cheia.')
@@ -416,16 +426,56 @@ def services():
     return {'services': system.services(), 'catalog': list(system.PACKAGES), 'capabilities': system.capabilities()}
 
 
+@app.get('/api/packages')
+def packages():
+    """Estado do catálogo: instalado, removível e operação em curso (para o cartão mostrar «A instalar…»)."""
+    status = system.package_status()
+    jobs = {}
+    for row in store.query("SELECT id, kind, status, created FROM jobs WHERE kind LIKE 'package.%' AND status IN ('queued','running')"):
+        parts = row['kind'].split('.')
+        if len(parts) == 3:
+            jobs[parts[2]] = {'id': row['id'], 'action': parts[1], 'status': row['status'], 'created': row['created']}
+    for name, item in status.items():
+        item['job'] = jobs.get(name)
+    return {'packages': status, 'web_ports_taken': system.web_ports_taken() if system.LINUX else None}
+
+
 @app.post('/api/services/{name}/{action}')
 def service_action(name: str, action: str):
     return enqueue(f'service.{name}.{action}', lambda log: system.service_action(name, action))
 
 
 @app.post('/api/packages/{name}')
-def install(name: str):
+def install(name: str, force: bool = False):
     if name not in system.PACKAGES:
         raise HTTPException(400, 'Pacote não suportado.')
-    return enqueue(f'package.install.{name}', lambda log: system.install(name))
+    if name == 'nginx' and system.LINUX and not force:
+        owner = system.web_ports_taken()
+        if owner:
+            raise HTTPException(409, f'As portas 80/443 já estão ocupadas por «{owner}» (por exemplo um proxy no Docker). Um Nginx do sistema não conseguiria arrancar nessas portas.')
+
+    def perform(log):
+        from . import features
+        try:
+            return system.install(name, log)
+        finally:
+            features._cache.pop('services', None)
+    return enqueue(f'package.install.{name}', perform, unique=True)
+
+
+@app.delete('/api/packages/{name}')
+def remove_package(name: str):
+    if name not in system.REMOVABLE:
+        raise HTTPException(400, 'Este componente não pode ser removido pelo painel.')
+    system.require_linux()
+
+    def perform(log):
+        from . import features
+        try:
+            return system.uninstall(name, log)
+        finally:
+            features._cache.pop('services', None)
+    return enqueue(f'package.remove.{name}', perform, unique=True)
 
 
 class SiteConfig(BaseModel):
@@ -446,12 +496,28 @@ class SiteConfig(BaseModel):
     auto_deploy: bool = False
     start_command: str = ''
     compose_file: str = 'docker-compose.yml'
+    components: list[dict] = Field(default_factory=list, max_length=4)
+
+
+def ports_conflict(config, others):
+    """Primeira porta pedida que já está reservada por outro site."""
+    wanted = [*deploy.ports(config), *([config['ip_port']] if config.get('access') == 'ip' else [])]
+    if len(wanted) != len(set(wanted)):
+        return wanted[0]
+    taken = set()
+    for site in others:
+        taken.update(deploy.ports(site))
+        if site.get('ip_port'):
+            taken.add(site['ip_port'])
+    return next((p for p in wanted if p in taken), None)
 
 
 @app.get('/api/sites')
 def sites():
     rows = [{**s, 'git': store.setting(f"git:status:site:{s['id']}")} for s in store.sites()]
-    return {'sites': rows, 'nginx': system.nginx_inventory(), 'root': str(deploy.ROOT)}
+    found = discovery.snapshot()
+    return {'sites': rows, 'nginx': system.nginx_inventory(), 'root': str(deploy.ROOT),
+            'detected': [a for a in found['apps'] if not a['managed']], 'services': found['services'], 'proxies': found['proxies']}
 
 
 @app.post('/api/sites')
@@ -459,15 +525,19 @@ def create_site(data: SiteConfig):
     config = deploy.validate(data.model_dump())
     with operation_lock:
         panel_port = int(os.environ.get('XDC_PORT', '8095'))
-        if config['access'] == 'ip' and config['ip_port'] == panel_port:
+        if panel_port in [config.get('ip_port') if config['access'] == 'ip' else None, *deploy.ports(config)]:
             raise HTTPException(409, 'Essa porta é a do painel. Escolhe outra.')
         for site in store.sites():
             if site['id'] == config['id'] or (config['access'] == 'domain' and site.get('domain') == config['domain']):
                 raise HTTPException(409, 'Já existe um site com esta pasta ou domínio.')
-            if config['access'] == 'ip' and (site.get('ip_port') == config['ip_port'] or (site.get('runtime') in deploy.PROXIED and site.get('port') == config['ip_port'])):
-                raise HTTPException(409, 'Essa porta já está a ser usada por outro site.')
-            if config['runtime'] in deploy.PROXIED and site['runtime'] in deploy.PROXIED and site['port'] == config['port']:
-                raise HTTPException(409, 'Esta porta já está reservada para outro site.')
+        busy = ports_conflict(config, store.sites())
+        if busy:
+            raise HTTPException(409, f'A porta {busy} já está reservada para outro site ou componente.')
+        if system.LINUX:
+            for port in [*deploy.ports(config), *([config['ip_port']] if config['access'] == 'ip' else [])]:
+                owner = system.port_owner(port)
+                if owner:
+                    raise HTTPException(409, f'A porta {port} já está ocupada neste servidor por «{owner}». Escolhe outra.')
         config.update(status='pending', created_at=time.time())
         store.save_site(config)
     store.audit('site.created', config['id'])
@@ -507,7 +577,7 @@ def change_access(site_id: str, data: AccessIn):
                 continue
             if cfg['access'] == 'domain' and other.get('domain') == cfg['domain']:
                 raise HTTPException(409, 'Esse domínio já está a ser usado por outro site.')
-            if cfg['access'] == 'ip' and (other.get('ip_port') == cfg['ip_port'] or (other.get('runtime') in deploy.PROXIED and other.get('port') == cfg['ip_port'])):
+            if cfg['access'] == 'ip' and (other.get('ip_port') == cfg['ip_port'] or cfg['ip_port'] in deploy.ports(other)):
                 raise HTTPException(409, 'Essa porta já está a ser usada por outro site.')
         store.save_site(cfg)
     store.audit('site.access', f"{site_id} · {cfg['access']} · {cfg['domain'] or cfg['ip_port']}")
@@ -521,7 +591,24 @@ def change_access(site_id: str, data: AccessIn):
 def deploy_site(site_id: str):
     if not store.site(site_id):
         raise HTTPException(404, 'Site não encontrado.')
-    return enqueue(f'site.{site_id}.deploy', lambda log: deploy.deploy(site_id, log))
+    return enqueue(f'site.{site_id}.deploy', lambda log: deploy.deploy(site_id, log), unique=True)
+
+
+@app.delete('/api/sites/{site_id}')
+def delete_site(site_id: str, files: bool = False):
+    """Remove o site: serviços, containers, virtual hosts e domínios ligados. Os ficheiros só são apagados se pedido."""
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    if running_job(f'site.{site_id}.deploy'):
+        raise HTTPException(409, 'Há uma publicação em curso para este site. Espera que termine.')
+    if site.get('deployed_at'):
+        system.require_linux()
+    linked = [r['name'] for r in store.query('SELECT name, config FROM domains') if json.loads(r['config']).get('site') == site_id and json.loads(r['config']).get('kind') == 'subdomain']
+    if linked:
+        raise HTTPException(409, 'Elimina primeiro os subdomínios que apontam para este site: ' + ', '.join(linked))
+    store.audit('site.delete', site_id + (' · ficheiros' if files else ''))
+    return enqueue(f'site.{site_id}.delete', lambda log: deploy.remove(site_id, files, log), unique=True)
 
 
 @app.post('/api/sites/{site_id}/rollback')
@@ -805,7 +892,7 @@ def audit_export(format: str = 'csv'):
 
 @app.get('/api/logs')
 def logs(service: str = 'nginx'):
-    if service not in system.SERVICES and not re.fullmatch(r'xdc-site-[a-z0-9-]+', service):
+    if not system.manageable(service):
         raise HTTPException(400, 'Serviço não permitido.')
     if not system.capabilities()['systemd']:
         return {'log': 'O journal fica disponível num servidor Linux com systemd.'}
@@ -813,8 +900,9 @@ def logs(service: str = 'nginx'):
 
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
-from . import alerts, backups, containers, dbusers, files, githublink, hardware, netsec, ops, snapshots, terminal  # noqa: E402
-for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink, terminal, ops, snapshots):
+from . import alerts, backups, catalog, containers, dbusers, files, githublink, hardware, netsec, ops, snapshots, terminal  # noqa: E402
+from . import discovery  # noqa: E402
+for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink, terminal, ops, snapshots, discovery, catalog):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

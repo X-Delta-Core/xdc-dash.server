@@ -102,9 +102,11 @@ def container_create(data: ContainerIn):
     store.audit('container.create', f'{data.name} · {data.image}')
 
     def perform(log):
-        log(system.run(['docker', 'pull', data.image], timeout=900))
+        log(f'A descarregar a imagem {data.image}…')
+        system.run_stream(['docker', 'pull', data.image], log, timeout=1800)
         log(system.run(args, timeout=120))
-    return _core().enqueue(f'container.create.{data.name}', perform)
+        _changed()
+    return _core().enqueue(f'container.create.{data.name}', perform, unique=True)
 
 
 # ---------------------------------------------------------------- stacks Compose
@@ -140,6 +142,11 @@ def lint(config: dict):
 
 def compose(path: Path, *args, timeout=600):
     return system.run(['docker', 'compose', '-p', path.name, '-f', str(path / 'docker-compose.yml'), *args], timeout=timeout, cwd=str(path))
+
+
+def compose_stream(path: Path, log, *args, timeout=1800):
+    """`docker compose` com a saída a aparecer no registo enquanto descarrega."""
+    return system.run_stream(['docker', 'compose', '--progress', 'plain', '-p', path.name, '-f', str(path / 'docker-compose.yml'), *args], log, timeout=timeout, cwd=str(path))
 
 
 def parse_config(path: Path):
@@ -198,8 +205,9 @@ def stack_publish(data: StackIn):
         return {'warnings': warnings, 'job_id': None}
 
     def perform(log):
-        log(compose(path, 'pull', timeout=1800))
-        log(compose(path, 'up', '-d', '--remove-orphans', timeout=900))
+        compose_stream(path, log, 'pull')
+        compose_stream(path, log, 'up', '-d', '--remove-orphans', timeout=900)
+        _changed()
     return {**_core().enqueue(f'stack.up.{data.name}', perform), 'warnings': warnings}
 
 
@@ -233,14 +241,165 @@ def stack_logs(name: str, lines: int = 200):
 
 
 @router.delete('/stacks/{name}')
-def stack_delete(name: str):
+def stack_delete(name: str, volumes: bool = False):
     _docker()
     path = stack_path(name)
     if not (path / 'docker-compose.yml').exists():
         raise HTTPException(404, 'Stack não encontrada.')
-    store.audit('stack.delete', name)
+    store.audit('stack.delete', name + (' · volumes' if volumes else ''))
 
     def perform(log):
-        log(compose(path, 'down', '--remove-orphans'))
+        log(compose(path, 'down', '--remove-orphans', *(['--volumes'] if volumes else [])))
         shutil.rmtree(path, ignore_errors=True)
+        _changed()
     return _core().enqueue(f'stack.delete.{name}', perform)
+
+
+# ---------------------------------------------------------------- eliminar e limpar
+RESOURCE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
+PROJECT = re.compile(r'[a-z0-9][a-z0-9_-]{0,62}')
+
+
+def _changed():
+    from . import discovery, features
+    discovery.invalidate()
+    features._cache.pop('services', None)
+
+
+def _existing(container_id):
+    if not re.fullmatch(r'[a-f0-9]{12,64}', container_id):
+        raise HTTPException(400, 'Identificador de container inválido.')
+    row = next((c for c in system.containers() if container_id.startswith(c['ID']) or c['ID'].startswith(container_id)), None)
+    if not row:
+        raise HTTPException(404, 'Container não encontrado.')
+    return row
+
+
+@router.delete('/containers/{container_id}')
+def container_delete(container_id: str, force: bool = False, volumes: bool = False):
+    """Elimina um container. Em execução só com `force`. `volumes` apaga apenas volumes anónimos (os nomeados ficam)."""
+    _docker()
+    row = _existing(container_id)
+    if row.get('State') == 'running' and not force:
+        raise HTTPException(409, 'O container está em execução. Para-o primeiro ou confirma a eliminação forçada.')
+    store.audit('container.delete', row.get('Names', container_id))
+
+    def perform(log):
+        log(system.run(['docker', 'rm', *(['-f'] if force else []), *(['-v'] if volumes else []), container_id], timeout=90))
+        log(f"Container {row.get('Names')} eliminado. A imagem e os volumes nomeados foram mantidos.")
+        _changed()
+    return _core().enqueue(f'container.{container_id}.delete', perform, unique=True)
+
+
+@router.post('/apps/{name}/{action}')
+def app_action(name: str, action: str):
+    """Ação sobre uma aplicação detetada (projeto Compose ou container solto): atua nos containers, sem tocar em volumes."""
+    _docker()
+    from . import discovery
+    if action not in {'start', 'stop', 'restart', 'remove', 'clean'}:
+        raise HTTPException(400, 'Ação inválida.')
+    app = next((a for a in discovery.snapshot(True)['apps'] if a['id'] == name), None)
+    if not app:
+        raise HTTPException(404, 'Aplicação não encontrada.')
+    if action == 'clean':
+        targets = [c for c in app['containers'] if c['leftover']]
+    elif action == 'remove':
+        targets = app['containers']
+    else:
+        targets = [c for c in app['containers'] if not c['leftover']]
+    if not targets:
+        raise HTTPException(409, 'Não há containers a que aplicar esta ação.')
+    # as bases de dados arrancam primeiro e param por último
+    order = {'database': 0, 'app': 1, 'tool': 1, 'proxy': 2}
+    targets = sorted(targets, key=lambda c: order[c['role']], reverse=action == 'stop')
+    command = ['rm', '-f'] if action in {'remove', 'clean'} else [action]
+    store.audit(f'app.{action}', name)
+
+    def perform(log):
+        for c in targets:
+            log(f"docker {' '.join(command)} {c['name']}")
+            system.run(['docker', *command, c['id']], timeout=120)
+        _changed()
+    return _core().enqueue(f'app.{name}.{action}', perform, unique=True)
+
+
+@router.delete('/docker/images/{image_id}')
+def image_delete(image_id: str):
+    _docker()
+    if not re.fullmatch(r'(sha256:)?[a-f0-9]{12,64}', image_id):
+        raise HTTPException(400, 'Imagem inválida.')
+    store.audit('image.delete', image_id)
+    return _core().enqueue(f'image.{image_id[-12:]}.delete', lambda log: log(system.run(['docker', 'image', 'rm', image_id], timeout=120)), unique=True)
+
+
+def stale_images(images, used, keep):
+    """Imagens sem nenhum container, deixando as `keep` mais recentes de cada repositório. `images`: linhas de `docker image ls`."""
+    kept, stale = {}, []
+    for image in sorted(images, key=lambda i: i.get('CreatedAt', ''), reverse=True):
+        repo, tag = image.get('Repository', '<none>'), image.get('Tag', '<none>')
+        reference = image['ID'] if '<none>' in (repo, tag) else f'{repo}:{tag}'
+        if reference in used or image['ID'] in used:
+            continue
+        if repo != '<none>' and kept.get(repo, 0) < keep:
+            kept[repo] = kept.get(repo, 0) + 1
+            continue
+        stale.append({'ref': reference, 'id': image['ID'], 'size': image.get('Size', '')})
+    return stale
+
+
+def _stale(keep):
+    lines = lambda args: [json.loads(l) for l in system.run(args, timeout=60).splitlines() if l.startswith('{')]
+    used = set()
+    rows = system.containers()
+    for c in rows:
+        used.add(c.get('Image', ''))
+    if rows:
+        used |= {line.strip().removeprefix('sha256:')[:12] for line in system.run(['docker', 'inspect', '--format', '{{.Image}}', *[c['ID'] for c in rows]]).splitlines()}
+    return stale_images(lines(['docker', 'image', 'ls', '--format', '{{json .}}']), used, keep)
+
+
+@router.get('/docker/cleanup')
+def cleanup_preview(keep: int = 3):
+    _docker()
+    return {'keep': keep, 'images': _stale(max(0, min(keep, 20)))}
+
+
+class Cleanup(BaseModel):
+    keep: int = Field(3, ge=0, le=20)
+
+
+@router.post('/docker/cleanup')
+def cleanup(data: Cleanup):
+    _docker()
+    store.audit('image.cleanup', f'manter {data.keep}')
+
+    def perform(log):
+        stale = _stale(data.keep)
+        removed = 0
+        for image in stale:
+            try:
+                system.run(['docker', 'image', 'rm', image['ref']], timeout=120)
+                removed += 1
+                log('Eliminada ' + image['ref'])
+            except RuntimeError as exc:
+                log(f"Mantida {image['ref']}: {str(exc).strip()[-200:]}")
+        log(f'{removed} de {len(stale)} imagens eliminadas.')
+    return _core().enqueue('image.cleanup', perform, unique=True)
+
+
+@router.delete('/docker/volumes/{name}')
+def volume_delete(name: str):
+    _docker()
+    if not RESOURCE.fullmatch(name):
+        raise HTTPException(400, 'Volume inválido.')
+    store.audit('volume.delete', name)
+    return _core().enqueue(f'volume.{name}.delete', lambda log: log(system.run(['docker', 'volume', 'rm', name], timeout=120)), unique=True)
+
+
+@router.delete('/docker/networks/{name}')
+def network_delete(name: str):
+    _docker()
+    if not RESOURCE.fullmatch(name) or name in {'bridge', 'host', 'none'}:
+        raise HTTPException(400, 'Esta rede não pode ser eliminada.')
+    store.audit('network.delete', name)
+    return _core().enqueue(f'network.{name}.delete', lambda log: log(system.run(['docker', 'network', 'rm', name], timeout=60)), unique=True)

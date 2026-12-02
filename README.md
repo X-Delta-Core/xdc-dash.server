@@ -6,7 +6,7 @@
 
 ![Visão geral do painel](docs/screenshots/01-visao-geral.jpg)
 
-> **Estado: versão 0.5 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+> **Estado: versão 0.6 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
 
 ## Instalar (um comando)
 
@@ -70,11 +70,11 @@ O `--purge` apaga o painel, os dados, os sites e APIs que ele publicou (serviço
 |---|---|
 | **Visão geral** | CPU, memória, disco, rede e carga em gráficos suaves e animados, alertas e atividade recente. |
 | **Servidor** | Resumo, CPU, memória, armazenamento, rede, processos, temperatura, hardware e **Ajustes** de desempenho. Mais **Manutenção**, **Tarefas agendadas**, **Acessos SSH** e **Disponibilidade**. Reiniciar ou desligar o servidor. |
-| **Sites e aplicações** | Estáticos, Node.js, PHP, Python e Docker Compose a partir do GitHub (ou ficheiros enviados). Deteta o tipo, instala sozinho o que falta (Node.js, Nginx, PHP, Docker), releases com rollback, deploy automático, variáveis de ambiente, logs. Acesso por domínio, subdomínio ou IP + porta (pergunta se abre a porta na firewall). |
+| **Sites e aplicações** | Estáticos, Node.js, PHP, Python, Docker Compose e **aplicações completas** (frontend + ASP.NET, Node ou Python) a partir do GitHub (ou ficheiros enviados). Mostra o que já corre no servidor. Deteta o tipo, instala sozinho o que falta (Node.js, Nginx, PHP, Docker), releases com rollback, deploy automático, variáveis de ambiente, logs. Acesso por domínio, subdomínio ou IP + porta (pergunta se abre a porta na firewall). |
 | **APIs protegidas** | Gateway com chaves, âmbitos, limites e isolamento por utilizador. |
 | **Bases de dados** | PostgreSQL e MariaDB: explorador, SQL, backups agendados com retenção e cópia externa, restauro e utilizadores. |
-| **Containers e serviços** | Docker, stacks Compose com modelos prontos (PostgreSQL, MariaDB, Redis, Uptime Kuma); serviços systemd, catálogo e atualizações do sistema. |
-| **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e wildcard. |
+| **Containers e serviços** | Docker, stacks Compose, **catálogo de 16 containers** prontos a instalar, eliminação e limpeza; serviços systemd, catálogo e atualizações do sistema. |
+| **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e wildcard. Lê os domínios e certificados de proxies já instalados (Nginx, Nginx Proxy Manager, Traefik). |
 | **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban e uma **configuração recomendada** que analisa o servidor. |
 | **Consola** | Terminal real e navegador de ficheiros estilo SFTP. |
 | **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria e **idioma da interface** (Português, English, Español, Français, Deutsch). |

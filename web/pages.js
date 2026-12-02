@@ -13,14 +13,23 @@ const CATALOG = {
   fail2ban: ['Fail2ban', 'Proteção contra tentativas repetidas de acesso.', 'shield'],
   nodejs: ['Node.js + npm', 'Runtime e dependências para aplicações JavaScript.', 'box'],
   php: ['PHP-FPM', 'Processamento PHP para os teus sites.', 'terminal'],
+  docker: ['Docker', 'Motor de containers e Docker Compose.', 'layers'],
+  ufw: ['UFW', 'Firewall simples para fechar as portas que não usas.', 'shield'],
+  'certbot-cloudflare': ['Certbot Cloudflare', 'Certificados wildcard validados pela API da Cloudflare.', 'lock'],
+  'python-venv': ['Python (venv)', 'Ambientes virtuais e pip para aplicações Python.', 'cpu'],
+  composer: ['Composer', 'Gestor de dependências PHP.', 'box'],
+  'build-tools': ['Ferramentas de compilação', 'Compilador e make para dependências nativas.', 'terminal'],
 };
 const slugify = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^[^a-z]+/, '').slice(0, 31);
 const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const jobKind = kind => {
   const p = String(kind || '').split('.');
-  const map = { deploy: 'Deploy', rollback: 'Rollback', tls: 'Certificado TLS', install: 'Instalação', backup: 'Backup', start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar', reload: 'Recarregar' };
+  const map = { delete: 'Eliminar', deploy: 'Deploy', rollback: 'Rollback', tls: 'Certificado TLS', install: 'Instalação', backup: 'Backup', start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar', reload: 'Recarregar' };
   if (p[0] === 'site') return [`${map[p[2]] || p[2]} · ${p[1]}`, p[2] === 'tls' ? 'lock' : p[2] === 'rollback' ? 'refresh' : 'rocket'];
-  if (p[0] === 'package') return [`Instalar ${p[2]}`, 'download'];
+  if (p[0] === 'package') return [`${p[1] === 'remove' ? 'Remover' : 'Instalar'} ${p[2]}`, p[1] === 'remove' ? 'trash' : 'download'];
+  if (p[0] === 'catalog') return [`Instalar container ${p[1]}`, 'download'];
+  if (p[0] === 'app') return [`${({ start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar', remove: 'Eliminar', clean: 'Limpar' })[p.at(-1)] || p.at(-1)} aplicação ${p[1]}`, 'box'];
+  if (['image', 'volume', 'network'].includes(p[0])) return [p[1] === 'cleanup' ? 'Limpar imagens antigas' : `Eliminar ${({ image: 'imagem', volume: 'volume', network: 'rede' })[p[0]]} ${p[1]}`, 'trash'];
   if (p[0] === 'service') return [`${map[p[2]] || p[2]} ${p[1]}`, 'layers'];
   if (p[0] === 'container') return [`${map[p[2]] || p[2]} container ${p[1].slice(0, 12)}`, 'box'];
   if (p[0] === 'database') return [`Backup ${p.slice(2).join('.')}`, 'database'];
@@ -262,8 +271,8 @@ Pages.overview = {
   async render(ctx) {
     const st = ctx.state;
     if (!st.data || ctx.forced || st.hours !== App.hours) {
-      const [data, hist, notes, svc] = await Promise.all([App.live ? Promise.resolve(App.live) : api('/live'), api('/metrics?hours=' + App.hours).catch(() => []), api('/notifications').catch(() => []), api('/services/detail').catch(() => ({ services: [] }))]);
-      Object.assign(st, { data, hist: hist.length ? hist : [data.metrics], notes, svc, hours: App.hours });
+      const [data, hist, notes, svc, found] = await Promise.all([App.live ? Promise.resolve(App.live) : api('/live'), api('/metrics?hours=' + App.hours).catch(() => []), api('/notifications').catch(() => []), api('/services/detail').catch(() => ({ services: [] })), api('/sites').catch(() => ({ detected: [] }))]);
+      Object.assign(st, { data, hist: hist.length ? hist : [data.metrics], notes, svc, apps: (found.detected || []).filter(a => a.role === 'app'), hours: App.hours });
       App.live = data;
     }
     return Overview.html(ctx);
@@ -294,7 +303,7 @@ const Overview = {
     const essentials = svc.services.filter(s => s.manageable || s.active === 'failed').slice(0, 8);
     const big = (title, sub, series, limit, stats, legend) => `<section class="panel grow"><div class="panel-head"><div><h2>${title}</h2><p>${sub}</p></div><div class="legend">${legend}</div></div><div class="chart-box">${Chart.lines(series, { max: 100, limit, label: title, times, format: 'pct' })}<div class="axis">${xlabels(hours).map(x => `<span>${x}</span>`).join('')}</div></div><div class="stat-strip">${stats.map(([k, v]) => `<div><small>${k}</small><strong data-tween>${v}</strong></div>`).join('')}</div></section>`;
     return `<div class="page-head"><div><h1>${greeting()}, administrador</h1><p>${esc(h.hostname)} ${alerts.length ? `tem ${alerts.length} ${alerts.length === 1 ? 'alerta que precisa' : 'alertas que precisam'} da tua atenção.` : 'está saudável.'}${updates.length ? ` ${updates.length} ${updates.length === 1 ? 'atualização disponível' : 'atualizações disponíveis'}.` : ''}</p></div><div class="head-actions">${seg(PERIODS, hours, 'period', 'hours')}<button class="button" data-action="pause-live" aria-pressed="${App.paused}">${icon(App.paused ? 'play' : 'pause')}<span>${App.paused ? 'Retomar' : 'Pausar'}</span></button>${H.btn('Novo projeto', 'new-site', 'plus', 'primary')}</div></div>`
-      + `<div class="kpi6">${kpi('CPU', fmt.num(m.cpu, 1), '%', `${h.cores} núcleos · ${fmt.num(m.process_count)} proc.`, cpu, 'k1', '#server/cpu', 100)}${kpi('Memória', fmt.num(m.memory.percent, 1), '%', `${fmt.bytes(m.memory.used)} de ${fmt.bytes(m.memory.total)}`, mem, 'k2', '#server/memoria', 100)}${kpi('Disco', fmt.num(m.disk.percent, 1), '%', `${fmt.bytes(m.disk.free)} livres`, hist.map(x => x.disk.percent), 'k3', '#server/armazenamento', 100)}${kpi('Rede', traffic[0], (traffic[1] || 'B') + '/s', `↓ ${fmt.rate(m.network.rx)} · ↑ ${fmt.rate(m.network.tx)}`, rx.map((v, i) => v + tx[i]), 'k4', '#server/rede')}${kpi('Swap', fmt.num(m.swap.percent, 1), '%', m.swap.total ? `${fmt.bytes(m.swap.used)} de ${fmt.bytes(m.swap.total)}` : 'sem swap', hist.map(() => m.swap.percent), 'k1', '#server/memoria', 100)}${kpi('Sites', (data.sites || []).length, '', `${(data.sites || []).filter(s => s.status === 'deployed').length} publicados`, [], 'k2', '#sites')}</div>`
+      + `<div class="kpi6">${kpi('CPU', fmt.num(m.cpu, 1), '%', `${h.cores} núcleos · ${fmt.num(m.process_count)} proc.`, cpu, 'k1', '#server/cpu', 100)}${kpi('Memória', fmt.num(m.memory.percent, 1), '%', `${fmt.bytes(m.memory.used)} de ${fmt.bytes(m.memory.total)}`, mem, 'k2', '#server/memoria', 100)}${kpi('Disco', fmt.num(m.disk.percent, 1), '%', `${fmt.bytes(m.disk.free)} livres`, hist.map(x => x.disk.percent), 'k3', '#server/armazenamento', 100)}${kpi('Rede', traffic[0], (traffic[1] || 'B') + '/s', `↓ ${fmt.rate(m.network.rx)} · ↑ ${fmt.rate(m.network.tx)}`, rx.map((v, i) => v + tx[i]), 'k4', '#server/rede')}${kpi('Swap', fmt.num(m.swap.percent, 1), '%', m.swap.total ? `${fmt.bytes(m.swap.used)} de ${fmt.bytes(m.swap.total)}` : 'sem swap', hist.map(() => m.swap.percent), 'k1', '#server/memoria', 100)}${kpi('Sites e aplicações', (data.sites || []).length + (ctx.state.apps || []).length, '', `${(data.sites || []).filter(s => s.status === 'deployed').length} publicados · ${(ctx.state.apps || []).filter(a => a.state === 'running').length} já no servidor em execução`, [], 'k2', '#sites')}</div>`
       + `<div class="row-wrap">${big('Processador', 'Utilização total do CPU', [{ vals: cpu, cls: 'k1', area: true, name: 'CPU' }], 85, [['Média', fmt.pct(avg(cpu))], ['Pico', fmt.pct(Math.max(0, ...cpu))], ['Agora', fmt.pct(m.cpu)]], `<span><i></i>CPU&nbsp;<strong class="num" data-tween>${fmt.num(m.cpu, 1)}</strong>%</span>`)}${big('Memória', 'Memória em uso pelas aplicações', [{ vals: mem, cls: 'k2', area: true, name: 'Memória' }], 90, [['Em uso', fmt.bytes(m.memory.used)], ['Disponível', fmt.bytes(m.memory.available)], ['Swap', m.swap.total ? fmt.bytes(m.swap.used) : '—']], `<span><i class="k2"></i>Memória&nbsp;<strong class="num" data-tween>${fmt.num(m.memory.percent, 1)}</strong>%</span>`)}</div>`
       + `<div class="g-auto-l"><section class="panel"><div class="panel-head"><div><h2>Tráfego de rede</h2><p>Entrada e saída · MB/s</p></div><span class="badge info">${fmt.rate((m.network.rx || 0) + (m.network.tx || 0))}</span></div><div class="chart-box">${Chart.lines([{ vals: rx, cls: 'k1', area: true, name: 'Entrada' }, { vals: tx, cls: 'k2', dash: true, name: 'Saída' }], { w: 400, h: 140, cls: 'h-140', label: 'Tráfego de rede', times, format: 'rate' })}<div class="legend"><span><i></i>Entrada ${fmt.rate(m.network.rx)}</span><span><i class="k2"></i>Saída ${fmt.rate(m.network.tx)}</span></div></div></section>`
       + `<section class="panel"><div class="panel-head"><div><h2>Disco · leitura e escrita</h2><p>MB/s no intervalo</p></div></div><div class="chart-box">${Chart.bars(pairs.length ? pairs : [[0, 0]])}<div class="legend"><span><i></i>Leitura ${fmt.rate(m.io?.read)}</span><span><i class="k3"></i>Escrita ${fmt.rate(m.io?.write)}</span></div></div></section>`
