@@ -6,7 +6,7 @@
 
 ![Panel overview](docs/screenshots/01-visao-geral.jpg)
 
-> **Status: version 0.5 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.en.md).
+> **Status: version 0.6 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.en.md).
 
 ## Install (one command)
 
@@ -64,11 +64,11 @@ If you use a private mirror or fork, create a read-only token: GitHub → Settin
 |---|---|
 | **Overview** | CPU, memory, disk, network and load in smooth animated charts, alerts and recent activity. |
 | **Server** | Summary, CPU, memory, storage, network, processes, temperature, hardware and performance **Tuning**. Plus **Maintenance**, **Scheduled tasks**, **SSH access** and **Uptime**. Restart or shut down the server. |
-| **Sites and apps** | Static, Node.js, PHP, Python and Docker Compose from GitHub (or uploaded files). Detects the type, installs what is missing (Node.js, Nginx, PHP, Docker), releases with rollback, automatic deploys, environment variables, logs. Reach them by domain, subdomain or IP + port. |
+| **Sites and apps** | Static, Node.js, PHP, Python, Docker Compose and **full applications** (frontend + ASP.NET, Node or Python) from GitHub (or uploaded files). Shows what already runs on the server. Detects the type, installs what is missing (Node.js, Nginx, PHP, Docker), releases with rollback, automatic deploys, environment variables, logs. Reach them by domain, subdomain or IP + port. |
 | **Protected APIs** | Gateway with keys, scopes, rate limits and per-user isolation. |
 | **Databases** | PostgreSQL and MariaDB: explorer, SQL, scheduled backups with retention and off-site copy, restore and users. |
-| **Containers and services** | Docker, Compose stacks with ready-made templates (PostgreSQL, MariaDB, Redis, Uptime Kuma); systemd services, catalog and system updates. |
-| **Domains and SSL** | Main domain (Cloudflare or wildcard), subdomains in one step, Let's Encrypt and wildcard. |
+| **Containers and services** | Docker, Compose stacks, a **catalog of 16 ready-to-install containers**, deletion and cleanup; systemd services, catalog and system updates. |
+| **Domains and SSL** | Main domain (Cloudflare or wildcard), subdomains in one step, Let's Encrypt and wildcard. Reads domains and certificates from proxies already installed (Nginx, Nginx Proxy Manager, Traefik). |
 | **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
 | **Console** | A real terminal and an SFTP-style file browser. |
 | **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, and the **interface language** (Português, English, Español, Français, Deutsch). |

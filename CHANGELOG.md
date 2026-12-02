@@ -6,6 +6,29 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.6.0 · 2026-12-02
+
+**Adapta-se a um servidor que já está a funcionar**
+- Deteta, só em leitura, o que já corre no servidor: aplicações no Docker (projetos Compose e containers), serviços systemd criados pelo administrador, proxies Nginx (no sistema ou dentro do Docker, incluindo o Nginx Proxy Manager) e etiquetas do Traefik.
+- *Sites e aplicações* mostra essas aplicações, com estado, tecnologia, domínios e ações. *Domínios e SSL* ganha o separador **Neste servidor** e lista os certificados geridos por outros proxies.
+- O painel já não instala o Nginx por cima de um proxy que ocupa as portas 80/443, nem substitui programas instalados por outra via (por exemplo o `docker-ce`).
+
+**Aplicações completas**
+- Novo tipo de projeto: frontend (React, Vite…) e backend (ASP.NET, Node.js ou Python) no mesmo endereço. O assistente analisa o repositório todo, verifica os ficheiros de arranque e cria um serviço por componente.
+- A verificação de saúde espera pelo arranque, aceita APIs sem página inicial e mostra o registo do serviço quando falha. Variáveis como `ConnectionStrings__Default` já são aceites.
+
+**Eliminar e limpar**
+- Eliminar sites (com ou sem ficheiros), aplicações, containers, imagens, volumes, redes e stacks, sempre com confirmação. Limpeza de imagens antigas, mantendo as versões recentes.
+- Remover pacotes instalados pelo painel (mantém configurações e dados).
+
+**Catálogos e operações**
+- *Containers → Catálogo*: 16 aplicações prontas a instalar, com palavras-passe geradas no servidor e, por omissão, publicadas só em `127.0.0.1`.
+- O cartão de cada instalação mostra o progresso, com registo ao vivo; clicar outra vez já não a repete.
+
+**Correções**
+- A saída longa de comandos já não é cortada (faltavam serviços como o Docker na lista).
+- Projetos Node sem `package-lock.json` já podem ser compilados.
+
 ## 0.5.0 · 2026-12-01
 
 **Idiomas**

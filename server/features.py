@@ -25,7 +25,7 @@ import psutil
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import deploy, firewalld, store, system
+from . import deploy, discovery, firewalld, store, system
 
 router = APIRouter(prefix='/api')
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}')
@@ -664,8 +664,9 @@ def site_logs(site_id: str, kind: str = 'access', lines: int = 150):
     lines = max(10, min(lines, 1000))
     if kind in {'access', 'error'}:
         return {'log': '\n'.join(_tail(f'/var/log/nginx/xdc-{site_id}.{kind}.log', 2_000_000)[-lines:])}
-    if kind == 'app' and site['runtime'] in deploy.SERVICED and system.capabilities()['systemd']:
-        return {'log': system.run(['journalctl', '-u', f'xdc-site-{site_id}', '-n', str(lines), '--no-pager', '-o', 'short-iso'], check=False)}
+    if kind == 'app' and deploy.units(site) and system.capabilities()['systemd']:
+        selectors = [x for unit in deploy.units(site) for x in ('-u', unit)]
+        return {'log': system.run(['journalctl', *selectors, '-n', str(lines), '--no-pager', '-o', 'short-iso'], check=False)}
     return {'log': ''}
 
 
@@ -752,9 +753,12 @@ def domains():
         site = sites.get(d.get('site'))
         cert = next((c for c in certs.values() if d['name'] in c['domains']), None)
         out.append({**d, 'site_name': site['name'] if site else None, 'runtime': site['runtime'] if site else None,
-                    'path': f"{deploy.ROOT}/{d['site']}/current/{site['public_dir']}" if site and site['runtime'] not in deploy.PROXIED else (f"proxy → 127.0.0.1:{site['port']}" if site else None),
+                    'path': f"{deploy.ROOT}/{d['site']}/current/{site['public_dir']}" if site and site['runtime'] not in deploy.PROXIED and site['runtime'] != 'app' else (('aplicação completa' if site['runtime'] == 'app' else f"proxy → 127.0.0.1:{site['port']}") if site else None),
                     'certificate': {'expires': cert['expires'], 'days': cert['days']} if cert else None})
-    return {'domains': out, 'server_ips': server_ips()}
+    # domínios servidos por proxies que já existiam no servidor (Nginx do sistema ou no Docker): só leitura
+    known = {d['name'] for d in out}
+    detected = [d for d in discovery.snapshot()['domains'] if not d['managed'] and d['domain'] not in known]
+    return {'domains': out, 'server_ips': server_ips(), 'detected': detected, 'proxies': discovery.snapshot()['proxies'], 'errors': discovery.snapshot()['errors']}
 
 
 class DomainConnect(BaseModel):
@@ -834,7 +838,7 @@ def certificates():
 
 @router.get('/certificates')
 def certificates_list():
-    return certificates()
+    return certificates() + discovery.external_certificates()
 
 
 @router.post('/certificates/{name}/renew')

@@ -40,10 +40,11 @@ def _human_to_bytes(text):
 
 
 @router.get('/needs')
-def project_needs(runtime: str = '', build: str = 'none'):
+def project_needs(runtime: str = '', build: str = 'none', kinds: str = ''):
     """O que o painel vai instalar sozinho para este tipo de projeto (mostrado no assistente antes de criar)."""
     from . import runtimes
-    return {'needs': runtimes.project_needs({'runtime': runtime, 'build': build}) if system.LINUX else []}
+    components = [{'kind': k} for k in kinds.split(',') if k]
+    return {'needs': runtimes.project_needs({'runtime': runtime, 'build': build, 'components': components}) if system.LINUX else []}
 
 
 # ================================================================ manutenção

@@ -15,7 +15,15 @@ from pathlib import Path
 import psutil
 
 LINUX = platform.system() == 'Linux'
-SERVICES = {'nginx', 'postgresql', 'mariadb', 'mysql', 'redis-server', 'redis', 'docker', 'ssh', 'sshd', 'cron', 'crond', 'fail2ban', 'xdc-panel'}
+SERVICES = {'nginx', 'postgresql', 'mariadb', 'mysql', 'redis-server', 'redis', 'docker', 'ssh', 'sshd', 'cron', 'crond', 'chrony', 'fail2ban', 'xdc-panel'}
+CUSTOM_UNITS = Path('/etc/systemd/system')  # serviços criados pelo administrador (apps próprias): também são geríveis
+OUTPUT_LIMIT = 8_000_000   # saída lida para análise; os registos e as mensagens de erro são encurtados à parte
+ERROR_TAIL = 24_000
+# programa que prova que o componente existe, mesmo instalado por outra via (ex.: docker-ce em vez de docker.io)
+BINARIES = {'nginx': ('nginx',), 'postgresql': ('psql', 'pg_ctlcluster'), 'mariadb': ('mariadbd', 'mysqld'), 'redis': ('redis-server',), 'certbot': ('certbot',),
+            'fail2ban': ('fail2ban-client',), 'ufw': ('ufw',), 'nodejs': ('node',), 'docker': ('docker',), 'composer': ('composer',), 'php': ('php',), 'build-tools': ('gcc',)}
+# componentes que o painel pode remover (nunca o python3, as ferramentas de base nem o venv do próprio painel)
+REMOVABLE = {'nginx', 'postgresql', 'mariadb', 'redis', 'certbot', 'certbot-cloudflare', 'fail2ban', 'ufw', 'nodejs', 'docker', 'composer', 'php'}
 PACKAGES = {
     'nginx': {'apt-get': ['nginx'], 'dnf': ['nginx'], 'apk': ['nginx'], 'pacman': ['nginx']},
     'postgresql': {'apt-get': ['postgresql', 'postgresql-client'], 'dnf': ['postgresql-server'], 'apk': ['postgresql', 'postgresql-client'], 'pacman': ['postgresql']},
@@ -40,10 +48,47 @@ def run(args, timeout=30, check=True, cwd=None, env=None):
                                 env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'DEBIAN_FRONTEND': 'noninteractive', **(env or {})})
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(str(exc)) from exc
-    output = (result.stdout + result.stderr)[-24000:]
+    output = (result.stdout + result.stderr)[-OUTPUT_LIMIT:]
     if check and result.returncode:
-        raise RuntimeError(output or f'{args[0]} terminou com código {result.returncode}')
+        raise RuntimeError(output[-ERROR_TAIL:] or f'{args[0]} terminou com código {result.returncode}')
     return output
+
+
+def run_stream(args, log, timeout=1800, cwd=None, env=None):
+    """Como `run`, mas escreve a saída no registo da operação à medida que aparece (instalações e descargas demoradas)."""
+    try:
+        process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, errors='replace', cwd=cwd,
+                                   env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'DEBIAN_FRONTEND': 'noninteractive', **(env or {})})
+    except OSError as exc:
+        raise RuntimeError(str(exc)) from exc
+    expired = threading.Event()
+
+    def kill():
+        expired.set()
+        process.kill()
+    timer = threading.Timer(timeout, kill)
+    timer.start()
+    tail, pending, last = collections.deque(maxlen=400), [], time.monotonic()
+    try:
+        for line in process.stdout:
+            line = line.rstrip()
+            if not line:
+                continue
+            tail.append(line)
+            pending.append(line)
+            if len(pending) >= 40 or time.monotonic() - last >= 1:
+                log('\n'.join(pending))
+                pending, last = [], time.monotonic()
+        code = process.wait()
+    finally:
+        timer.cancel()
+        if pending:
+            log('\n'.join(pending))
+    if expired.is_set():
+        raise RuntimeError(f'{args[0]} excedeu o tempo limite de {timeout} s.')
+    if code:
+        raise RuntimeError('\n'.join(tail)[-ERROR_TAIL:] or f'{args[0]} terminou com código {code}')
+    return ''
 
 
 def require_linux():
@@ -342,13 +387,24 @@ def services():
         if len(parts) >= 4 and parts[0].endswith('.service'):
             name = parts[0][:-8]
             rows.append({'name': name, 'load': parts[1], 'active': parts[2], 'status': parts[3], 'description': parts[4] if len(parts) > 4 else '',
-                         'manageable': name in SERVICES or bool(re.fullmatch(r'xdc-site-[a-z0-9-]+', name))})
+                         'custom': custom_unit(name), 'manageable': manageable(name)})
     return sorted(rows, key=lambda r: (r['active'] != 'active', r['name']))
+
+
+def custom_unit(name):
+    if not re.fullmatch(r'[A-Za-z0-9_.@-]{1,100}', name) or name.startswith(('xdc-', 'snap.', 'dbus')):
+        return False
+    path = CUSTOM_UNITS / f'{name}.service'
+    return LINUX and path.is_file() and not path.is_symlink()
+
+
+def manageable(name):
+    return name in SERVICES or bool(re.fullmatch(r'xdc-site-[a-z0-9-]+', name)) or custom_unit(name)
 
 
 def service_action(name, action):
     require_linux()
-    if name not in SERVICES and not re.fullmatch(r'xdc-site-[a-z0-9-]+', name):
+    if not manageable(name):
         raise RuntimeError('Serviço fora da lista de gestão autorizada.')
     if action not in {'start', 'stop', 'restart', 'reload', 'enable', 'disable'} or name == 'xdc-panel':
         raise RuntimeError('Operação indisponível para este serviço.')
@@ -357,15 +413,101 @@ def service_action(name, action):
     return run(['systemctl', action, name]) or f'{name}: {action} concluído.'
 
 
-def install(package):
+def package_names(name, manager=None):
+    manager = manager or package_manager()
+    return PACKAGES.get(name, {}).get(manager, [])
+
+
+def _native_installed(names, manager):
+    """Quais destes pacotes o gestor da distribuição tem instalados."""
+    if not names or not manager:
+        return set()
+    if manager == 'apt-get':
+        raw = run(['dpkg-query', '-W', '-f=${Package}|${db:Status-Status}\n', *names], check=False)
+        return {line.split('|')[0] for line in raw.splitlines() if line.endswith('|installed')}
+    query = {'dnf': ['rpm', '-q'], 'apk': ['apk', 'info', '-e'], 'pacman': ['pacman', '-Q']}[manager]
+    found = set()
+    for n in names:
+        try:
+            run([*query, n])
+            found.add(n)
+        except RuntimeError:
+            pass
+    return found
+
+
+def package_status():
+    """Estado de cada componente do catálogo: instalado pelo gestor de pacotes, instalado por outra via, ou ausente."""
+    manager = package_manager()
+    primary = {name: package_names(name, manager)[:1] for name in PACKAGES}
+    native = _native_installed(sorted({p[0] for p in primary.values() if p}), manager)
+    status = {}
+    for name in PACKAGES:
+        packaged = bool(primary[name]) and primary[name][0] in native
+        present = packaged or (LINUX and any(shutil.which(b) for b in BINARIES.get(name, ())))
+        status[name] = {'installed': present, 'packaged': packaged, 'supported': bool(primary[name]),
+                        'removable': packaged and name in REMOVABLE}
+    return status
+
+
+def port_owner(port):
+    """Nome do programa que está à escuta numa porta TCP (ou None)."""
+    try:
+        for c in psutil.net_connections(kind='inet'):
+            if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port:
+                try:
+                    return psutil.Process(c.pid).name() if c.pid else 'desconhecido'
+                except psutil.Error:
+                    return 'desconhecido'
+    except (psutil.Error, OSError):
+        pass
+    return None
+
+
+def web_ports_taken():
+    """Programa (que não é o Nginx do sistema) a ocupar a porta 80 ou 443: por exemplo um proxy dentro do Docker."""
+    for port in (80, 443):
+        owner = port_owner(port)
+        if owner and owner != 'nginx':
+            return owner
+    return None
+
+
+def install(package, log=None):
     require_linux()
     manager = package_manager()
     if package not in PACKAGES or manager not in PACKAGES[package]:
         raise RuntimeError('Pacote ou distribuição sem adaptador de instalação.')
+    state = package_status()[package]
+    if state['installed'] and not state['packaged']:
+        raise RuntimeError(f'{package} já está instalado por outra via (fora do pacote {PACKAGES[package][manager][0]}). Instalar por cima podia partir o que está a funcionar, por isso nada foi alterado.')
+    flags = {'apt-get': ['install', '-y'], 'dnf': ['install', '-y'], 'apk': ['add'], 'pacman': ['-S', '--needed', '--noconfirm']}
+    command = [manager, *flags[manager], *PACKAGES[package][manager]]
+    if log:
+        if manager == 'apt-get':
+            log('A atualizar a lista de pacotes…')
+            run_stream([manager, 'update'], log, timeout=600)
+        log(f'A descarregar e instalar: {" ".join(PACKAGES[package][manager])}')
+        return run_stream(command, log, timeout=1800) or f'{package} instalado.'
     if manager == 'apt-get':
         run([manager, 'update'], timeout=600)
-    flags = {'apt-get': ['install', '-y'], 'dnf': ['install', '-y'], 'apk': ['add'], 'pacman': ['-S', '--needed', '--noconfirm']}
-    return run([manager, *flags[manager], *PACKAGES[package][manager]], timeout=1200)
+    return run(command, timeout=1200)
+
+
+def uninstall(package, log):
+    """Remove o pacote mas mantém configurações e dados (nunca faz purge)."""
+    require_linux()
+    manager = package_manager()
+    status = package_status().get(package)
+    if not status or not status['removable']:
+        raise RuntimeError('Este componente não pode ser removido pelo painel.')
+    if package == 'docker' and containers():
+        raise RuntimeError('Existem containers neste servidor. Elimina-os primeiro antes de remover o Docker.')
+    flags = {'apt-get': ['remove', '-y'], 'dnf': ['remove', '-y'], 'apk': ['del'], 'pacman': ['-R', '--noconfirm']}
+    native = _native_installed(PACKAGES[package][manager], manager)
+    names = [n for n in PACKAGES[package][manager] if n in native and not n.startswith('python3-venv') and n != 'python3']
+    run_stream([manager, *flags[manager], *names], log, timeout=900)
+    return f'{package} removido. Configurações e dados foram mantidos.'
 
 
 def databases():

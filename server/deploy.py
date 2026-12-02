@@ -6,14 +6,13 @@ import os
 import re
 import shutil
 import time
-import urllib.request
 from pathlib import Path
 
-from . import runtimes, store, system
+from . import runtimes, stack, store, system
 
 ROOT = Path(os.environ.get('XDC_SITES', '/srv/xdc/sites'))
 SLUG = re.compile(r'[a-z][a-z0-9-]{1,30}')
-RUNTIMES = {'static', 'node', 'php', 'python', 'docker'}
+RUNTIMES = {'static', 'node', 'php', 'python', 'docker', 'app'}   # app: vários componentes (ver stack.py)
 PROXIED = {'node', 'python', 'docker'}   # servidos por proxy para 127.0.0.1:<porta>
 SERVICED = {'node', 'python'}            # processo gerido por uma unidade systemd
 START_COMMAND = re.compile(r'[A-Za-z0-9_./-]+(?: [A-Za-z0-9_./:=$@,-]+){0,12}')
@@ -61,6 +60,10 @@ def validate(config):
         raise ValueError('Build inválida.')
     if config.get('runtime') == 'php' and not re.fullmatch(r'/run/php/[a-zA-Z0-9.-]+\.sock', config.get('php_socket', '')):
         raise ValueError('Indica o socket PHP-FPM em /run/php/*.sock.')
+    if config.get('runtime') == 'app':
+        config['components'] = stack.validate(config.get('components'), START_COMMAND)
+    else:
+        config.pop('components', None)
     if config.get('credential') and not re.fullmatch(r'[0-9a-f]{12}', str(config['credential'])):
         raise ValueError('Credencial GitHub inválida.')
     config['auto_deploy'] = bool(config.get('auto_deploy', False))
@@ -147,6 +150,12 @@ def prepare_release(cfg, base, user, log, private=False):
             'message': raw[3][:200] if len(raw) > 3 else ''}
     shutil.rmtree(release / '.git', ignore_errors=True)
     runtime, build = cfg.get('runtime'), cfg.get('build', 'none')
+    env_file = base / 'shared' / '.env'
+    if runtime == 'app':
+        stack.build(cfg, release, user, log, as_user)
+        if env_file.exists() and not (release / '.env').exists():
+            (release / '.env').symlink_to(env_file)
+        return release, info
     if runtime == 'node' or build == 'npm':
         try:
             spec = (json.loads((release / 'package.json').read_text()).get('engines') or {}).get('node')
@@ -157,22 +166,52 @@ def prepare_release(cfg, base, user, log, private=False):
         runtimes.ensure_python_venv(log)
     if runtime == 'php' and (release / 'composer.json').exists():
         runtimes.ensure_php(log, composer=True)
-    if build == 'npm':
-        log('npm ci && npm run build…')
-        log(as_user(user, ['npm', 'ci'], cwd=release, timeout=1200))
-        log(as_user(user, ['npm', 'run', 'build'], cwd=release, timeout=1200))
-    elif runtime == 'node' and (release / 'package.json').exists():
-        log(as_user(user, ['npm', 'ci', '--omit=dev'], cwd=release, timeout=1200))
+    if build == 'npm' or (runtime == 'node' and (release / 'package.json').exists()):
+        stack.build_node(release, user, log, as_user, build == 'npm', needs_start=runtime == 'node')
     if runtime == 'python' and (release / 'requirements.txt').exists():
         log('A criar ambiente Python e instalar requirements.txt…')
         log(as_user(user, ['python3', '-m', 'venv', '.venv'], cwd=release, timeout=300))
         log(as_user(user, ['.venv/bin/pip', 'install', '-q', '-r', 'requirements.txt'], cwd=release, timeout=1800))
     if runtime == 'php' and (release / 'composer.json').exists() and shutil.which('composer'):
         log(as_user(user, ['composer', 'install', '--no-dev', '--no-interaction', '--optimize-autoloader'], cwd=release, timeout=1200))
-    env_file = base / 'shared' / '.env'
     if env_file.exists() and not (release / '.env').exists():
         (release / '.env').symlink_to(env_file)
     return release, info
+
+
+def units(site):
+    """Serviços systemd de um site (nenhum para estáticos, PHP e Docker)."""
+    if site.get('runtime') in SERVICED:
+        return [f"xdc-site-{site['id']}"]
+    if site.get('runtime') == 'app':
+        return [stack.unit_name(site, c) for c in stack.processes(site)]
+    return []
+
+
+def ports(site):
+    """Portas internas reservadas por um site."""
+    if site.get('runtime') == 'app':
+        return stack.ports(site)
+    return [int(site['port'])] if site.get('runtime') in PROXIED and site.get('port') else []
+
+
+def start_app(site, log):
+    """Cria os serviços de cada componente, arranca-os e espera que respondam."""
+    base, user = site_path(site), user_for(site)
+    from .apis import _systemd_quote
+    wanted = set()
+    for component in stack.processes(site):
+        unit = stack.unit_name(site, component)
+        wanted.add(unit)
+        Path(f'/etc/systemd/system/{unit}.service').write_text(stack.unit_text(site, component, base, user, user_home(user) or str(base), _systemd_quote))
+    system.run(['systemctl', 'daemon-reload'])
+    for component in stack.processes(site):
+        unit = stack.unit_name(site, component)
+        log(f"A arrancar {unit} na porta {component['port']}…")
+        system.run(['systemctl', 'enable', unit])
+        system.run(['systemctl', 'restart', unit])
+        stack.wait_healthy(component['port'], component['health'], unit=unit)
+        log(f"Componente «{component['id']}» pronto.")
 
 
 def prune_releases(base, keep=5):
@@ -217,7 +256,9 @@ def _listen(site):
 
 def nginx_text(site):
     root = f"{site_path(site).as_posix()}/current/{site['public_dir']}"
-    if site['runtime'] in PROXIED:
+    if site['runtime'] == 'app':
+        location = stack.locations(site, site_path(site))
+    elif site['runtime'] in PROXIED:
         location = f'''location / {{
         proxy_pass http://127.0.0.1:{site['port']};
         proxy_http_version 1.1;
@@ -377,7 +418,7 @@ def deploy(site_id, log):
     site = validate(store.site(site_id) or {})
     if not system.capabilities()['systemd']:
         raise RuntimeError('Esta operação requer instalação como serviço privilegiado numa máquina Linux com systemd.')
-    runtimes.ensure_nginx(log)
+    runtimes.ensure_nginx(log, site)
     if site.get('runtime') == 'php':
         runtimes.ensure_php(log)
     if site.get('runtime') == 'docker':
@@ -401,30 +442,23 @@ def deploy(site_id, log):
         if site['runtime'] in SERVICED:
             node_service(site)
         if site['runtime'] in PROXIED:
-            healthy = False
-            for _ in range(20):
-                time.sleep(1)
-                try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{site['port']}/", timeout=2) as r:
-                        healthy = r.status < 400
-                    if healthy:
-                        break
-                except Exception:
-                    continue
-            if not healthy:
-                raise RuntimeError('Health check HTTP falhou. A release anterior será restaurada, se existir.')
+            stack.wait_healthy(site['port'], unit=f"xdc-site-{site['id']}" if site['runtime'] in SERVICED else None)
+        if site['runtime'] == 'app':
+            start_app(site, log)
         publish_nginx(site)
     except Exception:
         if previous:
             switch(base / 'current', previous)
-            if site['runtime'] in SERVICED:
-                system.run(['systemctl', 'restart', f"xdc-site-{site['id']}"], check=False)
+            if units(site):
+                for unit in units(site):
+                    system.run(['systemctl', 'restart', unit], check=False)
             elif site['runtime'] == 'docker':
                 docker_up(site, previous, log)
         else:
             (base / 'current').unlink(missing_ok=True)
-            if site['runtime'] in SERVICED:
-                system.run(['systemctl', 'stop', f"xdc-site-{site['id']}"], check=False)
+            if units(site):
+                for unit in units(site):
+                    system.run(['systemctl', 'disable', '--now', unit], check=False)
             elif site['runtime'] == 'docker':
                 system.run(['docker', 'compose', '-p', 'xdc-' + site['id'], 'down'], check=False)
         raise
@@ -451,14 +485,15 @@ def rollback(site_id, log):
     try:
         if site['runtime'] == 'docker':
             docker_up(site, previous, log)
-        if site['runtime'] in SERVICED:
-            system.run(['systemctl', 'restart', f"xdc-site-{site['id']}"])
+        for unit in units(site):
+            system.run(['systemctl', 'restart', unit])
         system.run(['nginx', '-t'])
         system.run(['systemctl', 'reload', 'nginx'])
     except Exception:
         switch(base / 'current', current)
-        if site['runtime'] in SERVICED:
-            system.run(['systemctl', 'restart', f"xdc-site-{site['id']}"], check=False)
+        if units(site):
+            for unit in units(site):
+                system.run(['systemctl', 'restart', unit], check=False)
         elif site['runtime'] == 'docker':
             docker_up(site, current, log)
         raise
@@ -469,24 +504,77 @@ def rollback(site_id, log):
 
 def site_metrics(site):
     base = site_path(site)
-    result = {'cpu_ns': None, 'memory': None, 'tasks': None, 'active': None, 'size': None, 'files': []}
+    result = {'cpu_ns': None, 'memory': None, 'tasks': None, 'active': None, 'size': None, 'files': [], 'components': []}
     if base.exists():
         result['files'] = [{'name': p.name, 'directory': p.is_dir(), 'symlink': p.is_symlink()} for p in base.iterdir()]
-    if system.capabilities()['systemd'] and site['runtime'] in SERVICED:
-        raw = system.run(['systemctl', 'show', f"xdc-site-{site['id']}", '-p', 'CPUUsageNSec', '-p', 'MemoryCurrent', '-p', 'TasksCurrent', '-p', 'ActiveState'], check=False)
-        values = dict(line.split('=', 1) for line in raw.splitlines() if '=' in line)
-        for source, target in [('CPUUsageNSec', 'cpu_ns'), ('MemoryCurrent', 'memory'), ('TasksCurrent', 'tasks')]:
-            value = values.get(source, '')
-            result[target] = int(value) if value.isdigit() and int(value) < 2**63 else None
-        result['active'] = values.get('ActiveState')
+    if system.capabilities()['systemd']:
+        states = []
+        for unit in units(site):
+            raw = system.run(['systemctl', 'show', unit, '-p', 'CPUUsageNSec', '-p', 'MemoryCurrent', '-p', 'TasksCurrent', '-p', 'ActiveState'], check=False)
+            values = dict(line.split('=', 1) for line in raw.splitlines() if '=' in line)
+            for source, target in [('CPUUsageNSec', 'cpu_ns'), ('MemoryCurrent', 'memory'), ('TasksCurrent', 'tasks')]:
+                value = values.get(source, '')
+                if value.isdigit() and int(value) < 2**63:
+                    result[target] = (result[target] or 0) + int(value)
+            states.append(values.get('ActiveState'))
+            result['components'].append({'unit': unit, 'active': values.get('ActiveState')})
+        if states:
+            result['active'] = 'active' if all(x == 'active' for x in states) else next((x for x in states if x != 'active'), None)
     return result
+
+
+def remove(site_id, files, log):
+    """Retira o site do servidor. Sem `files`, a pasta com releases, ficheiros enviados e ambiente fica no disco."""
+    site = store.site(site_id)
+    if not site:
+        raise RuntimeError('Site não encontrado.')
+    base = site_path(site)
+    if system.LINUX:
+        found = Path('/etc/systemd/system')
+        owned = {*units(site), f'xdc-site-{site_id}', *(f'xdc-site-{site_id}-{c["id"]}' for c in site.get('components') or [])}
+        removed_units = False
+        for unit in sorted(owned):
+            path = found / f'{unit}.service'
+            if path.exists():
+                system.run(['systemctl', 'disable', '--now', unit], check=False)
+                path.unlink()
+                removed_units = True
+                log(f'Serviço {unit} removido.')
+        if removed_units:
+            system.run(['systemctl', 'daemon-reload'])
+        if site.get('runtime') == 'docker' and shutil.which('docker'):
+            log(system.run(['docker', 'compose', '-p', 'xdc-' + site_id, 'down', '--remove-orphans', *(['--volumes'] if files else [])], check=False, timeout=300))
+        configs = Path('/etc/nginx/conf.d')
+        vhosts = [p for p in [configs / f'xdc-{site_id}.conf', *configs.glob(f'xdc-{site_id}--*.conf')] if p.exists()]
+        for path in vhosts:
+            path.unlink()
+            log(f'Virtual host {path.name} removido.')
+        if vhosts and shutil.which('nginx'):
+            system.run(['nginx', '-t'])
+            system.run(['systemctl', 'reload', 'nginx'], check=False)
+        if files:
+            if base.exists():
+                shutil.rmtree(base)
+                log(f'Ficheiros apagados: {base}')
+            user = user_for(site)
+            system.run(['userdel', user], check=False)
+            shutil.rmtree(HOMES / user, ignore_errors=True)
+        elif base.exists():
+            log(f'Os ficheiros ficaram em {base}.')
+    for row in store.query('SELECT name, config FROM domains'):
+        if json.loads(row['config']).get('site') == site_id:
+            store.execute('DELETE FROM domains WHERE name=?', (row['name'],))
+    for key in (f'hook:{site_id}', f'git:status:site:{site_id}'):
+        store.execute('DELETE FROM settings WHERE key=?', (key,))
+    store.execute('DELETE FROM sites WHERE id=?', (site_id,))
+    log('Site eliminado do painel.')
 
 
 def environment_keys(site):
     path = site_path(site) / 'shared' / '.env'
     if not path.is_file() or path.is_symlink():
         return []
-    return [line.split('=', 1)[0] for line in path.read_text().splitlines() if re.match(r'^[A-Z_][A-Z0-9_]*=', line)]
+    return [line.split('=', 1)[0] for line in path.read_text().splitlines() if re.match(r'^[A-Za-z_]\w*=', line)]
 
 
 def save_environment(site, values):
@@ -494,9 +582,9 @@ def save_environment(site, values):
     if len(values) > 100:
         raise ValueError('Máximo de 100 variáveis.')
     for key, value in values.items():
-        if not re.fullmatch(r'[A-Z_][A-Z0-9_]{0,79}', key) or not isinstance(value, str) or len(value) > 8192 or any(c in value for c in ['\n', '\r', '\x00']):
-            raise ValueError('Variáveis inválidas: usa nomes em maiúsculas e valores numa única linha.')
-        if key in {'PORT', 'HOST', 'NODE_ENV', 'PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH'}:
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,99}', key) or not isinstance(value, str) or len(value) > 8192 or any(c in value for c in ['\n', '\r', '\x00']):
+            raise ValueError('Variáveis inválidas: nomes com letras, números e _ (ex.: ConnectionStrings__Default) e valores numa única linha.')
+        if key.upper() in {'PORT', 'HOST', 'NODE_ENV', 'PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'ASPNETCORE_URLS'}:
             raise ValueError(f'{key} é gerida pelo sistema e não pode ser alterada.')
     base = site_path(site)
     shared = base / 'shared'

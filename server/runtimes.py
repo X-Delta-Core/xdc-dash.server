@@ -102,12 +102,56 @@ def ensure_node(log, spec=None):
         raise RuntimeError('O Node.js foi instalado mas não está no PATH (/usr/local/bin).')
 
 
-def ensure_nginx(log):
-    if shutil.which('nginx'):
-        return
-    log('O Nginx não está instalado: a instalar…')
-    log(system.install('nginx'))
+def ensure_nginx(log, site=None):
+    """Instala o Nginx se faltar. Se outro programa já ocupar as portas 80/443 (um proxy no Docker, por exemplo),
+    nunca o disputa: os sites passam a ser publicados por IP e porta, para o proxy existente encaminhar para lá."""
+    owner = system.web_ports_taken()
+    if owner and site and site.get('access') == 'domain':
+        raise RuntimeError(f'As portas 80/443 deste servidor pertencem a «{owner}» (já há um proxy a funcionar). Muda o acesso deste site para «IP e porta» '
+                           'e, no teu proxy (por exemplo o Nginx Proxy Manager), cria um Proxy Host do domínio para o IP do servidor nessa porta.')
+    if not shutil.which('nginx'):
+        log('O Nginx não está instalado: a instalar…')
+        try:
+            log(system.install('nginx', log))
+        except RuntimeError:
+            if not (owner and shutil.which('nginx')):
+                raise
+    if owner:
+        default = Path('/etc/nginx/sites-enabled/default')
+        if default.is_symlink():
+            default.unlink()
+            log(f'Retirado o site predefinido do Nginx: a porta 80 continua com «{owner}».')
     system.run(['systemctl', 'enable', '--now', 'nginx'], check=False)
+
+
+def dotnet_sdks():
+    if not shutil.which('dotnet'):
+        return []
+    return sorted({int(m) for m in re.findall(r'(?m)^(\d+)\.\d+\.\d+', system.run(['dotnet', '--list-sdks'], check=False))})
+
+
+def target_framework(project_text, installed=()):
+    """Versão major do .NET pedida pelo .csproj; sem indicação usa a mais recente instalada (ou a 10)."""
+    found = [int(m) for m in re.findall(r'net(\d+)\.\d+', ' '.join(re.findall(r'<TargetFrameworks?>([^<]+)<', project_text or '')))]
+    return max(found) if found else max(installed or [10])
+
+
+def ensure_dotnet(log, project_text=''):
+    installed = dotnet_sdks()
+    major = target_framework(project_text, installed)
+    if major in installed:
+        return
+    package = f'dotnet-sdk-{major}.0'
+    manager = system.package_manager()
+    if manager not in {'apt-get', 'dnf'}:
+        raise RuntimeError(f'Instala o SDK do .NET {major} (https://dotnet.microsoft.com) e volta a publicar.')
+    log(f'Falta o SDK do .NET {major}: a instalar {package}…')
+    if manager == 'apt-get':
+        system.run_stream([manager, 'update'], log, timeout=600)
+    try:
+        system.run_stream([manager, 'install', '-y', package], log, timeout=1800)
+    except RuntimeError as exc:
+        raise RuntimeError(f'Não consegui instalar {package} pelos repositórios da distribuição. Instala o SDK do .NET {major} pelas instruções da Microsoft.\n{str(exc)[-600:]}') from exc
 
 
 def ensure_python_venv(log):
@@ -158,13 +202,19 @@ def project_needs(site):
         need.append('PHP-FPM')
     if runtime == 'docker' and not shutil.which('docker'):
         need.append('Docker')
+    if runtime == 'app':
+        kinds = {c.get('kind') for c in site.get('components') or []}
+        if kinds & {'static', 'node'} and not node_ready():
+            need.append('Node.js')
+        if 'dotnet' in kinds and not dotnet_sdks():
+            need.append('SDK .NET')
     return need
 
 
 def ensure_for(site, log, node_spec=None):
     """Garante tudo o que o projeto precisa antes de o publicar."""
     system.require_linux()
-    ensure_nginx(log)
+    ensure_nginx(log, site)
     runtime = site.get('runtime')
     if runtime == 'node' or site.get('build') == 'npm':
         ensure_node(log, node_spec)
