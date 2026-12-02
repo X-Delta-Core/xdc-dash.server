@@ -6,6 +6,34 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.7.0 · 2026-12-02
+
+**New design, following Apple's guidelines**
+- Liquid glass only on navigation (sidebar, toolbar, dialogs, menus and notices); content uses standard materials, with concentric corners, capsule buttons and system fonts. Honours reduced transparency, reduced motion and increased contrast.
+- The sidebar collapses to icons and expands over the content on hover or keyboard focus; a button keeps it open. In the light theme it is now light.
+
+**A page for every database**
+- Each database has its own page: tables, data (search, sorting, paging), structure, indexes and relations, SQL console with CSV export, connections and users.
+- Create, edit and delete rows; design tables and add columns, with a SQL preview. Dropping a table backs it up first.
+- Works with PostgreSQL and MariaDB installed on the host **or running in Docker**, including backups and users.
+
+**Docker applications linked to Git**
+- A Compose application that already existed on the server can be linked to a repository: the panel builds the image, recreates only that service, confirms it stays up and restores the previous version if it does not. Releases are kept for rollback and deploys can be automatic.
+- Unlinking removes nothing from the server.
+
+**Language and selects**
+- New language: **Brazilian Portuguese**, picked automatically in `pt-BR` browsers. Vocabulary, form of address, dates and numbers are adapted; table, file and container names are left alone.
+- New selection lists across the panel, with a check on the chosen item, groups, search on long lists and keyboard support; phones keep the system picker. Redesigned checkboxes and radios.
+
+**Cleanup**
+- *Maintenance → Server cleanup* shows how much each item frees and lists what will be deleted; old versions of tagged images are now removed too (only untagged ones were before), with a choice of how many to keep.
+
+**Fixes seen on a real server**
+- The same disk no longer shows twice (the service's private `/var/tmp`), the chassis type loses its odd symbol, the inventory no longer repeats a word, a single connection is singular, and the Overview and *Sites and applications* count applications the same way.
+
+**Brand**
+- “X DELTA CORE” on the sign-in screen, sidebar and footer links to [xdeltacore.com](https://xdeltacore.com).
+
 ## 0.6.0 · 2026-12-02
 
 **Adapts to a server that is already running**

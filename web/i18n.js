@@ -4,7 +4,11 @@
    conhecidos por tabela (texto exato → tradução) no navegador. Não há pedidos extra, nem ficheiros por idioma, nem bibliotecas.
    O texto que não estiver na tabela fica em português, por isso nada se estraga. Para acrescentar texto, basta uma linha em ROWS. */
 
-const I18N_LANGS = { pt: 'Português', en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch' };
+const I18N_LANGS = { pt: 'Português (Portugal)', 'pt-br': 'Português (Brasil)', en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch' };
+/* O português do Brasil não tem coluna: é obtido por regras (i18n-br.js). */
+const I18N_COLUMNS = ['pt', 'en', 'es', 'fr', 'de'];
+/* Conteúdo que é dado do utilizador ou do servidor e nunca se reescreve. */
+const I18N_KEEP = 'script,style,code,pre,textarea,.xterm,.mono,[translate="no"],.db-data td,.fm-name,.db-card strong,.table-name strong,.server-row strong';
 /* [pt, en, es, fr, de] */
 const I18N_ROWS = [
   ['Monitorização', 'Monitoring', 'Monitorización', 'Supervision', 'Überwachung'],
@@ -203,43 +207,83 @@ const I18N_ROWS = [
   ['Nenhuma API protegida', 'No protected APIs', 'Ninguna API protegida', 'Aucune API protégée', 'Keine geschützten APIs'],
   ['Ainda sem backups', 'No backups yet', 'Aún sin copias', 'Pas encore de sauvegardes', 'Noch keine Backups'],
   ['Sem variáveis de ambiente', 'No environment variables', 'Sin variables de entorno', 'Aucune variable d’environnement', 'Keine Umgebungsvariablen'],
+  ['Fixar a barra lateral aberta', 'Keep the sidebar open', 'Fijar la barra lateral abierta', 'Garder la barre latérale ouverte', 'Seitenleiste offen halten'],
+  ['Tabelas', 'Tables', 'Tablas', 'Tables', 'Tabellen'],
+  ['Nova tabela', 'New table', 'Nueva tabla', 'Nouvelle table', 'Neue Tabelle'],
+  ['Filtrar tabelas', 'Filter tables', 'Filtrar tablas', 'Filtrer les tables', 'Tabellen filtern'],
+  ['Estrutura', 'Structure', 'Estructura', 'Structure', 'Struktur'],
+  ['Instâncias', 'Instances', 'Instancias', 'Instances', 'Instanzen'],
+  ['Tamanho total', 'Total size', 'Tamaño total', 'Taille totale', 'Gesamtgröße'],
+  ['Nova linha', 'New row', 'Nueva fila', 'Nouvelle ligne', 'Neue Zeile'],
+  ['Adicionar coluna', 'Add column', 'Añadir columna', 'Ajouter une colonne', 'Spalte hinzufügen'],
+  ['Ver SQL', 'View SQL', 'Ver SQL', 'Voir le SQL', 'SQL anzeigen'],
+  ['Criar tabela', 'Create table', 'Crear tabla', 'Créer la table', 'Tabelle erstellen'],
+  ['Nome da tabela', 'Table name', 'Nombre de la tabla', 'Nom de la table', 'Tabellenname'],
+  ['Executar', 'Run', 'Ejecutar', 'Exécuter', 'Ausführen'],
+  ['Exportar CSV', 'Export CSV', 'Exportar CSV', 'Exporter en CSV', 'CSV exportieren'],
+  ['Eliminar tabela', 'Delete table', 'Eliminar tabla', 'Supprimer la table', 'Tabelle löschen'],
+  ['Ligar ao Git', 'Connect to Git', 'Conectar con Git', 'Connecter à Git', 'Mit Git verbinden'],
+  ['Publicar', 'Deploy', 'Publicar', 'Publier', 'Bereitstellen'],
+  ['Repositório', 'Repository', 'Repositorio', 'Dépôt', 'Repository'],
+  ['Versões', 'Versions', 'Versiones', 'Versions', 'Versionen'],
+  ['Aplicações Docker ligadas ao Git', 'Git-linked Docker apps', 'Aplicaciones Docker conectadas a Git', 'Applications Docker liées à Git', 'Mit Git verbundene Docker-Apps'],
+  ['Limpeza do servidor', 'Server cleanup', 'Limpieza del servidor', 'Nettoyage du serveur', 'Server-Bereinigung'],
+  ['Manter por nome', 'Keep per name', 'Conservar por nombre', 'Conserver par nom', 'Pro Name behalten'],
+  ['Limpar imagens antigas', 'Clean old images', 'Limpiar imágenes antiguas', 'Nettoyer les anciennes images', 'Alte Images bereinigen'],
+  ['Escolhe tu', 'Your choice', 'Tú eliges', 'À vous de choisir', 'Du entscheidest'],
+  ['Descarregar e iniciar', 'Download and start', 'Descargar e iniciar', 'Télécharger et démarrer', 'Herunterladen und starten'],
+  ['Procurar…', 'Search…', 'Buscar…', 'Rechercher…', 'Suchen…'],
 ];
 
+const I18N_ATTRS = ['title', 'aria-label', 'placeholder'];
 const I18n = {
-  lang: 'pt', map: null,
+  lang: 'pt', look: null,
   detect() {
     let l = null; try { l = localStorage.getItem('xdc-lang'); } catch { }
-    if (!l) { const n = (navigator.language || 'pt').slice(0, 2).toLowerCase(); l = I18N_LANGS[n] ? n : 'pt'; }
+    if (!l) { const full = (navigator.language || 'pt').toLowerCase(), n = full.slice(0, 2); l = full === 'pt-br' ? full : I18N_LANGS[n] ? n : 'pt'; }
     return I18N_LANGS[l] ? l : 'pt';
   },
   set(l) { try { localStorage.setItem('xdc-lang', l); } catch { } location.reload(); },
-  t(s) { return I18n.map?.get(s) ?? s; },
+  t(s) { return I18n.look?.(s) ?? s; },
   text(node) {
     const raw = node.nodeValue, s = raw.trim(); if (!s) return;
-    const t = I18n.map.get(s); if (t) node.nodeValue = raw.replace(s, t);
+    const t = I18n.look(s); if (!t) return;
+    const option = node.parentElement; if (option?.nodeName === 'OPTION' && !option.hasAttribute('value')) option.setAttribute('value', option.value);   // o valor enviado não muda
+    node.nodeValue = raw.replace(s, () => t);
   },
   walk(root) {
-    if (root.nodeType === 3) { I18n.text(root); return; }
-    if (root.nodeType !== 1 || /^(SCRIPT|STYLE|CODE|PRE|TEXTAREA)$/.test(root.nodeName) || root.closest?.('.xterm,.mono')) return;
+    if (root.nodeType === 3) { if (!root.parentElement?.closest(I18N_KEEP)) I18n.text(root); return; }
+    if (root.nodeType !== 1 || root.closest(I18N_KEEP)) return;
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     let n = w.currentNode;
     do {
-      if (n.nodeType === 3) { if (!n.parentElement?.closest('code,pre,textarea,.xterm,.mono')) I18n.text(n); }
-      else for (const a of ['title', 'aria-label', 'placeholder']) { const v = n.getAttribute?.(a), t = v && I18n.map.get(v.trim()); if (t) n.setAttribute(a, t); }
+      if (n.nodeType === 3) { if (!n.parentElement?.closest(I18N_KEEP)) I18n.text(n); }
+      else I18n.attrs(n);
     } while ((n = w.nextNode()));
   },
+  attrs(el) {
+    for (const a of I18N_ATTRS) { const v = el.getAttribute?.(a), t = v && I18n.look(v.trim()); if (t && t !== v) el.setAttribute(a, t); }
+  },
   init() {
-    I18n.lang = I18n.detect(); document.documentElement.lang = { pt: 'pt-PT', en: 'en', es: 'es', fr: 'fr', de: 'de' }[I18n.lang];
+    I18n.lang = I18n.detect(); document.documentElement.lang = { pt: 'pt-PT', 'pt-br': 'pt-BR', en: 'en', es: 'es', fr: 'fr', de: 'de' }[I18n.lang];
     document.addEventListener('change', e => { const s = e.target.closest?.('[data-lang-select]'); if (s) I18n.set(s.value); });
     if (I18n.lang === 'pt') return;
-    const i = Object.keys(I18N_LANGS).indexOf(I18n.lang);   // coluna: pt=0, en=1…
-    I18n.map = new Map(I18N_ROWS.filter(r => r[i]).map(r => [r[0], r[i]]));
+    if (I18n.lang === 'pt-br') I18n.look = s => { const t = PtBr.convert(s); return t === s ? null : t; };
+    else { const i = I18N_COLUMNS.indexOf(I18n.lang), map = new Map(I18N_ROWS.filter(r => r[i]).map(r => [r[0], r[i]])); I18n.look = s => map.get(s) || null; }
     let queue = new Set(), raf = 0;
-    const flush = () => { raf = 0; const q = queue; queue = new Set(); I18n.obs.disconnect(); q.forEach(n => n.isConnected && I18n.walk(n)); I18n.obs.observe(document.body, { childList: true, subtree: true }); };
-    I18n.obs = new MutationObserver(list => { for (const m of list) m.addedNodes.forEach(n => queue.add(n)); if (!raf) raf = requestAnimationFrame(flush); });
-    I18n.walk(document.body); I18n.obs.observe(document.body, { childList: true, subtree: true });
+    const watch = { childList: true, subtree: true, characterData: true, attributeFilter: I18N_ATTRS };
+    const flush = () => {
+      raf = 0; const q = queue; queue = new Set(); I18n.obs.disconnect();
+      q.forEach(([n, attrs]) => { if (!n.isConnected) return; if (attrs) { if (!n.closest(I18N_KEEP)) I18n.attrs(n); } else I18n.walk(n); });
+      I18n.obs.observe(document.body, watch);
+    };
+    I18n.obs = new MutationObserver(list => {
+      for (const m of list) { if (m.type === 'childList') m.addedNodes.forEach(n => queue.add([n])); else queue.add([m.target, m.type === 'attributes']); }
+      if (!raf) raf = requestAnimationFrame(flush);
+    });
+    I18n.walk(document.body); I18n.obs.observe(document.body, watch);
   },
   /** Seletor de idioma para as Definições. */
-  field() { return `<label class="field">${esc(I18n.t('Idioma'))} · Language<select data-lang-select>${Object.entries(I18N_LANGS).map(([k, v]) => `<option value="${k}" ${k === I18n.lang ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="help">${esc(I18n.lang === 'pt' ? 'Muda os textos do painel. A escolha fica guardada neste navegador.' : 'Changes the panel texts. Saved in this browser. Texts not yet translated stay in Portuguese.')}</span></label>`; },
+  field() { return `<label class="field">${esc(I18n.t('Idioma'))} · Language<select data-lang-select>${Object.entries(I18N_LANGS).map(([k, v]) => `<option value="${k}" ${k === I18n.lang ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="help">${esc(I18n.lang.startsWith('pt') ? 'Muda os textos do painel. A escolha fica guardada neste navegador.' : 'Changes the panel texts. Saved in this browser. Texts not yet translated stay in Portuguese.')}</span></label>`; },
 };
 I18n.init();

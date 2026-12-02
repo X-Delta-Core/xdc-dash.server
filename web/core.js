@@ -13,6 +13,7 @@ const ICONS = {
   globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M3 12h18 M12 3c5 5 5 13 0 18 M12 3c-5 5-5 13 0 18',
   server: 'M4 3h16v7H4z M4 14h16v7H4z M7 6.5h.01 M7 17.5h.01 M12 6.5h5 M12 17.5h5',
   layers: 'm12 3 10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5',
+  sidebar: 'M3 5h18v14H3z M9 5v14 M5.5 8.5h1 M5.5 11.5h1',
   database: 'M20 6c0 2-3.6 3-8 3S4 8 4 6s3.6-3 8-3 8 1 8 3 M4 6v12c0 2 3.6 3 8 3s8-1 8-3V6 M4 12c0 2 3.6 3 8 3s8-1 8-3',
   network: 'M9 3h6v6H9z M2 16h6v5H2z M16 16h6v5h-6z M12 9v4 M5 16v-3h14v3',
   box: 'm12 2 10 5v10l-10 5-10-5V7z M2 7l10 5 10-5 M12 12v10',
@@ -63,7 +64,7 @@ const icon = (name, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true"${c
 
 /* ---------------- formatting ---------------- */
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LOCALE = 'pt-PT';
+const LOCALE = (() => { let l; try { l = localStorage.getItem('xdc-lang'); } catch { } return (l || navigator.language || '').toLowerCase() === 'pt-br' ? 'pt-BR' : 'pt-PT'; })();
 const fmt = {
   bytes(n, d = 1) { if (n == null || !Number.isFinite(Number(n))) return '—'; n = Number(n); if (!n) return '0 B'; const i = Math.max(0, Math.min(5, Math.floor(Math.log(Math.abs(n)) / Math.log(1024)))); return `${(n / 1024 ** i).toLocaleString(LOCALE, { maximumFractionDigits: i ? d : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB', 'PB'][i]}`; },
   rate(n) { return fmt.bytes(n) + '/s'; },

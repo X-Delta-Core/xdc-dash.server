@@ -52,7 +52,7 @@ Object.assign(ServerTabs, {
     const s = h.system, o = h.os, c = h.cpu, m = h.memory;
     const total = m.slots.reduce((a, x) => a + (x.size || 0), 0), filled = m.slots.filter(x => x.size).length;
     const usage = Object.fromEntries((sys.host.disks || []).map(d => [d.mount, d]));
-    const head = `<div class="row"><p class="muted grow2">Inventário lido do sistema há ${fmt.ago(h.collected)}. ${platformNote(h)}</p>${H.btn('Atualizar', 'hw-refresh', 'refresh', 'sm')}${H.btn('Exportar JSON', 'hw-export', 'download', 'sm')}</div>`;
+    const head = `<div class="row"><p class="muted grow2">Inventário lido do sistema ${fmt.ago(h.collected)}. ${platformNote(h)}</p>${H.btn('Atualizar', 'hw-refresh', 'refresh', 'sm')}${H.btn('Exportar JSON', 'hw-export', 'download', 'sm')}</div>`;
     return head + `<div class="g-auto-l">`
       + specPanel('Sistema', s.vendor ? esc(s.vendor) : '', kvTable([['Modelo', esc(s.product || '—')], ['Versão', esc(s.version)], ['Placa-mãe', esc(s.board)], ['Chassis', esc(s.chassis)], ['BIOS', s.bios?.vendor ? `${esc(s.bios.vendor)} ${esc(s.bios.version || '')}${s.bios.date ? ' · ' + esc(s.bios.date) : ''}` : null], ['Virtualização', esc(s.virtualization || 'Físico (bare metal)')]]))
       + specPanel('Sistema operativo', esc(o.id || ''), kvTable([['Distribuição', esc(o.name)], ['Kernel', esc(o.kernel)], ['Arquitetura', esc(o.arch)], ['Hostname', esc(o.hostname)], ['Init', esc(o.init)], ['Fuso horário', esc(o.timezone)], ['Idioma', esc(o.locale)], ['Ligado há', fmt.duration(h.uptime)]]))

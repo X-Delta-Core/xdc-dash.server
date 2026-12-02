@@ -67,30 +67,71 @@ def _rotated_logs():
     return files
 
 
-def cleanup_items():
+def _docker_df():
+    try:
+        out = system.run(['docker', 'system', 'df', '--format', '{{json .}}'], check=False, timeout=60)
+    except RuntimeError:
+        return {}
+    rows = [json.loads(l) for l in out.splitlines() if l.startswith('{')]
+    return {r.get('Type', ''): _human_to_bytes(r.get('Reclaimable', '')) for r in rows}
+
+
+def _stopped_containers():
+    try:
+        return [c for c in system.containers() if c.get('State') in {'exited', 'created', 'dead'}]
+    except (RuntimeError, ValueError):
+        return []
+
+
+def _old_images(keep):
+    from . import containers
+    try:
+        return containers._stale(keep)
+    except (RuntimeError, ValueError, KeyError):
+        return []
+
+
+def _item(cid, title, detail, size, default=True, entries=None, **extra):
+    entries = entries or []
+    return {'id': cid, 'title': title, 'detail': detail, 'size': size, 'default': default, 'entries': entries,
+            'count': extra.pop('count', len(entries)), **extra}
+
+
+def cleanup_items(keep=3):
+    """Tudo o que se pode limpar, com a lista exata do que sai. `default` = marcado à partida (nada que se não recrie)."""
     items = []
     if not system.LINUX:
         return items
     if shutil.which('apt-get'):
-        items.append({'id': 'apt', 'title': 'Cache de pacotes (apt)', 'detail': 'Ficheiros .deb descarregados que já não são precisos.', 'size': _du('/var/cache/apt/archives')})
+        size = _du('/var/cache/apt/archives')
+        items.append(_item('apt', 'Cache de pacotes (apt)', 'Ficheiros .deb descarregados que já não são precisos.', size, count=1 if size > 1 << 20 else 0))
     if shutil.which('journalctl'):
         try:
             usage = system.run(['journalctl', '--disk-usage'], check=False, timeout=15)
         except RuntimeError:
             usage = ''
-        items.append({'id': 'journal', 'title': 'Logs do systemd', 'detail': 'Mantém só os últimos 200 MB de registos.', 'size': max(0, _human_to_bytes(usage) - (200 << 20))})
+        size = max(0, _human_to_bytes(usage) - (200 << 20))
+        items.append(_item('journal', 'Logs do systemd', 'Mantém só os últimos 200 MB de registos.', size, count=1 if size else 0))
     rotated = _rotated_logs()
-    items.append({'id': 'rotated', 'title': 'Logs antigos rodados', 'detail': f'{len(rotated)} ficheiros .gz/.1 em /var/log que o sistema já arquivou.', 'size': sum(p.stat().st_size for p in rotated if p.exists())})
+    items.append(_item('rotated', 'Logs antigos rodados', 'Ficheiros .gz/.1 em /var/log que o sistema já arquivou.', sum(p.stat().st_size for p in rotated if p.exists()),
+                       entries=[{'name': str(p)} for p in rotated[:100]], count=len(rotated)))
     if shutil.which('docker'):
-        try:
-            df = system.run(['docker', 'system', 'df', '--format', '{{json .}}'], check=False, timeout=30)
-        except RuntimeError:
-            df = ''
-        rows = [json.loads(l) for l in df.splitlines() if l.startswith('{')]
-        items.append({'id': 'docker', 'title': 'Imagens e cache do Docker não usados', 'detail': 'Imagens sem container, redes soltas e cache de build. Volumes nunca são apagados.', 'size': sum(_human_to_bytes(r.get('Reclaimable', '')) for r in rows)})
+        df = _docker_df()
+        cache = df.get('Build Cache', 0)
+        dangling = [i for i in _old_images(10_000) if i['ref'] == i['id']]
+        items.append(_item('docker-cache', 'Cache de build e camadas soltas do Docker', 'Restos de compilações e imagens sem nome. Voltam a ser criados quando for preciso.',
+                           cache + sum(_human_to_bytes(i['size']) for i in dangling), count=len(dangling) + (1 if cache else 0)))
+        old = [i for i in _old_images(keep) if i['ref'] != i['id']]
+        items.append(_item('docker-images', 'Versões antigas de imagens Docker',
+                           f'Imagens sem nenhum container; ficam as {keep} mais recentes de cada nome. O tamanho é o máximo, porque as versões partilham camadas.',
+                           sum(_human_to_bytes(i['size']) for i in old), default=False, entries=[{'name': i['ref'], 'size': i['size']} for i in old], keep=keep))
+        stopped = _stopped_containers()
+        items.append(_item('docker-containers', 'Containers parados', 'Containers que não estão a correr. Os volumes e as imagens ficam. Confirma que não precisas de nenhum.',
+                           df.get('Containers', 0), default=False, entries=[{'name': c.get('Names', c['ID']), 'size': c.get('Status', '')} for c in stopped]))
     backups = _panel_backups()
     if len(backups) > 3:
-        items.append({'id': 'panel-backups', 'title': 'Cópias antigas do painel', 'detail': f'Guarda as 3 mais recentes e apaga {len(backups) - 3}.', 'size': sum(_du(p) for p in backups[:-3])})
+        items.append(_item('panel-backups', 'Cópias antigas do painel', f'Guarda as 3 mais recentes e apaga {len(backups) - 3}.', sum(_du(p) for p in backups[:-3]),
+                           entries=[{'name': p.name} for p in backups[:-3]]))
     return items
 
 
@@ -120,56 +161,106 @@ def top_folders():
 
 
 @router.get('/maintenance')
-def maintenance_get():
+def maintenance_get(keep: int = 3):
     import psutil
     disks = []
-    for p in psutil.disk_partitions(all=False):
+    for p in system.partitions(all=False):
         try:
             u = psutil.disk_usage(p.mountpoint)
         except OSError:
             continue
         if u.total:
             disks.append({'mount': p.mountpoint, 'device': p.device, 'total': u.total, 'used': u.used, 'free': u.free, 'percent': u.percent})
-    return {'supported': bool(system.LINUX), 'privileged': _linux_root(), 'disks': disks, 'items': cleanup_items(), 'top': top_folders()}
+    return {'supported': bool(system.LINUX), 'privileged': _linux_root(), 'disks': disks, 'items': cleanup_items(max(0, min(keep, 20))), 'keep': keep, 'top': top_folders()}
 
 
 class CleanIn(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=10)
+    keep: int = Field(3, ge=0, le=20)
+
+
+def _free_bytes():
+    import psutil
+    return psutil.disk_usage('/' if system.LINUX else str(store.DATA)).free
+
+
+def _each(log, targets, command, done):
+    """Elimina um a um: um erro num item não impede os restantes e fica explicado no registo."""
+    failed = 0
+    for target, label in targets:
+        try:
+            system.run([*command, target], timeout=180)
+            log(f'{done} {label}')
+        except RuntimeError as exc:
+            failed += 1
+            log(f'Mantido {label}: {str(exc).strip()[-300:]}')
+    return len(targets), failed
+
+
+def _clean_one(cid, keep, log):
+    """Executa uma limpeza. Devolve (tentados, falhados)."""
+    if cid == 'apt':
+        system.run(['apt-get', 'clean'], timeout=300)
+        log('Cache do apt limpa.')
+    elif cid == 'journal':
+        system.run(['journalctl', '--rotate'], check=False, timeout=60)  # sem rodar, o ficheiro ativo nunca é reduzido
+        log(system.run(['journalctl', '--vacuum-size=200M'], timeout=180).strip()[-600:] or 'Journal reduzido.')
+    elif cid == 'rotated':
+        removed = failed = 0
+        for p in _rotated_logs():
+            try:
+                p.unlink()
+                removed += 1
+            except OSError as exc:
+                failed += 1
+                log(f'Mantido {p}: {exc}')
+        log(f'{removed} logs antigos apagados.')
+        return removed + failed, failed
+    elif cid == 'docker-cache':
+        log(system.run(['docker', 'builder', 'prune', '-a', '-f'], timeout=600).strip()[-600:])
+        log(system.run(['docker', 'image', 'prune', '-f'], timeout=600).strip()[-600:])
+    elif cid == 'docker-images':
+        old = [i for i in _old_images(keep) if i['ref'] != i['id']]
+        return _each(log, [(i['ref'], i['ref']) for i in old], ['docker', 'image', 'rm'], 'Eliminada a imagem')
+    elif cid == 'docker-containers':
+        return _each(log, [(c['ID'], c.get('Names', c['ID'])) for c in _stopped_containers()], ['docker', 'rm'], 'Eliminado o container')
+    elif cid == 'panel-backups':
+        for p in _panel_backups()[:-3]:
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+        log('Cópias antigas do painel apagadas.')
+    return 1, 0
 
 
 @router.post('/maintenance/clean')
 def maintenance_clean(data: CleanIn):
     system.require_linux()
-    valid = {i['id'] for i in cleanup_items()}
-    chosen = [i for i in data.ids if i in valid]
+    valid = {i['id'] for i in cleanup_items(data.keep)}
+    # os containers saem primeiro: libertam as imagens que ainda referem
+    order = ['docker-containers', 'docker-images', 'docker-cache']
+    chosen = sorted([i for i in dict.fromkeys(data.ids) if i in valid], key=lambda i: order.index(i) if i in order else len(order))
     if not chosen:
         raise HTTPException(400, 'Nada para limpar.')
 
     def perform(log):
-        freed = 0
+        from . import discovery
+        before, total, failed = _free_bytes(), 0, 0
         for cid in chosen:
-            if cid == 'apt':
-                before = _du('/var/cache/apt/archives'); system.run(['apt-get', 'clean']); freed += before; log('Cache do apt limpa.')
-            elif cid == 'journal':
-                log(system.run(['journalctl', '--vacuum-size=200M'], check=False, timeout=120) or 'Journal reduzido.')
-            elif cid == 'rotated':
-                files = _rotated_logs(); size = 0
-                for p in files:
-                    try:
-                        size += p.stat().st_size; p.unlink()
-                    except OSError:
-                        pass
-                freed += size; log(f'{len(files)} logs antigos apagados.')
-            elif cid == 'docker':
-                log(system.run(['docker', 'system', 'prune', '-f'], check=False, timeout=300)); log(system.run(['docker', 'builder', 'prune', '-f'], check=False, timeout=300))
-            elif cid == 'panel-backups':
-                for p in _panel_backups()[:-3]:
-                    shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
-                log('Cópias antigas do painel apagadas.')
+            log(f'— {cid}')
+            try:
+                done, bad = _clean_one(cid, data.keep, log)
+            except (RuntimeError, OSError) as exc:
+                done, bad = 1, 1
+                log(f'Falhou: {str(exc).strip()[-500:]}')
+            total, failed = total + done, failed + bad
         _top_cache['at'] = 0
-        log('Limpeza concluída.')
+        discovery.invalidate()
+        freed = max(0, _free_bytes() - before)
+        log(f'Espaço realmente libertado no disco: {freed / (1 << 20):.0f} MB.')
+        if total and failed == total:
+            raise RuntimeError('Nada foi limpo. Vê os motivos acima.')
+        log('Limpeza concluída.' if not failed else f'Limpeza concluída com {failed} item(s) mantido(s).')
     store.audit('maintenance.clean', ', '.join(chosen))
-    return _core().enqueue('maintenance.clean', perform)
+    return _core().enqueue('maintenance.clean', perform, unique=True)
 
 
 # ================================================================ cron

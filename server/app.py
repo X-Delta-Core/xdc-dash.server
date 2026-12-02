@@ -24,7 +24,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.6.0'
+VERSION = '0.7.0'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -701,7 +701,7 @@ def backup(data: BackupRequest):
         filename = root / (data.name + '-' + time.strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3) + '.sql')
         command = ['runuser', '-u', 'postgres', '--', 'pg_dump', '--', data.name] if data.engine == 'PostgreSQL' else [shutil.which('mariadb-dump') or 'mysqldump', '--single-transaction', '--', data.name]
         if data.container:
-            command = ['docker', 'exec', data.container, 'pg_dump', '-U', database['user'], '--', data.name]
+            command = backups.dump_command(data.engine, data.name, data.container, database.get('user'))
         partial = filename.with_suffix('.partial')
         try:
             with partial.open('wb') as file:
@@ -900,9 +900,9 @@ def logs(service: str = 'nginx'):
 
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
-from . import alerts, backups, catalog, containers, dbusers, files, githublink, hardware, netsec, ops, snapshots, terminal  # noqa: E402
+from . import adopt, alerts, backups, catalog, containers, dbexplorer, dbusers, files, githublink, hardware, netsec, ops, snapshots, terminal  # noqa: E402
 from . import discovery  # noqa: E402
-for module in (features, apis, zones, panel, accounts, netsec, alerts, backups, containers, dbusers, files, hardware, githublink, terminal, ops, snapshots, discovery, catalog):
+for module in (features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, containers, dbexplorer, dbusers, files, hardware, githublink, terminal, ops, snapshots, discovery, catalog):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

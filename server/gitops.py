@@ -98,8 +98,9 @@ def add_credential(label, token, purpose=None):
 
 
 def credential_usage(cid):
-    from . import apis
+    from . import adopt, apis
     used = [('site', s['id']) for s in store.sites() if s.get('credential') == cid]
+    used += [('aplicação Docker', a['id']) for a in adopt.all_linked().values() if a.get('credential') == cid]
     used += [('api', a['id']) for a in apis.all_apis() if a.get('credential') == cid]
     if panel_config().get('credential') == cid:
         used.append(('panel', 'xdc-panel'))
@@ -584,8 +585,9 @@ def watch_once(enqueue):
             panel_status()
         except Exception:
             pass
-    from . import apis, deploy
+    from . import adopt, apis, deploy
     projects = [('site', s) for s in store.sites()] + [('api', a) for a in apis.all_apis() if a.get('source') == 'git']
+    projects += [('adopted', r) for r in adopt.all_linked().values()]
     for kind, p in projects:
         if not p.get('repository') or not p.get('deployed_at'):
             continue
@@ -595,6 +597,9 @@ def watch_once(enqueue):
             if kind == 'site':
                 store.save_site(p)
                 enqueue(f"site.{p['id']}.deploy", lambda log, i=p['id']: deploy.deploy(i, log))
+            elif kind == 'adopted':
+                adopt.save(p)
+                enqueue(f"adopted.{p['id']}.deploy", lambda log, i=p['id']: adopt.deploy(i, log), unique=True)
             else:
                 apis.save(p)
                 enqueue(f"api.{p['id']}.deploy", lambda log, i=p['id']: apis.deploy_api(i, log))

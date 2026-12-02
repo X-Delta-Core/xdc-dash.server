@@ -10,6 +10,7 @@
   localStorage.setItem('xdc-theme', theme);
   const root = document.documentElement;
   root.classList.add('t-' + theme);
+  if (localStorage.getItem('xdc-side') === 'pinned') root.classList.add('side-pinned');   // barra lateral fixada
   const accent = localStorage.getItem('xdc-accent');
   if (theme === 'custom' && /^#[0-9a-f]{6}$/i.test(accent || '')) {
     const n = parseInt(accent.slice(1), 16);

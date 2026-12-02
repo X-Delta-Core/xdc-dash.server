@@ -1,80 +1,6 @@
 /* XDC Control - (c) 2026 X Delta Core - XDC-SIG:26b641d36b81fc18 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
 'use strict';
-/* Data & infrastructure: database explorer, containers, services, domains & SSL. */
-
-const engineKey = e => String(e || '').toLowerCase().startsWith('postgres') ? 'postgresql' : String(e || '').toLowerCase().startsWith('maria') ? 'mariadb' : null;
-const ENGINE_TONE = { postgresql: 'info', mariadb: 'ok' };
-
-/* ---------------- databases ---------------- */
-Pages.databases = {
-  title: 'Bases de dados',
-  async render(ctx) {
-    const data = await api('/databases', { force: ctx.forced });
-    const ok = data.databases.filter(d => !d.error), errors = data.databases.filter(d => d.error);
-    const [eng, name] = (ctx.id || '').split('~');
-    const current = ok.find(d => engineKey(d.engine) === eng && d.name === name && !d.container);
-    ctx.state = { current };
-    const engines = [...new Set(ok.map(d => d.engine))];
-    const list = `<nav class="panel narrow" aria-label="Bases de dados"><div class="panel-head"><div><h2>Motores detetados</h2><p>${engines.length ? engines.map(esc).join(' · ') : 'nenhum'}</p></div></div>${ok.length ? ok.map(d => { const k = engineKey(d.engine); const href = k && !d.container ? `#databases/${k}~${encodeURIComponent(d.name)}` : ''; return `<${href ? `a href="${href}"` : 'div'} class="list-btn ${current === d ? 'active' : ''}">${H.tile('database', ENGINE_TONE[k] || 'mute', 'sm')}<span class="grow2"><strong>${esc(d.name)}</strong><small>${esc(d.engine)}${d.instance ? ' · ' + esc(d.instance) : ''} · ${fmt.bytes(d.size)}</small></span>${d.container ? '<span class="badge mute">Docker</span>' : ''}</${href ? 'a' : 'div'}>`; }).join('') : `<div class="panel-body">${H.empty('Nenhum motor acessível', 'Instala PostgreSQL ou MariaDB no catálogo de serviços.', 'database', '<a class="button sm" href="#services/catalogo">Abrir catálogo</a>')}</div>`}</nav>`;
-    const head = `<div class="page-head"><div><h1>Bases de dados</h1><p>PostgreSQL, MariaDB/MySQL e containers detetados automaticamente. Consultas são só de leitura até ativares a escrita.</p></div><div class="head-actions"><a class="button" href="#databases/backups">${icon('download')}Backups <span class="count">${data.backups.length}</span></a>${H.btn('Nova base de dados', 'db-create', 'plus', 'primary', data.databases.some(d => engineKey(d.engine) && !d.container) ? '' : 'disabled title="Instala PostgreSQL ou MariaDB no catálogo"')}</div></div>`
-      + errors.map(e => H.notice(`<strong>${esc(e.engine)}${e.instance ? ' · ' + esc(e.instance) : ''}</strong>: ${esc(e.error)}`, 'warning')).join('');
-    if (ctx.id === 'backups') return head + `<div class="row-wrap top">${list}<section class="panel grow"><div class="panel-head"><div><h2>Backups</h2><p>Dumps comprimidos em ${esc(data.root || 'DATA/backups')}. Mantém também uma cópia fora do servidor.</p></div></div>${UI.table({ id: 'backups', rows: data.backups, sort: ['created', 'desc'], columns: [{ key: 'name', label: 'Ficheiro', render: (b, q) => `<code>${highlight(b.name, q)}</code>` }, { key: 'size', label: 'Tamanho', align: 'right', render: b => fmt.bytes(b.size) }, { key: 'created', label: 'Criado', render: b => fmt.ago(b.created) }, { label: '', sort: false, align: 'right', render: b => `<a class="button tiny" href="/api/backups/${encodeURIComponent(b.name)}">${icon('download')}Descarregar</a>` }], empty: H.empty('Ainda sem backups', 'Cria um backup a partir de uma base de dados.', 'disk') })}</section></div>`;
-    if (!current) {
-      const total = ok.reduce((a, d) => a + (d.size || 0), 0);
-      return head + `<div class="statusbar panel" role="group">${[['Bases de dados', ok.length, 'database', 'info'], ['Tamanho total', fmt.bytes(total), 'disk', 'warn'], ['Em containers', ok.filter(d => d.container).length, 'box', 'mute'], ['Backups', data.backups.length, 'download', 'ok']].map(([k, v, i, t]) => `<div class="sb-item"><small>${k}</small><strong class="${t === 'bad' ? 'bad' : t === 'warn' ? 'warn' : ''}" data-tween>${v}</strong></div>`).join('')}</div>`
-        + `<div class="row-wrap top">${list}<section class="panel grow"><div class="panel-head"><div><h2>Espaço por base de dados</h2><p>Escolhe uma base de dados para ver tabelas, SQL, ligações e utilizadores.</p></div></div><div class="panel-body stack">${ok.length ? [...ok].sort((a, b) => (b.size || 0) - (a.size || 0)).slice(0, 10).map(d => `<div><div class="resource-top"><strong class="mono">${esc(d.name)}</strong><span>${fmt.bytes(d.size)}</span></div>${H.bar((d.size || 0) / Math.max(1, ...ok.map(x => x.size || 0)) * 100, engineKey(d.engine) === 'postgresql' ? '' : 'teal')}<div class="resource-foot">${esc(d.engine)}${d.connections != null ? ` · ${d.connections} ligações` : ''}${d.instance ? ' · ' + esc(d.instance) : ''}</div></div>`).join('') : H.empty('Sem bases de dados', 'Instala PostgreSQL ou MariaDB no catálogo de serviços.', 'database', '<a class="button sm" href="#services/catalogo">Abrir catálogo</a>')}</div></section></div>`;
-    }
-    const tab = ['tabelas', 'sql', 'ligacoes', 'utilizadores'].includes(ctx.params.get('tab')) ? ctx.params.get('tab') : 'tabelas';
-    const base = `#databases/${eng}~${encodeURIComponent(name)}`;
-    let body = '';
-    try { body = await DbTabs[tab](eng, name, ctx); } catch (e) { body = `<div class="panel-body">${H.notice(esc(e.message), 'warning')}</div>`; }
-    return head + `<div class="row-wrap top">${list}<section class="panel grow"><div class="panel-head"><div class="row">${H.tile('database', ENGINE_TONE[eng], 'lg')}<div><h2>${esc(name)}</h2><p>${esc(current.engine)} · ${fmt.bytes(current.size)}${current.connections != null ? ` · ${current.connections} ligações` : ''}</p></div></div><div class="row">${H.btn('Backup', 'backup', 'download', 'sm', `data-engine="${esc(current.engine)}" data-container="" data-name="${esc(name)}"`)}${H.btn('Nova tabela', 'db-new-table', 'plus', 'sm primary')}</div></div>`
-      + `<div class="tabs" role="tablist">${[['tabelas', 'Tabelas', 'list'], ['sql', 'SQL', 'terminal'], ['ligacoes', 'Ligações', 'link'], ['utilizadores', 'Utilizadores', 'users']].map(([id, l, i]) => `<a href="${base}?tab=${id}" class="${id === tab ? 'active' : ''}" role="tab">${icon(i)}${l}</a>`).join('')}</div><div id="db-body">${body}</div></section></div>`;
-  },
-};
-const DbState = { sql: '', write: false, result: null };
-const DbTabs = {
-  async tabelas(eng, db, ctx) {
-    const table = ctx.params.get('t');
-    if (table) return DbTabs.table(eng, db, table, ctx);
-    const tables = await api(`/db/${eng}/${encodeURIComponent(db)}/tables`, { force: true });
-    return UI.table({ id: 'db-tables', rows: tables, sort: ['size', 'desc'], onRow: t => App.go(`databases/${eng}~${encodeURIComponent(db)}?tab=tabelas&t=${encodeURIComponent(t.name)}`), columns: [
-      { key: 'name', label: 'Tabela', render: (t, q) => `<span class="table-name">${icon('list')}<strong class="mono">${highlight(t.name, q)}</strong></span>` },
-      { key: 'rows', label: 'Linhas (estim.)', align: 'right', render: t => `<span class="num">${fmt.num(t.rows)}</span>` },
-      { key: 'size', label: 'Tamanho', align: 'right', render: t => fmt.bytes(t.size) },
-      { key: 'indexes', label: 'Índices', align: 'right' },
-      { label: '', sort: false, align: 'right', render: t => `<button class="button tiny danger" data-action="db-drop" data-table="${esc(t.name)}">${icon('trash')}Eliminar</button>` },
-    ], empty: H.empty('Sem tabelas', 'Cria a primeira tabela com o botão Nova tabela ou executa SQL.', 'list') });
-  },
-  async table(eng, db, table, ctx) {
-    const page = Number(ctx.params.get('p')) || 0, base = `#databases/${eng}~${encodeURIComponent(db)}?tab=tabelas&t=${encodeURIComponent(table)}`;
-    const [cols, data] = await Promise.all([api(`/db/${eng}/${encodeURIComponent(db)}/tables/${encodeURIComponent(table)}/columns`), api(`/db/${eng}/${encodeURIComponent(db)}/tables/${encodeURIComponent(table)}/rows?page=${page}`, { force: true })]);
-    const view = ctx.params.get('v') === 'estrutura' ? 'estrutura' : 'dados';
-    ctx.state.table = { name: table, cols, data };
-    const top = `<div class="panel-body row"><a class="button sm" href="#databases/${eng}~${encodeURIComponent(db)}?tab=tabelas">${icon('arrow-left')}Tabelas</a><strong class="mono">${esc(table)}</strong><span class="spacer"></span><div class="button-group"><a class="button sm ${view === 'dados' ? 'active' : ''}" href="${base}">Dados</a><a class="button sm ${view === 'estrutura' ? 'active' : ''}" href="${base}&v=estrutura">Estrutura</a></div></div>`;
-    if (view === 'estrutura') return top + UI.table({ id: 'db-cols', rows: cols, search: false, footer: false, columns: [{ key: 'name', label: 'Coluna', render: c => `<strong class="mono">${esc(c.name)}</strong>` }, { key: 'type', label: 'Tipo', render: c => `<code>${esc(c.type)}</code>` }, { key: 'nullable', label: 'Nulo', render: c => c.nullable ? 'sim' : '<strong>não</strong>' }, { key: 'default', label: 'Predefinição', render: c => `<span class="mono">${esc(c.default ?? '—')}</span>` }, { key: 'keys', label: 'Chave', render: c => c.keys ? badge('info', c.keys) : '' }] });
-    const pk = cols.find(c => /PRI|PRIMARY|p/i.test(c.keys || ''))?.name;
-    return top + (pk ? '' : `<div class="panel-body">${H.notice('Sem chave primária detetada: a edição de linhas está indisponível para esta tabela.', 'warning')}</div>`)
-      + `<div class="table-wrap"><table><thead><tr>${data.columns.map(c => `<th class="mono">${esc(c)}</th>`).join('')}${pk ? '<th></th>' : ''}</tr></thead><tbody>${data.rows.map((r, i) => `<tr>${r.map(v => `<td class="mono"><span class="truncate">${esc(v)}</span></td>`).join('')}${pk ? `<td class="right"><button class="button tiny" data-action="db-edit-row" data-i="${i}">${icon('edit')}Editar</button></td>` : ''}</tr>`).join('') || `<tr class="dt-empty"><td colspan="${data.columns.length + 1}">${H.empty('Tabela vazia', 'Sem linhas nesta página.', 'list')}</td></tr>`}</tbody></table></div>`
-      + `<div class="dt-foot"><span>Página ${page + 1} · ${data.rows.length} linhas</span><div class="pager">${page ? `<a class="button tiny" href="${base}&p=${page - 1}">Anterior</a>` : ''}${data.rows.length >= 50 ? `<a class="button tiny" href="${base}&p=${page + 1}">Seguinte</a>` : ''}</div></div>`;
-  },
-  sql(eng, db) {
-    const r = DbState.result;
-    return `<div class="panel-body stack"><textarea id="db-sql" rows="8" class="mono" spellcheck="false" placeholder="SELECT * FROM utilizadores LIMIT 20;">${esc(DbState.sql)}</textarea><div class="row wrap"><label class="check"><span class="switch"><input type="checkbox" id="db-write" ${DbState.write ? 'checked' : ''}><span></span></span><span>Permitir escrita <small class="muted">(INSERT, UPDATE, DELETE, DDL)</small></span></label><span class="spacer"></span><small class="faint">Tempo máximo 30 s · auditado</small>${H.btn('Executar', 'db-run', 'play', 'primary')}</div>${DbState.write ? H.notice('Modo de escrita ativo: as alterações são aplicadas imediatamente. Faz um backup antes de alterações em massa.', 'warning') : ''}</div>`
-      + (r ? r.error ? `<div class="panel-body">${H.notice(esc(r.error), 'danger')}</div>` : `<div class="panel-body row"><span class="badge ok">${r.rows.length} linhas</span><small class="muted">${r.ms} ms${r.truncated ? ' · limitado a 1000 linhas' : ''}</small><span class="spacer"></span>${r.rows.length ? `<button class="button tiny" data-action="db-export">${icon('download')}CSV</button>` : ''}</div><div class="table-wrap"><table><thead><tr>${r.columns.map(c => `<th class="mono">${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.rows.slice(0, 300).map(row => `<tr>${row.map(v => `<td class="mono">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '');
-  },
-  async ligacoes(eng, db) {
-    const links = await api(`/db/${eng}/${encodeURIComponent(db)}/links`);
-    return `<div class="panel-body stack">${H.notice('Detetado a partir das variáveis de ambiente dos projetos (nomes apenas; valores nunca saem do servidor) e das APIs ligadas.')}${links.length ? links.map(l => `<a class="svc-tile" href="${l.site ? '#sites/' + esc(l.site) + '?tab=ambiente' : '#apis/' + esc(l.api)}">${H.tile(l.site ? 'globe' : 'plug', l.site ? 'info' : 'ok', 'sm')}<span><strong>${esc(l.name)}</strong><small>${l.site ? 'Site / aplicação' : 'API'} · ${l.variables.map(esc).join(', ')}</small></span>${icon('chevron')}</a>`).join('') : H.empty('Sem ligações', 'Nenhum projeto ou API referencia esta base de dados.', 'link', '<a class="button sm" href="#apis">Ligar a uma API</a>')}</div>`;
-  },
-  async utilizadores(eng, db) {
-    const users = await api(`/db/${eng}/${encodeURIComponent(db)}/users`, { force: true });
-    const act = u => ['postgres', 'root', 'mysql', 'mariadb.sys'].includes(u.name) || u.super ? '' : `<div class="row-actions"><button class="button tiny" data-action="dbuser-reset" data-engine="${eng}" data-db="${esc(db)}" data-user="${esc(u.name)}">${icon('key')}Repor palavra-passe</button><button class="button tiny" data-action="dbuser-perms" data-engine="${eng}" data-db="${esc(db)}" data-user="${esc(u.name)}">${icon('shield')}Permissões</button><button class="icon-button danger" data-action="dbuser-delete" data-engine="${eng}" data-db="${esc(db)}" data-user="${esc(u.name)}" aria-label="Remover ${esc(u.name)}">${icon('trash')}</button></div>`;
-    return `<div class="panel-body row"><p class="muted grow2">Repõe palavras-passe e define o nível de acesso de cada utilizador a esta base. Utilizadores de administração do sistema não são alterados.</p>${H.btn('Novo utilizador', 'dbuser-new', 'plus', 'primary sm', `data-engine="${eng}" data-db="${esc(db)}"`)}</div>` + UI.table({ id: 'db-users', rows: users, footer: false, columns: eng === 'postgresql' ? [{ key: 'name', label: 'Função', render: u => `<strong class="mono">${esc(u.name)}</strong>` }, { key: 'super', label: 'Superutilizador', render: u => u.super ? badge('warn', 'sim') : 'não' }, { key: 'login', label: 'Login', render: u => u.login ? 'sim' : 'não' }, { key: 'valid_until', label: 'Válido até', render: u => esc(u.valid_until || '—') }, { label: '', sort: false, align: 'right', render: act }] : [{ key: 'name', label: 'Utilizador', render: u => `<strong class="mono">${esc(u.name)}</strong>` }, { key: 'host', label: 'Host', render: u => `<code>${esc(u.host)}</code>` }, { label: '', sort: false, align: 'right', render: act }] });
-  },
-};
-const sqlLit = v => v === '' || v == null ? 'NULL' : /^-?\d+(\.\d+)?$/.test(v) ? v : `'${String(v).replace(/'/g, "''")}'`;
-const sqlId = (eng, n) => eng === 'postgresql' ? `"${String(n).replace(/"/g, '""')}"` : '`' + String(n).replace(/`/g, '``') + '`';
+/* Data & infrastructure: containers, services, domains & SSL. As bases de dados estão em pages-db.js. */
 
 /* ---------------- containers ---------------- */
 /* ---------------- serviço vs container: onde corre cada coisa ---------------- */
@@ -319,29 +245,6 @@ const DomainWizard = {
 };
 
 Object.assign(ACTIONS, {
-  'db-drop': el => { const c = App.ctx.state.current; const eng = engineKey(c.engine); operation({ title: 'Eliminar tabela', danger: true, confirmLabel: 'Eliminar tabela', icon: 'trash', typeToConfirm: el.dataset.table, message: `A tabela <strong>${esc(el.dataset.table)}</strong> de <strong>${esc(c.name)}</strong> será eliminada.`, details: ['É feito um dump de segurança da tabela antes de eliminar.', 'As aplicações que usam esta tabela podem falhar.'], request: () => api(`/db/${eng}/${encodeURIComponent(c.name)}/tables/${encodeURIComponent(el.dataset.table)}`, { method: 'DELETE', body: JSON.stringify({ confirm: el.dataset.table }) }), success: 'Tabela eliminada; backup guardado.' }); },
-  'db-new-table': () => { const c = App.ctx.state.current; const pg = engineKey(c.engine) === 'postgresql'; DbState.sql = pg ? 'CREATE TABLE nova_tabela (\n  id bigserial PRIMARY KEY,\n  nome text NOT NULL,\n  criado_em timestamptz NOT NULL DEFAULT now()\n);' : 'CREATE TABLE nova_tabela (\n  id BIGINT AUTO_INCREMENT PRIMARY KEY,\n  nome VARCHAR(255) NOT NULL,\n  criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP\n);'; DbState.write = true; DbState.result = null; App.go(`databases/${engineKey(c.engine)}~${encodeURIComponent(c.name)}?tab=sql`); UI.toast('Revê o SQL e executa com escrita ativa.', { type: 'info' }); },
-  'db-edit-row': el => {
-    const c = App.ctx.state.current, eng = engineKey(c.engine), t = App.ctx.state.table, row = t.data.rows[Number(el.dataset.i)];
-    const pk = t.cols.find(x => /PRI|PRIMARY|p/i.test(x.keys || '')).name, pki = t.data.columns.indexOf(pk);
-    UI.form({ title: 'Editar linha', eyebrow: `${t.name} · ${pk} = ${row[pki]}`, icon: 'edit', size: 'lg', submitLabel: 'Gerar UPDATE', footnote: 'O SQL é mostrado para revisão antes de executar.',
-      fields: t.data.columns.map((col, i) => ({ name: 'c' + i, label: col, value: row[i], readonly: col === pk, mono: true, help: t.cols.find(x => x.name === col)?.type })),
-      onSubmit(v) {
-        const sets = t.data.columns.map((col, i) => col !== pk && v['c' + i] !== row[i] ? `${sqlId(eng, col)} = ${sqlLit(v['c' + i])}` : null).filter(Boolean);
-        if (!sets.length) { UI.toast('Sem alterações.', { type: 'info' }); return; }
-        DbState.sql = `UPDATE ${sqlId(eng, t.name)}\nSET ${sets.join(',\n    ')}\nWHERE ${sqlId(eng, pk)} = ${sqlLit(row[pki])};`; DbState.write = true; DbState.result = null;
-        App.go(`databases/${eng}~${encodeURIComponent(c.name)}?tab=sql`);
-      } });
-  },
-  'db-run': async el => {
-    const c = App.ctx.state.current; DbState.sql = $('#db-sql').value; DbState.write = $('#db-write').checked;
-    if (!DbState.sql.trim()) return;
-    if (DbState.write && !(await UI.confirm({ title: 'Executar com escrita', danger: true, confirmLabel: 'Executar', message: 'Esta consulta pode alterar dados de forma permanente.', details: [`<code>${esc(DbState.sql.slice(0, 160))}${DbState.sql.length > 160 ? '…' : ''}</code>`] }))) return;
-    el.classList.add('is-busy'); el.disabled = true;
-    try { DbState.result = await post(`/db/${engineKey(c.engine)}/${encodeURIComponent(c.name)}/query`, { sql: DbState.sql, write: DbState.write }); } catch (e) { DbState.result = { error: e.message }; }
-    const body = $('#db-body'); if (body) { body.innerHTML = DbTabs.sql(); hydrate(body); }
-  },
-  'db-export': () => { const r = DbState.result; downloadFile(toCSV(r.rows, r.columns.map((c, i) => [x => x[i], c])), 'consulta.csv', 'text/csv'); },
   'config-edit': async el => {
     const name = el.dataset.name; let cfg;
     try { cfg = await api('/config/' + name, { force: true }); } catch (e) { UI.toast(e.message, { type: 'error' }); return; }
@@ -349,21 +252,6 @@ Object.assign(ACTIONS, {
       intro: H.notice(`É criada uma cópia de segurança antes de guardar. ${cfg.validated_by ? `Validação: <code>${esc(cfg.validated_by)}</code>. ` : ''}Se a validação falhar, o ficheiro original é reposto.`, 'warning'),
       fields: [{ name: 'content', label: 'Ficheiro', type: 'textarea', rows: 24, wide: true, trim: false, value: cfg.content, mono: true }],
       async onSubmit(v) { const r = await post('/config/' + name, { content: v.content }); UI.toast(`Aplicado. Cópia: ${r.backup}`, { type: 'success', title: 'Configuração atualizada' }); } });
-  },
-  'db-create': async () => {
-    const dbs = await api('/databases').then(r => r.databases).catch(() => []);
-    const engines = [...new Set(dbs.filter(d => !d.container).map(d => engineKey(d.engine)).filter(Boolean))];
-    UI.form({ title: 'Nova base de dados', eyebrow: 'Dados', icon: 'database', submitLabel: 'Criar',
-      intro: H.notice('É criado um utilizador próprio com acesso apenas a esta base de dados. A palavra-passe é gerada e mostrada uma única vez.'),
-      fields: [
-        { name: 'engine', label: 'Motor', type: 'choice', wide: true, value: engines[0] || 'postgresql', options: [{ value: 'postgresql', label: 'PostgreSQL' }, { value: 'mariadb', label: 'MariaDB / MySQL' }].filter(o => engines.includes(o.value)) },
-        { name: 'name', label: 'Nome da base de dados', required: true, pattern: '[a-z][a-z0-9_]{1,62}', patternMessage: 'Minúsculas, números e _ (começa por letra).', mono: true },
-        { name: 'user', label: 'Utilizador', required: true, pattern: '[a-z][a-z0-9_]{1,30}', patternMessage: 'Minúsculas, números e _.', mono: true },
-      ],
-      onChange(d, h) { const u = $('[name=user]', h.el); if (u && !u.dataset.touched && d.name) u.value = d.name.slice(0, 26) + '_app'; },
-      onOpen: h => $('[name=user]', h.el)?.addEventListener('input', e => e.target.dataset.touched = '1'),
-      async onSubmit(v) { const r = await post('/db/create', v); setTimeout(() => UI.form({ title: 'Base de dados criada', eyebrow: 'Mostrado uma única vez', icon: 'lock', tone: 'ok', submitLabel: 'Já guardei', dismissible: false, intro: H.notice('Guarda a ligação num local seguro (por exemplo nas variáveis de ambiente do projeto).', 'warning'), fields: [{ name: 'url', label: 'DATABASE_URL', type: 'copy', value: r.url, wide: true }, { name: 'password', label: 'Palavra-passe', type: 'copy', value: r.password, wide: true }], onSubmit: () => true, onClose: () => App.rerender() }), 50); },
-    });
   },
   'upgrade': el => operation({ title: el.dataset.security ? 'Instalar atualizações de segurança' : 'Atualizar todos os pacotes', confirmLabel: 'Atualizar', icon: 'download', message: 'A atualização corre em segundo plano e pode reiniciar serviços.', request: () => post('/updates', { security_only: !!el.dataset.security }) }),
   'domain-connect': el => DomainWizard.open(el.dataset.site || ''),

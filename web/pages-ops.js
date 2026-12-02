@@ -3,7 +3,21 @@
 /* Servidor → Manutenção, Tarefas agendadas (cron), Acessos (utilizadores Linux e chaves SSH) e Disponibilidade (uptime). */
 
 SERVER_TABS.push(['manutencao', 'Manutenção'], ['cron', 'Tarefas agendadas'], ['acessos', 'Acessos SSH'], ['uptime', 'Disponibilidade']);
-ServerLoad.manutencao = () => api('/ops/maintenance', { force: true });
+const Maint = {
+  keep: 3,
+  row(i) {
+    const has = i.count > 0;
+    const entries = i.entries.length ? `<details class="clean-list"><summary>Ver ${i.count} ${i.count === 1 ? 'item' : 'itens'}</summary><ul>${i.entries.slice(0, 100).map(e => `<li><code>${esc(e.name)}</code>${e.size ? ` <small class="muted">${esc(e.size)}</small>` : ''}</li>`).join('')}${i.count > 100 ? `<li class="muted">… e mais ${i.count - 100}</li>` : ''}</ul></details>` : '';
+    const keep = i.id === 'docker-images' ? `<label class="clean-keep">Manter por nome <select data-maint-keep aria-label="Versões a manter">${[0, 1, 2, 3, 5, 10].map(n => `<option value="${n}" ${Maint.keep === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : '';
+    return `<div class="clean-row ${has ? '' : 'is-clean'}"><label class="clean-main"><input type="checkbox" data-clean="${esc(i.id)}" ${has && i.default ? 'checked' : ''} ${has ? '' : 'disabled'}><span><strong>${esc(i.title)}</strong><small>${esc(i.detail)}</small></span></label><div class="clean-side"><b>${i.size ? fmt.bytes(i.size) : has ? `${i.count}` : '0 B'}</b>${has ? badge(i.default ? 'warn' : 'info', i.default ? 'Libertável' : 'Escolhe tu') : badge('ok', 'Limpo')}</div>${keep || entries ? `<div class="clean-extra">${keep}${entries}</div>` : ''}</div>`;
+  },
+};
+ServerLoad.manutencao = () => api('/ops/maintenance?keep=' + Maint.keep, { force: true });
+document.addEventListener('change', async e => {
+  if (!e.target.matches?.('[data-maint-keep]')) return;
+  Maint.keep = Number(e.target.value); e.target.disabled = true;
+  App.ctx.state.extra = await ServerLoad.manutencao(); App.rerender();
+});
 ServerLoad.cron = () => api('/ops/cron', { force: true });
 ServerLoad.acessos = () => api('/ops/access', { force: true });
 ServerLoad.uptime = () => api('/ops/uptime', { force: true });
@@ -23,9 +37,9 @@ Object.assign(ServerTabs, {
     if (!d.supported) return opsNotSupported('Manutenção disponível em Linux', 'Num servidor Linux o painel mostra o espaço por pasta e limpa caches, logs e imagens Docker sem tocar nos dados dos sites.');
     const total = d.items.reduce((a, i) => a + i.size, 0);
     return `<section class="panel"><div class="panel-head"><div><h2>Espaço em disco</h2><p>Uso por volume montado</p></div>${H.btn('Atualizar', 'ops-refresh', 'refresh', 'sm')}</div><div class="panel-body stack">${d.disks.map(x => `<div class="disk-line"><div class="row"><strong class="mono">${esc(x.mount)}</strong><span class="spacer"></span><span class="muted">${fmt.bytes(x.used)} de ${fmt.bytes(x.total)} · ${fmt.bytes(x.free)} livres</span></div>${H.bar(x.percent)}</div>`).join('')}</div></section>`
-      + `<section class="panel"><div class="panel-head"><div><h2>Limpeza segura</h2><p>${total ? `Podes libertar cerca de <strong>${fmt.bytes(total)}</strong>. Os dados dos sites, bases de dados e volumes nunca são apagados.` : 'Nada para limpar neste momento.'}</p></div>${H.btn('Limpar selecionados', 'ops-clean', 'trash', 'primary sm', d.items.some(i => i.size) ? '' : 'disabled')}</div>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Limpeza do servidor</h2><p>${total ? `Há cerca de <strong>${fmt.bytes(total)}</strong> que podem ser libertados.` : 'Nada para limpar neste momento.'} Volumes, bases de dados e ficheiros dos sites nunca são apagados.</p></div>${H.btn('Limpar selecionados', 'ops-clean', 'trash', 'primary sm', d.privileged && d.items.some(i => i.count) ? '' : 'disabled')}</div>`
       + (d.privileged ? '' : H.notice('O painel não corre com privilégios de administrador: só consegue mostrar o espaço, não limpar.', 'warning', 'lock'))
-      + d.items.map(i => `<label class="tune ${i.size ? 'todo' : 'ok'}"><input type="checkbox" data-clean="${esc(i.id)}" ${i.size ? 'checked' : 'disabled'}><span class="tune-main"><strong>${esc(i.title)}</strong><small>${esc(i.detail)}</small></span><span class="tune-vals"><span class="vals"><b>${i.size ? fmt.bytes(i.size) : '0 B'}</b></span></span>${i.size ? badge('warn', 'Libertável') : badge('ok', 'Limpo')}</label>`).join('') + `</section>`
+      + `<div class="clean-rows">${d.items.map(Maint.row).join('')}</div></section>`
       + `<section class="panel"><div class="panel-head"><div><h2>Pastas que mais ocupam</h2><p>Onde o espaço está a ir (/var, /srv, /opt, /home, /usr, /root)</p></div></div><div class="panel-body">${d.top.length ? `<div class="kv-list">${d.top.map(t => `<div><span class="mono">${esc(t.path)}</span><strong>${fmt.bytes(t.size)}</strong></div>`).join('')}</div>` : '<p class="muted">A calcular… volta a abrir esta página dentro de instantes.</p>'}</div></section>`
       + `<section class="panel restart-card">${H.tile('power', 'warn', 'lg')}<div class="restart-text"><h2>Reiniciar ou desligar o servidor</h2><p>Aplica atualizações do kernel e liberta memória. Os sites e serviços voltam sozinhos quando o sistema arranca, normalmente em 1 a 3 minutos.</p><ul class="restart-facts"><li>${icon('lock')}Pede a tua palavra-passe</li><li>${icon('clock')}Podes cancelar nos 5 segundos antes</li><li>${icon('activity')}O painel espera e volta sozinho</li></ul></div><div class="restart-actions">${H.btn('Reiniciar…', 'power-open', 'power', 'danger')}</div></section>`;
   },
@@ -108,7 +122,8 @@ Object.assign(ACTIONS, {
   'ops-clean': () => {
     const ids = $$('[data-clean]:checked:not(:disabled)').map(c => c.dataset.clean), items = App.ctx.state.extra.items.filter(i => ids.includes(i.id));
     if (!ids.length) { UI.toast('Seleciona o que limpar.', { type: 'warning' }); return; }
-    operation({ title: 'Limpar o servidor', icon: 'trash', confirmLabel: 'Limpar', message: 'Só se apagam caches, logs já arquivados e imagens sem uso. Os teus sites, bases de dados e volumes ficam intactos.', details: items.map(i => `${esc(i.title)} · ${fmt.bytes(i.size)}`), request: () => post('/ops/maintenance/clean', { ids }) });
+    const risky = items.some(i => !i.default);
+    operation({ title: 'Limpar o servidor', icon: 'trash', danger: risky, confirmLabel: 'Limpar', message: risky ? 'Vais eliminar imagens ou containers do Docker. Confirma a lista: o que sair não volta. Volumes e bases de dados ficam intactos.' : 'Só se apagam caches e logs já arquivados. Os teus sites, bases de dados e volumes ficam intactos.', details: items.map(i => `${esc(i.title)} · ${i.count} ${i.count === 1 ? 'item' : 'itens'}${i.size ? ' · ' + fmt.bytes(i.size) : ''}`), request: () => post('/ops/maintenance/clean', { ids, keep: Maint.keep }) });
   },
   'cron-new': () => cronForm(null),
   'cron-edit': el => cronForm(App.ctx.state.extra.jobs.find(j => j.id === el.dataset.id)),

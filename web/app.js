@@ -41,7 +41,7 @@ const App = {
     if (prev) prev.leave();
     App.page = page;
     $$('#main-nav a').forEach(a => { const on = a.dataset.page === page; a.classList.toggle('active', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-    $('#breadcrumb').innerHTML = id ? `<a href="#${page}">${esc(Pages[page].title)}</a> <span class="slash">/</span> <strong>${esc(id.length > 24 ? id.slice(0, 12) + '…' : id.replace('~', ' · '))}</strong>` : `<strong>${esc(Pages[page].title)}</strong>`;
+    $('#breadcrumb').innerHTML = id ? `<a href="#${page}">${esc(Pages[page].title)}</a> <span class="slash">/</span> <strong>${esc(id.startsWith('linked~') ? id.slice(7) : id.length > 24 ? id.slice(0, 12) + '…' : id.replace('~', ' · '))}</strong>` : `<strong>${esc(Pages[page].title)}</strong>`;
     document.title = `${Pages[page].title} · ${Brand.data.name}`;
     App.closeSidebar();
     const ctx = App.makeContext(page, id, params, opts.forced); ctx.hash = raw + (query ? '?' + query : '');
@@ -135,7 +135,7 @@ const App = {
     setText('#server-name', data.host.hostname);
     setText('#crumb-server', data.host.hostname);
     setText('#server-stats', `CPU ${fmt.pct(m.cpu, 0)} · RAM ${fmt.pct(m.memory.percent, 0)} · Disco ${fmt.pct(m.disk.percent, 0)}`);
-    const c = $('#nav-count-sites'); if (c) c.textContent = (data.sites || []).length;
+    const c = $('#nav-count-sites'); if (c) { const n = (data.sites || []).length; c.textContent = n; c.hidden = !n; }
     if (data.version) setText('#app-version', 'v' + data.version);
     if (!App.history.length || m.time > App.history.at(-1).time) { App.history.push(m); if (App.history.length > 720) App.history.shift(); }
     App.liveListeners.forEach(fn => { try { fn(data); } catch (e) { console.error(e); } });
@@ -393,6 +393,10 @@ $('#auth-form [name=password]').addEventListener('input', e => {
 $('#toggle-password').onclick = () => { const i = $('#auth-form [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#toggle-password').innerHTML = icon(i.type === 'password' ? 'eye' : 'eye-off'); };
 $('#logout').onclick = logout;
 $('#menu-toggle').onclick = () => App.openSidebar();
+/* a barra lateral vive recolhida a ícones; fixá-la mantém-na aberta e empurra o conteúdo */
+const sidePin = on => { document.documentElement.classList.toggle('side-pinned', on); $('#side-pin').setAttribute('aria-pressed', on); };
+sidePin(localStorage.getItem('xdc-side') === 'pinned');
+$('#side-pin').onclick = () => { const on = !document.documentElement.classList.contains('side-pinned'); localStorage.setItem('xdc-side', on ? 'pinned' : 'rail'); sidePin(on); if (!on) $('#side-pin').blur(); };
 $('#scrim').onclick = () => App.closeSidebar();
 $('#command-search').onclick = commandPalette;
 $('#activity').onclick = () => Notify.center();
