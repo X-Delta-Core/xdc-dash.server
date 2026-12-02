@@ -519,11 +519,22 @@ pre.log.small { max-height: 220px; font-size: 12px; margin: 8px 0 0; }
 @media (max-width: 760px) { .tune { grid-template-columns: auto minmax(0, 1fr); } .tune-vals { grid-column: 2; justify-items: start; text-align: left; } .tune > .badge { grid-column: 2; justify-self: start; } }
 
 /* GitHub login and repository picker */
-.gh-flow { display: grid; gap: 14px; }
-.gh-code { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface-2); }
-.gh-code strong { font-size: 30px; letter-spacing: 4px; font-weight: 700; user-select: all; }
-.gh-wait { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
-.gh-wait svg { width: 16px; height: 16px; animation: spin 1.4s linear infinite; }
+.gh-flow { display: grid; gap: 16px; container-type: inline-size; }
+.gh-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.gh-steps li { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.gh-steps li > b { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--brand-soft); color: var(--acc2); }
+.gh-steps li > div { display: grid; gap: 2px; min-width: 0; } .gh-steps small { color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.gh-steps li.gh-code-row { flex-direction: column; align-items: center; gap: 10px; padding: 18px 12px 14px; border-radius: 16px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.gh-steps li.gh-open { padding-left: 36px; }
+.gh-code { display: flex; align-items: center; justify-content: center; flex-wrap: nowrap; gap: clamp(3px, 1.2cqi, 6px); width: 100%; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; border-radius: 12px; }
+.gh-code span { flex: 0 1 40px; min-width: 0; height: clamp(38px, 13cqi, 52px); display: grid; place-items: center; border-radius: 10px; background: var(--surface-2); box-shadow: 0 0 0 .5px var(--hairline), 0 1px 2px #0003; font-size: clamp(17px, 6.4cqi, 26px); font-weight: 700; line-height: 1; text-transform: uppercase; transition: transform .15s, box-shadow .15s; }
+.gh-code i { flex: none; width: clamp(5px, 2.4cqi, 10px); height: 2px; border-radius: 2px; background: var(--muted); }
+.gh-code:hover span { box-shadow: 0 0 0 1px var(--acc), 0 2px 8px -2px #0006; }
+.gh-code:active span { transform: scale(.96); }
+.gh-wait { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 13px; text-align: center; padding-top: 12px; border-top: .5px solid var(--hairline); }
+.gh-wait svg { flex: none; width: 16px; height: 16px; animation: spin 1.4s linear infinite; }
+@media (max-width: 420px) { .gh-steps li.gh-open { padding-left: 0; } }
+@media (prefers-reduced-motion: reduce) { .gh-wait svg { animation: none; } .gh-code span { transition: none; } }
 .steps-list { display: grid; gap: 8px; padding-left: 20px; margin: 0 0 14px; color: var(--text-2); line-height: 1.55; }
 .steps-list a { color: var(--acc2); text-decoration: underline; text-underline-offset: 3px; }
 .git-pick-row { display: flex; align-items: center; gap: 12px; }
@@ -577,122 +588,7 @@ pre.log.small { max-height: 220px; font-size: 12px; margin: 8px 0 0; }
 .mt-sm { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
 
 .sr-copy { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.gh-code strong[data-copy] { cursor: pointer; border-radius: 8px; padding: 2px 8px; transition: background .15s; }
-.gh-code strong[data-copy]:hover { background: var(--hover); }
 
-/* ---- Login e primeira instalação: vidro sobre um fundo vivo, logótipo ao centro no topo ---- */
-.auth-screen { position: relative; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; padding: 0 20px; isolation: isolate;
-  background: radial-gradient(120% 90% at 50% -10%, color-mix(in srgb, var(--acc) 12%, var(--bg)) 0%, var(--bg) 62%); }
-.auth-screen[hidden] { display: none; }
-
-/* fundo: três halos suaves a derivar devagar (parados com «reduzir movimento») */
-.auth-aura { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.auth-aura i { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; animation: auth-drift 26s ease-in-out infinite alternate; }
-.auth-aura i:nth-child(1) { width: 46vmax; height: 46vmax; left: -14vmax; top: -16vmax; background: color-mix(in srgb, var(--acc) 55%, transparent); }
-.auth-aura i:nth-child(2) { width: 40vmax; height: 40vmax; right: -12vmax; bottom: -14vmax; background: color-mix(in srgb, var(--c2) 38%, transparent); animation-duration: 32s; animation-delay: -9s; }
-.auth-aura i:nth-child(3) { width: 26vmax; height: 26vmax; right: 18vw; top: -8vmax; background: color-mix(in srgb, var(--c4) 26%, transparent); animation-duration: 38s; animation-delay: -17s; }
-@keyframes auth-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(4vmax, 3vmax, 0) scale(1.12); } }
-:root.t-claro .auth-aura i { opacity: .38; }
-
-/* logótipo */
-.auth-top { padding: clamp(20px, 5vh, 52px) 0 0; display: flex; justify-content: center; }
-.auth-logo { display: flex; flex-direction: row; align-items: center; gap: 14px; text-decoration: none; color: var(--text); }
-.auth-logo-mark { width: 52px; height: 52px; display: grid; place-items: center; flex: none; background: none; border: 0; box-shadow: none; border-radius: 0; }
-.auth-logo-mark svg.x-mark { width: 46px; height: 46px; filter: drop-shadow(0 4px 14px var(--acc-glow)); }
-.auth-logo-mark img { width: 100%; height: 100%; object-fit: contain; }
-.auth-logo-name { display: grid; gap: 3px; text-align: left; }
-.brand-home, .brand-site { color: inherit; text-decoration: none; }
-.brand-name .brand-site { align-self: flex-start; }
-.brand-site:hover, .brand-site:hover small { color: var(--acc2); text-decoration: underline; text-underline-offset: 3px; }
-.footer .brand-site { font-weight: 650; letter-spacing: .04em; }
-.auth-logo:hover .auth-logo-name b { color: var(--acc2); }
-.auth-logo-name b { font-size: 17px; font-weight: 700; letter-spacing: .26em; line-height: 1.1; color: var(--text); white-space: nowrap; }
-.auth-logo-name small { font-size: 12.5px; letter-spacing: .02em; color: var(--muted); }
-
-/* cartão de vidro */
-.auth-stage { width: 100%; display: grid; place-items: center; padding: clamp(16px, 3.5vh, 36px) 0; }
-.auth-card { width: min(432px, 100%); display: grid; gap: 14px; padding: 30px 32px 26px; border-radius: 28px; position: relative;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 64%, transparent), color-mix(in srgb, var(--surface) 46%, transparent));
-  border: 1px solid color-mix(in srgb, #fff 13%, transparent);
-  box-shadow: 0 1px 0 color-mix(in srgb, #fff 20%, transparent) inset, 0 0 0 1px color-mix(in srgb, #000 20%, transparent), 0 40px 90px -30px #000c, 0 12px 30px -12px #0008;
-  -webkit-backdrop-filter: blur(30px) saturate(1.7); backdrop-filter: blur(30px) saturate(1.7); }
-:root.t-claro .auth-card { background: linear-gradient(180deg, #ffffffcc, #ffffff99); border-color: #ffffffd9; box-shadow: 0 1px 0 #fff inset, 0 30px 70px -28px #1a2a5a55, 0 8px 22px -10px #1a2a5a33; }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .auth-card { background: var(--surface); } }
-.auth-head { display: grid; gap: 8px; text-align: center; margin-bottom: 4px; }
-.auth-head h1 { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; }
-.auth-head p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); text-wrap: balance; }
-
-/* passos da instalação */
-.auth-steps { list-style: none; margin: 0 0 2px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 11.5px; color: var(--faint); }
-.auth-steps li { display: grid; justify-items: center; gap: 7px; text-align: center; position: relative; }
-.auth-steps li::before { content: ""; position: absolute; top: 10px; left: calc(-50% + 16px); right: calc(50% + 16px); height: 2px; border-radius: 2px; background: var(--border-strong); }
-.auth-steps li:first-child::before { display: none; }
-.auth-steps li.done::before, .auth-steps li.current::before { background: var(--acc); }
-.auth-steps li span { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 11px; background: var(--surface-3); color: var(--muted); position: relative; }
-.auth-steps li.done { color: var(--success); } .auth-steps li.done span { background: var(--success-soft); color: var(--success); }
-.auth-steps li.current { color: var(--text); } .auth-steps li.current span { background: var(--acc); color: var(--acc-ink); box-shadow: 0 0 0 4px var(--brand-soft); }
-
-/* campos de vidro */
-.auth-card .field { display: grid; gap: 7px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-.auth-card .field[hidden] { display: none; }
-.auth-card .field input { width: 100%; height: 46px; padding: 0 14px; border-radius: 13px; font-size: 14.5px; font-weight: 450; color: var(--text);
-  background: color-mix(in srgb, var(--bg) 42%, transparent); border: 1px solid color-mix(in srgb, #fff 11%, var(--border));
-  box-shadow: 0 1px 2px #0003 inset; transition: border-color .15s, box-shadow .15s, background .15s; }
-:root.t-claro .auth-card .field input { background: #fffc; border-color: var(--border-strong); box-shadow: 0 1px 2px #1a2a5a14 inset; }
-.auth-card .field input::placeholder { color: var(--faint); font-weight: 400; }
-.auth-card .field input:hover { border-color: var(--border-strong); }
-.auth-card .field input:focus { outline: none; border-color: var(--acc); background: color-mix(in srgb, var(--bg) 58%, transparent); box-shadow: 0 0 0 4px var(--brand-ring); }
-:root.t-claro .auth-card .field input:focus { background: #fff; }
-.auth-card .field input.mono { font-family: var(--mono); font-size: 13px; letter-spacing: .01em; }
-.auth-card .field .help { font-size: 12px; font-weight: 400; line-height: 1.55; color: var(--muted); }
-.auth-card .field .help code { font-size: 11.5px; user-select: all; }
-.auth-card .password-wrap input { padding-right: 48px; }
-.auth-card .password-wrap .icon-button { right: 6px; }
-.auth-card .error { min-height: 0; margin: -4px 0 0; font-size: 13px; text-align: center; }
-.auth-card .error:empty { display: none; }
-.auth-card .button.primary { height: 48px; border-radius: 14px; font-size: 15px; font-weight: 650; margin-top: 2px; border: 0; color: var(--acc-ink);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 86%, #fff), var(--acc));
-  box-shadow: 0 1px 0 #ffffff55 inset, 0 10px 26px -8px var(--acc-glow); transition: transform .15s var(--ease), box-shadow .15s, filter .15s; }
-.auth-card .button.primary:hover { filter: brightness(1.07); box-shadow: 0 1px 0 #ffffff55 inset, 0 14px 30px -8px var(--acc-glow); }
-.auth-card .button.primary:active { transform: scale(.985); }
-.auth-card .button.primary:focus-visible { outline: 2px solid var(--acc2); outline-offset: 3px; }
-
-.pw-meter { display: grid; gap: 6px; margin-top: -6px; } .pw-meter[hidden] { display: none; }
-.pw-meter .bar { height: 5px; border-radius: 4px; background: var(--surface-3); overflow: hidden; display: block; }
-.pw-meter .bar i { display: block; height: 100%; width: 0; background: var(--danger); transition: width .25s ease, background .25s ease; }
-.pw-meter[data-level="2"] .bar i { background: var(--warning); } .pw-meter[data-level="3"] .bar i, .pw-meter[data-level="4"] .bar i { background: var(--success); }
-.pw-meter small { color: var(--muted); font-size: 12px; }
-
-.auth-badge { display: flex; gap: 10px; align-items: center; justify-content: center; padding: 10px 12px; border-radius: 13px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); border: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 60%, transparent); text-align: left; }
-.auth-badge[hidden] { display: none; } .auth-badge svg { width: 16px; height: 16px; flex: none; }
-.auth-badge.ok { border-color: color-mix(in srgb, var(--success) 36%, var(--border)); } .auth-badge.ok svg { color: var(--success); }
-.auth-badge.warn { border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); background: var(--warning-soft); } .auth-badge.warn svg { color: var(--warning); }
-
-.auth-bottom { padding: 0 0 clamp(14px, 3vh, 26px); display: grid; justify-items: center; gap: 8px; text-align: center; }
-.auth-bottom .auth-badge { padding: 6px 12px; font-size: 12px; border-radius: 999px; background: transparent; }
-.auth-bottom small { font-size: 12px; color: var(--faint); letter-spacing: .01em; }
-
-@media (max-width: 520px) {
-  .auth-card { padding: 24px 18px 20px; border-radius: 24px; }
-  .auth-logo-mark { width: 44px; height: 44px; } .auth-logo-mark svg.x-mark { width: 38px; height: 38px; }
-  .auth-logo-name b { font-size: 15px; letter-spacing: .22em; }
-  .auth-head h1 { font-size: 22px; }
-}
-/* ecrãs baixos: tudo cabe sem deslizar a página */
-@media (max-height: 860px) {
-  .auth-top { padding-top: 16px; } .auth-stage { padding: 12px 0; }
-  .auth-card { gap: 11px; padding: 22px 28px 20px; border-radius: 24px; }
-  .auth-head { gap: 5px; margin-bottom: 0; } .auth-head h1 { font-size: 22px; } .auth-head p { font-size: 13px; line-height: 1.45; }
-  .auth-card .field { gap: 6px; } .auth-card .field input { height: 42px; border-radius: 12px; }
-  .auth-card .field .help { font-size: 11.5px; line-height: 1.45; }
-  .auth-card .button.primary { height: 44px; }
-  .auth-steps li span { width: 20px; height: 20px; } .auth-steps li::before { top: 9px; }
-  .auth-bottom { padding-bottom: 12px; }
-}
-input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display: none; } /* o Edge desenha um olho próprio; o painel já tem o seu */
-@media (max-height: 640px) { .auth-card .field .help { display: none; } .auth-steps li { font-size: 11px; } }
-@media (max-height: 700px) { .auth-logo-mark { width: 40px; height: 40px; } .auth-logo-mark svg.x-mark { width: 34px; height: 34px; } .auth-logo-name b { font-size: 15px; } .auth-top { padding-top: 12px; } .auth-card { padding: 18px 26px 16px; gap: 9px; } .auth-head p { display: none; } }
-@media (prefers-reduced-motion: reduce) { .auth-aura i { animation: none; } .auth-card .button.primary { transition: none; } }
 
 /* ---- Acesso ao painel (Definições → Segurança) ---- */
 .access-card { display: grid; gap: 16px; }
@@ -909,8 +805,6 @@ body.console-mode .footer { display: none; } body.console-mode #content { paddin
 :root.t-ambar, :root.t-claro { --acc-solid: var(--acc); }
 .button.primary { background: var(--acc-solid); border-color: var(--acc-solid); }
 .avatar { background: var(--acc-solid); }
-.auth-card .button.primary { background: linear-gradient(180deg, color-mix(in srgb, var(--acc-solid) 90%, #fff), var(--acc-solid)); }
-.auth-steps li.current span { background: var(--acc-solid); }
 
 /* Alvos de clique com pelo menos 24 px (a parte visível não muda). */
 .breadcrumb a, .page-head .crumbs a { padding: 4px 3px; margin: -4px -3px; }

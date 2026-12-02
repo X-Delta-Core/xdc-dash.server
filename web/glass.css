@@ -119,8 +119,8 @@ input[type=checkbox], input[type=radio] { box-shadow: none; background: none; }
 .field.invalid input, .field.invalid select, .field.invalid textarea { box-shadow: 0 0 0 1px var(--danger) inset, 0 0 0 4px color-mix(in srgb, var(--danger) 25%, transparent); }
 :root.t-claro input, :root.t-claro select, :root.t-claro textarea { background: #ffffffb3; box-shadow: 0 0 0 1px #1a2a5a24 inset; }
 :root.t-claro input:focus, :root.t-claro select:focus, :root.t-claro textarea:focus { background: #fff; box-shadow: 0 0 0 1px var(--acc) inset, 0 0 0 4px var(--brand-ring); }
-.search-field > input, .auth-card input { box-shadow: none; background: transparent; }
-.search-field > input:focus, .auth-card input:focus { box-shadow: none; background: transparent; }
+.search-field > input { box-shadow: none; background: transparent; }
+.search-field > input:focus { box-shadow: none; background: transparent; }
 
 /* ---------- separadores e controlos segmentados (estilo iOS) ---------- */
 .tabs { display: flex; width: fit-content; max-width: 100%; overflow-x: auto; gap: 2px; padding: 4px; border: 0; border-radius: var(--r-pill); background: var(--glass-2); box-shadow: 0 0 0 1px var(--glass-line) inset; margin-bottom: 22px; }

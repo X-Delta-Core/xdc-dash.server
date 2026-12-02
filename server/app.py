@@ -16,6 +16,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -24,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.7.0'
+VERSION = '0.8.0'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -78,10 +79,10 @@ async def usage_flusher():
 
 async def maintenance():
     """Alertas por email/Telegram e backups agendados, avaliados uma vez por minuto."""
-    from . import alerts, backups, ops
+    from . import alerts, backups, backupsets, ops
     await asyncio.sleep(30)
     while True:
-        for job in (alerts.evaluate_once, backups.tick, ops.tick):
+        for job in (alerts.evaluate_once, backups.tick, backupsets.tick, ops.tick):
             try:
                 await asyncio.get_running_loop().run_in_executor(telemetry_pool, job)
             except Exception:
@@ -152,6 +153,27 @@ def tunnel_only():
 TUNNEL_HELP = 'O painel só aceita ligações por túnel SSH (port forwarding). No teu computador corre: ssh -L 8095:127.0.0.1:8095 utilizador@IP-DO-SERVIDOR e abre http://127.0.0.1:8095'
 
 
+class Compress:
+    """Compressão para tudo menos o fluxo ao vivo, que tem de sair amostra a amostra."""
+    def __init__(self, inner):
+        self.inner, self.gzip = inner, GZipMiddleware(inner, minimum_size=800, compresslevel=5)
+
+    async def __call__(self, scope, receive, send):
+        live = scope['type'] != 'http' or scope['path'] == '/api/stream'
+        await (self.inner if live else self.gzip)(scope, receive, send)
+
+
+_build = {'at': 0.0, 'value': ''}
+
+
+def asset_build():
+    """Muda sempre que muda um ficheiro da interface; é o que permite guardar os ficheiros no navegador sem os rever."""
+    if time.time() - _build['at'] > 2:
+        stamp = max((int(p.stat().st_mtime_ns) for p in WEB.glob('*') if p.is_file()), default=0)
+        _build.update(at=time.time(), value=f'{VERSION}-{stamp % 0xffffffffff:x}')
+    return _build['value']
+
+
 @app.middleware('http')
 async def security(request: Request, call_next):
     path = request.url.path
@@ -185,6 +207,9 @@ async def security(request: Request, call_next):
     response.headers.setdefault('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     if path.startswith('/api/') and 'cache-control' not in response.headers:
         response.headers['Cache-Control'] = 'no-store'
+    elif path.startswith('/assets/') and response.status_code == 200 and request.query_params.get('v') == asset_build():
+        # O endereço inclui a assinatura da compilação: o ficheiro nunca muda neste endereço.
+        response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
     elif path == '/' or path.startswith('/assets/'):
         # Revalidate with the ETag so a panel update never runs new HTML against stale scripts.
         response.headers['Cache-Control'] = 'no-cache'
@@ -206,6 +231,7 @@ class Credentials(BaseModel):
     password: str = Field(min_length=12, max_length=256)
     setup_token: str = ''
     otp: str = Field('', max_length=20)
+    lang: str = Field('', max_length=5)
 
 
 def session_response(request=None, user_id=None):
@@ -237,13 +263,22 @@ def health():
     return {'status': 'ok'}
 
 
+LANGUAGES = ('pt', 'pt-br', 'en', 'es', 'fr', 'de')
+
+
+def default_language():
+    """Idioma por omissão do painel: o escolhido ao criar o administrador ou na instalação (XDC_LANG). None em instalações antigas."""
+    value = store.setting('panel:lang', None) or os.environ.get('XDC_LANG')
+    return value if value in LANGUAGES else None
+
+
 @app.get('/api/auth/status')
 def auth_status(request: Request):
     token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
     sessions = store.query('SELECT csrf FROM sessions WHERE token=? AND expires>?', (token, time.time()))
     peer = request.client.host if request.client else ''
     return {'setup_required': not bool(store.query('SELECT id FROM users')), 'authenticated': bool(sessions), 'csrf': sessions[0]['csrf'] if sessions else None,
-            'via_tunnel': is_loopback(peer), 'secure': request.url.scheme == 'https' or is_loopback(peer), 'tunnel_only': tunnel_only()}
+            'via_tunnel': is_loopback(peer), 'secure': request.url.scheme == 'https' or is_loopback(peer), 'tunnel_only': tunnel_only(), 'lang': default_language()}
 
 
 @app.post('/api/auth/setup')
@@ -258,6 +293,8 @@ def setup(data: Credentials, request: Request):
         salt = secrets.token_hex(16)
         store.execute('INSERT INTO users(username,salt,password,role,created) VALUES (?,?,?,?,?)', (data.username, salt, store.password_hash(data.password, salt), 'admin', time.time()))
         path.unlink(missing_ok=True)
+        if data.lang in LANGUAGES:
+            store.set_setting('panel:lang', data.lang)
     store.audit('admin.created', data.username)
     return session_response(request, store.query('SELECT id FROM users WHERE username=?', (data.username,))[0]['id'])
 
@@ -900,9 +937,9 @@ def logs(service: str = 'nginx'):
 
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
-from . import adopt, alerts, backups, catalog, containers, dbexplorer, dbusers, files, githublink, hardware, netsec, ops, snapshots, terminal  # noqa: E402
+from . import adopt, alerts, backupconnect, backups, backupsets, catalog, containers, dbexplorer, dbusers, files, fwaccess, githublink, hardware, netsec, ops, routing, snapshots, terminal  # noqa: E402
 from . import discovery  # noqa: E402
-for module in (features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, containers, dbexplorer, dbusers, files, hardware, githublink, terminal, ops, snapshots, discovery, catalog):
+for module in (features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
@@ -910,4 +947,9 @@ app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 
 @app.get('/')
 def index():
-    return FileResponse(WEB / 'index.html')
+    from fastapi.responses import HTMLResponse
+    html = (WEB / 'index.html').read_text(encoding='utf-8')
+    return HTMLResponse(html.replace(f'?v={VERSION}"', f'?v={asset_build()}"'))
+
+
+app.add_middleware(Compress)

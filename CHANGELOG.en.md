@@ -6,6 +6,54 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.0 · 2026-12-02
+
+> **After updating, run the install command again:** it installs restic and rclone, enables the monitor screen and applies the new service limits, which the panel update does not change.
+
+**Sites and apps, redesigned**
+- New cards: name, address, status, repository, published version and update notice; your projects come first, then what was already on the server.
+- Each app page was rebuilt, with a header, summary, traffic, checks, project activity and shortcuts. Apps detected in Docker now have their own page with containers, ports, domains and folders.
+- Recent activity on the Overview is now a list, with no scrollbars.
+- Fixed the notice bubbles in the settings menu and the custom colour window, which now opens next to its card.
+
+**Backups, rebuilt**
+- Automatic (daily, weekly or every few hours) or on demand, to several destinations at once: another disk, another server over SFTP, Google Drive, Dropbox, OneDrive, S3 and compatibles, Backblaze B2 or any rclone service.
+- Sign in to Google, Dropbox, OneDrive or Box from the panel and pick the folder; MEGA with email and password. Disk picker with safe mounting (never formats).
+- Only changes are sent, compressed and encrypted (restic). Covers databases, volumes, sites, panel data and the folders you choose; automatic retention, a connection test per destination and restore of files or databases.
+- The backup key can be exported and imported. `/home` and `/root` are left out: the panel service has no access to them.
+
+**Status screen on the server's own monitor**
+- With a monitor plugged in, the server shows a fixed screen with CPU, memory, disk and network graphs, sites and monitors online or offline, warnings and backup status. It appears full screen on every boot (tty1; tty11 with a desktop), with system health, disks and processes, and large text on large monitors. Fixes services not showing. `sudo xdc-screen enable|disable|status`.
+
+**Domains, proxies and firewall**
+- Domains from Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy and Cloudflare Tunnel show their target, folder, certificate and DNS state.
+- “Route a domain” to a container, port, folder or another address, through Nginx or Nginx Proxy Manager.
+- The firewall shows who can reach each service and changes it in one click; saved rules stay visible while UFW is off.
+
+**Fitting your server**
+- Compatibility panel in *Server → Hardware*, with guidance for the 2018 Mac mini and other T2 Macs.
+- New tuning item that stops the server from sleeping (the installer applies it on computers without a battery); installs sensor and disk tools on physical machines.
+- To check DNS behind a router, the panel asks `1.1.1.1` for the public IP (turn off with `XDC_NO_PUBLIC_LOOKUP=1`).
+
+**Speed and settings**
+- Instant sidebar, cached pages, compressed responses, lighter charts and a “Light” effects mode.
+- Settings reorganised into groups, with search.
+
+**Languages**
+- English is now the default and covers the whole panel; the installer asks for the language. Spanish, French and German fall back to English where needed.
+- Much better Brazilian Portuguese: «você» forms, vocabulary and gerunds.
+- Language and country selectors with flags.
+
+**Interface**
+- The expanding sidebar now pushes the content instead of covering it, and labels are revealed without moving.
+- Redesigned sign-in and account creation; new GitHub device-code page where the code never wraps.
+- Custom colour with a dark, light or automatic theme choice.
+- Polished charts, dialogs and tabs; fixes on phones and tablets.
+
+**Fixes**
+- Tables with very large cells now open and export to CSV.
+- Network totals ignore virtual interfaces, more accurate firewall and exposure advice, and notifications for missing backups.
+
 ## 0.7.0 · 2026-12-02
 
 **New design, following Apple's guidelines**

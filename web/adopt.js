@@ -11,17 +11,18 @@ const Linked = {
   },
   async load(force) { Linked.rows = await api('/adopted', { force }).catch(() => []); return Linked.rows; },
 
-  section(rows) {
-    if (!rows.length) return '';
-    const card = r => {
-      const [tone, label] = Linked.state(r);
-      return `<article class="panel site-card"><a class="site-main" href="${Linked.href(r)}"><div class="row">${H.tile('box', tone === 'ok' ? 'ok' : tone, 'lg')}<div class="grow2"><strong class="truncate">${esc(r.name)}</strong><small class="muted mono truncate">${esc(r.domains[0]?.domain || 'serviço ' + r.service)}</small></div><span class="status-pill ${tone}"><i></i>${label}</span></div>`
-        + `<div class="site-commit">${icon('github')}<span class="truncate">${esc(repoName(r.repository))}</span><code>${esc(r.branch)}</code></div>`
-        + `<div class="site-commit muted">${icon('commit')}${r.deployed_at ? `<code>${esc(String(r.commit || '').slice(0, 7))}</code><span class="truncate">${esc(r.commit_info?.message || 'Publicada pelo painel')}</span><small>${fmt.ago(r.deployed_at)}</small>` : '<span>Ligada, ainda sem publicação pelo painel</span>'}</div>`
-        + `<div class="row wrap tags"><span class="badge plain">Docker Compose</span>${r.tech ? `<span class="badge plain">${esc(r.tech)}</span>` : ''}${r.auto_deploy ? badge('info', 'Auto-deploy') : ''}${r.credential ? badge('mute', 'Privado') : ''}${gitBadge(r.git)}</div></a>`
-        + `<div class="site-actions">${r.domains[0] ? `<a class="button sm" href="${r.domains[0].tls ? 'https' : 'http'}://${esc(r.domains[0].domain)}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : ''}<a class="button sm" href="${Linked.href(r)}">${icon('settings')}Gerir</a>${H.btn(r.git?.behind ? 'Atualizar' : 'Publicar', 'linked-deploy', 'rocket', r.git?.behind ? 'primary sm' : 'sm', `data-id="${esc(r.id)}"`)}</div></article>`;
-    };
-    return `<div class="row"><div class="grow2"><h2>Aplicações Docker ligadas ao Git</h2><p class="muted">Já existiam no servidor; agora publicam-se a partir do repositório, com versões e reversão.</p></div><span class="count">${rows.length}</span></div><div class="site-grid">${rows.map(card).join('')}</div>`;
+  card(r) {
+    const [tone, label] = Linked.state(r), domain = r.domains[0];
+    return AppUI.card({
+      tone, status: label, ico: 'box', name: r.name, href: Linked.href(r), url: domain ? `${domain.tls ? 'https' : 'http'}://${domain.domain}` : '', urlLabel: domain?.domain || 'serviço ' + r.service,
+      body: `<dl class="app-facts">${AppUI.fact('github', 'Código', `<span class="truncate" translate="no">${esc(repoName(r.repository))}</span><code>${esc(r.branch)}</code>`)}`
+        + AppUI.fact('commit', 'Versão', r.deployed_at ? `<code>${esc(String(r.commit || '').slice(0, 7))}</code><span class="truncate">${esc(r.commit_info?.message || 'Publicada pelo painel')}</span>` : '<span class="muted">Ligada, ainda sem publicação pelo painel</span>')
+        + AppUI.fact('clock', 'Publicado', r.deployed_at ? fmt.ago(r.deployed_at) : '<span class="muted">—</span>') + '</dl>',
+      alert: r.git?.behind ? 'Há uma versão nova no GitHub' : '',
+      tags: `<span class="badge plain">Docker Compose</span>${r.tech ? `<span class="badge plain">${esc(r.tech)}</span>` : ''}${r.auto_deploy ? badge('info', 'Auto-deploy') : ''}${r.credential ? badge('mute', 'Privado') : ''}${r.git?.behind ? '' : gitBadge(r.git)}`,
+      actions: H.btn(r.git?.behind ? 'Atualizar' : 'Publicar', 'linked-deploy', 'rocket', r.git?.behind ? 'primary sm' : 'sm', `data-id="${esc(r.id)}"`) + `<a class="button sm" href="${Linked.href(r)}">${icon('settings')}Gerir</a>`,
+      tools: iconButton('linked-logs', 'terminal', 'Logs', `data-id="${esc(r.id)}"`),
+    });
   },
 
   async detail(ctx) {
@@ -31,17 +32,20 @@ const Linked = {
     const [tone, label] = Linked.state(r), g = r.git || {}, data = `data-id="${esc(r.id)}"`;
     const commit = (title, sha, message, extra) => `<div><span class="hud-label">${title}</span>${sha ? `<div class="commit-line">${icon('commit')}<code>${esc(sha.slice(0, 7))}</code><span class="truncate">${esc(message || '—')}</span></div><small class="muted">${extra || ''}</small>` : `<p class="muted">${message || '—'}</p>`}</div>`;
     const releases = r.releases || [];
-    return H.head(esc(r.name), `Serviço <code>${esc(r.service)}</code> do projeto Docker Compose <code>${esc(r.project)}</code>`,
-      `${r.domains[0] ? `<a class="button" href="${r.domains[0].tls ? 'https' : 'http'}://${esc(r.domains[0].domain)}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : ''}${H.btn('Logs', 'linked-logs', 'terminal', '', data)}${H.btn(g.behind ? 'Publicar última versão' : 'Publicar', 'linked-deploy', 'rocket', 'primary', data)}`,
-      '<a href="#sites">Sites e aplicações</a>')
-      + `<div class="row-wrap top"><section class="panel grow"><div class="panel-head"><div><h2>Repositório</h2><p><a class="section-link" href="${esc(r.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener">${esc(repoName(r.repository))} ${icon('external')}</a> · branch <code>${esc(r.branch)}</code></p></div><div class="row">${H.btn('Verificar agora', 'linked-check', 'refresh', 'sm', data)}</div></div><div class="panel-body stack">`
+    return `<div class="crumbs"><a href="#sites">Sites e aplicações</a><span class="slash">/</span><span class="mono">${esc(r.name)}</span></div>`
+      + AppUI.hero({
+        tone, status: label, ico: 'box', name: r.name, url: r.domains[0] ? `${r.domains[0].tls ? 'https' : 'http'}://${r.domains[0].domain}` : '', urlLabel: r.domains[0]?.domain || 'sem domínio associado',
+        actions: `${r.domains[0] ? `<a class="button" href="${r.domains[0].tls ? 'https' : 'http'}://${esc(r.domains[0].domain)}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : ''}${H.btn('Logs', 'linked-logs', 'terminal', '', data)}${H.btn(g.behind ? 'Publicar última versão' : 'Publicar', 'linked-deploy', 'rocket', 'primary', data)}`,
+        meta: [['Tipo', 'Docker Compose'], ['Projeto', `<span translate="no">${esc(r.project)}</span>`], ['Serviço', `<code>${esc(r.service)}</code>`], ['Branch', `<code>${esc(r.branch)}</code>`], ['Versão', r.deployed_at ? `<code>${esc(String(r.commit || '').slice(0, 7))}</code> ${esc(r.commit_info?.message || '')}` : ''], ['Publicado', r.deployed_at ? fmt.ago(r.deployed_at) : '']],
+      })
+      + `<div class="app-columns"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Repositório</h2><p><a class="section-link" href="${esc(r.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener">${esc(repoName(r.repository))} ${icon('external')}</a> · branch <code>${esc(r.branch)}</code></p></div><div class="row">${H.btn('Verificar agora', 'linked-check', 'refresh', 'sm', data)}</div></div><div class="panel-body stack">`
       + (g.error ? H.notice(`<strong>Sem acesso ao GitHub:</strong> ${esc(g.error)}`, 'danger', 'github') : '')
       + `<div class="git-compare">${commit('No servidor', r.deployed_at ? r.commit : null, r.deployed_at ? r.commit_info?.message : 'Versão publicada antes da ligação', r.deployed_at ? 'publicada ' + fmt.ago(r.deployed_at) : '')}${icon('arrow-right')}${commit('GitHub · ' + esc(r.branch), g.remote?.sha, g.remote?.message, esc(g.remote?.author || ''))}</div>`
       + (g.behind ? H.notice(`<strong>${g.compare?.ahead_by || 'Novos'} commit(s) por publicar.</strong>`, '', 'download') : '')
       + `<div class="plan">${['Clonar a branch ' + r.branch, `Construir a imagem com ${r.dockerfile}`, `Recriar só o serviço «${r.service}», com o Compose original`, 'Confirmar que fica de pé; se não ficar, repor a versão anterior'].map((t, i) => `<div class="plan-step done"><b>${i + 1}</b><div><strong>${esc(t)}</strong></div></div>`).join('')}</div></div></section>`
-      + `<section class="panel side-col pad stack"><div class="row">${H.tile('box', tone, 'lg')}<div class="grow2"><h2>Estado</h2><span class="status-pill ${tone}"><i></i>${label}</span></div></div>`
+      + `</div><div class="stack"><section class="panel pad stack"><h2>Detalhes</h2>`
       + H.kv([['Imagem', `<code class="break">${esc(r.image || '—')}</code>`], r.domains.length && ['Domínios', r.domains.map(domainLink).join('<br>')], ['Pasta', `<code class="break">${esc(r.working_dir)}</code>`], ['Compose', `<code class="break">${esc((r.config_files || []).join(', '))}</code>`], ['Verificação', r.health_port ? `HTTP :${r.health_port}${esc(r.health_path)}` : 'Estado do container'], ['Auto-deploy', r.auto_deploy ? badge('ok', 'Ativo') : badge('mute', 'Desligado')]], 'compact')
-      + `${r.container ? `<a class="button sm" href="#containers/${esc(r.container)}">${icon('box')}Abrir container</a>` : ''}</section></div>`
+      + `${r.container ? `<a class="button sm" href="#containers/${esc(r.container)}">${icon('box')}Abrir container</a>` : ''}</section></div></div>`
       + H.panel('Versões', releases.length ? UI.table({ id: 'linked-releases', rows: releases, footer: false, search: false, columns: [
         { key: 'image', label: 'Imagem', sort: false, render: v => `<code class="break">${esc(v.image)}</code>${v.image === r.image ? ' ' + badge('ok', 'em uso') : ''}` },
         { key: 'message', label: 'Commit', sort: false, render: v => `${v.sha ? `<code>${esc(v.sha.slice(0, 7))}</code> ` : ''}${esc(v.message || '')}` },

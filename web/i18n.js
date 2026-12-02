@@ -235,16 +235,72 @@ const I18N_ROWS = [
   ['Procurar…', 'Search…', 'Buscar…', 'Rechercher…', 'Suchen…'],
 ];
 
+/* Bandeiras em SVG (o Windows não desenha bandeiras com emoji). */
+const I18N_FLAGS = {
+  pt: '<path fill="#da291c" d="M0 0h30v20H0z"/><path fill="#046a38" d="M0 0h12v20H0z"/><circle cx="12" cy="10" r="4.2" fill="#ffe900"/><path fill="#da291c" d="M9.8 7.6h4.4v3.1a2.2 2.2 0 0 1-4.4 0z"/><path fill="#fff" d="M10.8 8.6h2.4v2a1.2 1.2 0 0 1-2.4 0z"/>',
+  'pt-br': '<path fill="#009b3a" d="M0 0h30v20H0z"/><path fill="#fedf00" d="M15 2.2 27.6 10 15 17.8 2.4 10z"/><circle cx="15" cy="10" r="4.6" fill="#002776"/><path fill="none" stroke="#fff" stroke-width=".9" d="M10.6 9c3-1 6.4-.4 8.7 2"/>',
+  en: '<path fill="#012169" d="M0 0h30v20H0z"/><path stroke="#fff" stroke-width="4" d="m0 0 30 20M30 0 0 20"/><path stroke="#c8102e" stroke-width="1.6" d="m0 0 30 20M30 0 0 20"/><path stroke="#fff" stroke-width="6.6" d="M15 0v20M0 10h30"/><path stroke="#c8102e" stroke-width="4" d="M15 0v20M0 10h30"/>',
+  es: '<path fill="#aa151b" d="M0 0h30v20H0z"/><path fill="#f1bf00" d="M0 5h30v10H0z"/><path fill="#aa151b" d="M7 7.5h4v4a2 2 0 0 1-4 0z"/>',
+  fr: '<path fill="#fff" d="M0 0h30v20H0z"/><path fill="#002654" d="M0 0h10v20H0z"/><path fill="#ce1126" d="M20 0h10v20H20z"/>',
+  de: '<path fill="#000" d="M0 0h30v20H0z"/><path fill="#d00" d="M0 6.67h30V20H0z"/><path fill="#ffce00" d="M0 13.33h30V20H0z"/>',
+};
+const flagIcon = code => I18N_FLAGS[code] ? `<span class="flag" aria-hidden="true"><svg viewBox="0 0 30 20" preserveAspectRatio="xMidYMid slice"><g stroke="none">${I18N_FLAGS[code]}</g></svg></span>` : '';
+
 const I18N_ATTRS = ['title', 'aria-label', 'placeholder'];
 const I18n = {
   lang: 'pt', look: null,
+  /** Ordem: escolha feita neste navegador → idioma por omissão do servidor → inglês. Instalações antigas ('auto') seguem o navegador. */
   detect() {
-    let l = null; try { l = localStorage.getItem('xdc-lang'); } catch { }
-    if (!l) { const full = (navigator.language || 'pt').toLowerCase(), n = full.slice(0, 2); l = full === 'pt-br' ? full : I18N_LANGS[n] ? n : 'pt'; }
-    return I18N_LANGS[l] ? l : 'pt';
+    let own = null, def = null; try { own = localStorage.getItem('xdc-lang'); def = localStorage.getItem('xdc-lang-default'); } catch { }
+    if (I18N_LANGS[own]) return own;
+    if (def === 'auto') { const full = (navigator.language || 'pt').toLowerCase(), n = full.slice(0, 2); return full === 'pt-br' ? full : I18N_LANGS[n] ? n : 'pt'; }
+    return I18N_LANGS[def] ? def : 'en';
+  },
+  /** O servidor diz qual é o idioma por omissão; se mudar o que se vê e ninguém escolheu outro, recarrega uma vez. */
+  serverDefault(lang) {
+    const v = I18N_LANGS[lang] ? lang : 'auto';
+    try { if (localStorage.getItem('xdc-lang-default') === v) return; localStorage.setItem('xdc-lang-default', v); if (localStorage.getItem('xdc-lang-default') !== v) return; } catch { return; }
+    if (I18n.detect() !== I18n.lang) location.reload();
   },
   set(l) { try { localStorage.setItem('xdc-lang', l); } catch { } location.reload(); },
   t(s) { return I18n.look?.(s) ?? s; },
+  /** Tradutor a partir de pares [português, tradução]. «{}» é uma parte variável; os pares seguintes substituem os anteriores. */
+  dictionary(pairs, other = v => v) {
+    const exact = new Map(), patterns = new Map(), cache = new Map();
+    const literal = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const [pt, text] of pairs) {
+      if (!pt.includes('{}')) { exact.set(pt, text); continue; }
+      const parts = pt.split('{}'), solid = parts.join('').replace(/[^\p{L}]/gu, '').length;
+      if (solid < 2) continue;
+      // Quanto menos texto fixo, mais se exige das partes variáveis, para não apanhar frases que não são dele.
+      const free = solid >= 8 || (solid >= 5 && /^\p{Lu}/u.test(pt)), need = solid < 4 ? 'every' : 'some';
+      patterns.set(pt, { solid, text, free, need, anchor: parts.reduce((a, b) => b.length > a.length ? b : a, ''), re: new RegExp(`^${parts.map(literal).join('([\\s\\S]*?)')}$`) });
+    }
+    const list = [...patterns.values()].sort((a, b) => b.solid - a.solid);
+    const look = (s, depth = 0) => {
+      const direct = exact.get(s); if (direct !== undefined) return direct;
+      if (depth > 2 || s.length > 600) return null;
+      let found = cache.get(s); if (found !== undefined) return found;
+      found = null;
+      for (const p of list) {
+        if (!s.includes(p.anchor)) continue;
+        const m = p.re.exec(s); if (!m) continue;
+        const vars = m.slice(1);
+        if (!p.free && !(vars.every(v => v.length <= 40) && (vars.every(v => v === '') || vars[p.need](v => /\d/.test(v))))) continue;
+        let i = 0;
+        found = p.text.replace(/\{\}/g, () => { const v = vars[i++] ?? '', t = v.trim(), r = t && (look(t, depth + 1) ?? other(t)); return r ? v.replace(t, () => r) : v; });
+        break;
+      }
+      // Linhas compostas «a · b · c»: traduz-se cada parte.
+      if (found === null && s.includes(' · ')) {
+        const parts = s.split(' · '), done = parts.map(p => look(p, depth + 1) ?? other(p));
+        if (done.some((p, i) => p !== parts[i])) found = done.join(' · ');
+      }
+      if (cache.size > 4000) cache.clear();
+      cache.set(s, found); return found;
+    };
+    return s => look(s);
+  },
   text(node) {
     const raw = node.nodeValue, s = raw.trim(); if (!s) return;
     const t = I18n.look(s); if (!t) return;
@@ -267,9 +323,18 @@ const I18n = {
   init() {
     I18n.lang = I18n.detect(); document.documentElement.lang = { pt: 'pt-PT', 'pt-br': 'pt-BR', en: 'en', es: 'es', fr: 'fr', de: 'de' }[I18n.lang];
     document.addEventListener('change', e => { const s = e.target.closest?.('[data-lang-select]'); if (s) I18n.set(s.value); });
+    const slot = document.getElementById('auth-lang'); if (slot) slot.innerHTML = I18n.picker();
     if (I18n.lang === 'pt') return;
-    if (I18n.lang === 'pt-br') I18n.look = s => { const t = PtBr.convert(s); return t === s ? null : t; };
-    else { const i = I18N_COLUMNS.indexOf(I18n.lang), map = new Map(I18N_ROWS.filter(r => r[i]).map(r => [r[0], r[i]])); I18n.look = s => map.get(s) || null; }
+    if (I18n.lang === 'pt-br') {
+      // As ordens ao utilizador vêm escritas em lang-br.js; o resto resolve-se com as regras de vocabulário.
+      const phrases = I18n.dictionary(I18N_BR, PtBr.convert), done = new Set(I18N_BR.map(r => r[1]));
+      I18n.look = s => { if (done.has(s)) return null; const t = phrases(s) ?? PtBr.convert(s); return t === s ? null : t; };
+    } else {
+      // O inglês cobre o painel todo; espanhol, francês e alemão usam a sua coluna e, no resto, o inglês.
+      const own = I18N_COLUMNS.indexOf(I18n.lang), en = I18N_COLUMNS.indexOf('en');
+      const column = i => I18N_ROWS.filter(r => r[i]).map(r => [r[0], r[i]]);
+      I18n.look = I18n.dictionary([...I18N_EN, ...column(en), ...(own === en ? [] : column(own))]);
+    }
     let queue = new Set(), raf = 0;
     const watch = { childList: true, subtree: true, characterData: true, attributeFilter: I18N_ATTRS };
     const flush = () => {
@@ -283,7 +348,11 @@ const I18n = {
     });
     I18n.walk(document.body); I18n.obs.observe(document.body, watch);
   },
+  /** Lista de idiomas com a bandeira ao lado do nome. */
+  picker() {
+    return `<span class="lang-pick" translate="no">${flagIcon(I18n.lang)}<select data-lang-select aria-label="Language">${Object.entries(I18N_LANGS).map(([k, v]) => `<option value="${k}" data-flag="${k}" ${k === I18n.lang ? 'selected' : ''}>${v}</option>`).join('')}</select></span>`;
+  },
   /** Seletor de idioma para as Definições. */
-  field() { return `<label class="field">${esc(I18n.t('Idioma'))} · Language<select data-lang-select>${Object.entries(I18N_LANGS).map(([k, v]) => `<option value="${k}" ${k === I18n.lang ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="help">${esc(I18n.lang.startsWith('pt') ? 'Muda os textos do painel. A escolha fica guardada neste navegador.' : 'Changes the panel texts. Saved in this browser. Texts not yet translated stay in Portuguese.')}</span></label>`; },
+  field() { return `<label class="field">${esc(I18n.t('Idioma'))} · Language${I18n.picker()}<span class="help">${esc(I18n.lang === 'pt' ? 'Muda os textos do painel. A escolha fica guardada neste navegador.' : I18n.lang === 'pt-br' ? 'Muda os textos do painel. A escolha fica salva neste navegador.' : I18n.lang === 'en' ? 'Changes the panel texts. Saved in this browser.' : 'Changes the panel texts. Saved in this browser. Some texts appear in English.')}</span></label>`; },
 };
 I18n.init();

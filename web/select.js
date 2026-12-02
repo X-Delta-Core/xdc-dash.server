@@ -36,6 +36,7 @@ const SelectMenu = (() => {
       row.setAttribute('aria-selected', option.selected); row.disabled = option.disabled || option.parentElement.disabled === true;
       row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span></span>';
       row.lastChild.textContent = option.label || option.text || '—';
+      if (option.dataset.flag && typeof flagIcon === 'function') row.lastChild.insertAdjacentHTML('beforebegin', flagIcon(option.dataset.flag));
       list.appendChild(row);
     };
     for (const child of select.children) {

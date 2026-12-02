@@ -6,12 +6,14 @@ container nunca saem dele (o cliente MariaDB lê-as do ambiente do próprio cont
 auditoria, e eliminar uma tabela ou coluna faz primeiro um dump da tabela."""
 import csv
 import io
+import json
 import re
 import shutil
 import subprocess
 import time
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from . import store, system
@@ -21,6 +23,8 @@ KEY = re.compile(r'(postgresql|mariadb)(?:@([A-Za-z0-9][A-Za-z0-9_.-]{0,127}))?'
 NAME = re.compile(r'[^\x00-\x1f]{1,63}')
 NEW_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}')
 NULL = '\x02NULL'
+csv.field_size_limit(2 ** 31 - 1)      # uma célula pode ter megabytes (JSON, texto longo); o limite normal (128 KB) dava erro 500
+CELL_LIMIT = 4000                     # o navegador recebe só o início de uma célula grande; o resto pede-se à parte
 # cliente dentro do container: a palavra-passe de root vem do ambiente do container e não aparece em lado nenhum
 MARIADB_IN_CONTAINER = ('export MYSQL_PWD="${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}"; '
                         'c="$(command -v mariadb || command -v mysql)"; exec "$c" -uroot "$@"')
@@ -187,8 +191,19 @@ def target(key, database):
 def _safe(callback):
     try:
         return callback()
-    except RuntimeError as exc:
+    except (RuntimeError, csv.Error) as exc:
         raise HTTPException(400, str(exc))
+
+
+def clip(rows):
+    """Corta células muito grandes e diz quais foram: [linha, coluna, tamanho real]."""
+    clipped = []
+    for i, row in enumerate(rows):
+        for j, value in enumerate(row):
+            if value is not None and len(value) > CELL_LIMIT:
+                clipped.append([i, j, len(value)])
+                row[j] = value[:CELL_LIMIT]
+    return clipped
 
 
 def _records(t, sql):
@@ -273,7 +288,29 @@ def rows(key: str, db: str, table: str, schema: str = 'public', page: int = 0, s
     listing = ', '.join(t.ident(n) for n in names)
     _, data = _safe(lambda: t.query(f'SELECT {listing} FROM {ref}{where}{ordering} LIMIT {size} OFFSET {page * size}'))
     _, count = _safe(lambda: t.query(f'SELECT count(*) FROM {ref}{where}'))
-    return {'columns': columns, 'rows': data, 'total': int(count[0][0]) if count else 0, 'page': page, 'size': size, 'sort': order, 'dir': direction.lower()}
+    clipped = clip(data)
+    return {'columns': columns, 'rows': data, 'clipped': clipped, 'total': int(count[0][0]) if count else 0, 'page': page, 'size': size, 'sort': order, 'dir': direction.lower()}
+
+
+@router.get('/{key}/{db}/cell')
+def cell(key: str, db: str, table: str, column: str, pk: str, schema: str = 'public'):
+    """O conteúdo completo de uma célula grande, identificada pela chave primária (pk é um objeto JSON)."""
+    t = target(key, db)
+    columns = columns_of(t, schema, table)
+    primary = {c['name'] for c in columns if c['pk']}
+    try:
+        wanted = json.loads(pk)
+    except ValueError:
+        raise HTTPException(400, 'Chave inválida.')
+    if column not in {c['name'] for c in columns}:
+        raise HTTPException(404, 'Coluna não encontrada.')
+    if not primary or not isinstance(wanted, dict) or set(wanted) != primary or not all(isinstance(v, (str, int, float, bool)) for v in wanted.values()):
+        raise HTTPException(409, 'Para ler a célula completa a tabela precisa de chave primária.')
+    _, found = _safe(lambda: t.query(f'SELECT {t.ident(column)} FROM {t.table_ref(schema, table)} WHERE {_where(t, wanted)} LIMIT 1'))
+    if not found:
+        raise HTTPException(404, 'A linha já não existe.')
+    store.audit('db.cell.read', f'{key}/{db}.{table}.{column}')
+    return PlainTextResponse(found[0][0] or '', headers={'Content-Disposition': f'attachment; filename="{re.sub(r"[^A-Za-z0-9_-]", "_", column)[:40]}.txt"'})
 
 
 class Query(BaseModel):
@@ -291,7 +328,9 @@ def run_query(key: str, db: str, data: Query):
     else:
         columns, found = _safe(lambda: t.query(data.sql))
     store.audit('db.query.write' if data.write else 'db.query', f'{key}/{db}: {data.sql[:160]}')
-    return {'columns': columns, 'rows': found[:1000], 'ms': round((time.monotonic() - started) * 1000), 'truncated': len(found) > 1000}
+    shown = found[:1000]
+    clipped = clip(shown)
+    return {'columns': columns, 'rows': shown, 'clipped': clipped, 'ms': round((time.monotonic() - started) * 1000), 'truncated': len(found) > 1000}
 
 
 # ---------------------------------------------------------------- linhas

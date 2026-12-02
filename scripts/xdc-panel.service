@@ -17,9 +17,10 @@ TimeoutStopSec=45
 Nice=5
 IOSchedulingClass=best-effort
 IOSchedulingPriority=6
+# A memória tem folga porque o motor das cópias de segurança (restic) corre dentro deste serviço.
 CPUQuota=60%
-MemoryHigh=192M
-MemoryMax=384M
+MemoryHigh=384M
+MemoryMax=768M
 TasksMax=256
 LimitNOFILE=16384
 OOMScoreAdjust=-200

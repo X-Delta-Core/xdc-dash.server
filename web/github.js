@@ -56,6 +56,19 @@ const GithubLink = {
     });
   },
 
+  /** O ecrã do código: três passos, o código numa só linha (uma casa por carácter) que encolhe com a janela. */
+  deviceBody(flow) {
+    const code = String(flow.user_code), cells = [...code].map(c => c === '-' ? '<i></i>' : `<span>${esc(c)}</span>`).join('');
+    const link = `${flow.verification_uri}?user_code=${encodeURIComponent(code)}`;
+    return `<div class="gh-flow"><ol class="gh-steps">`
+      + `<li><b>1</b><div><strong>Copia o código</strong><small>Já está na área de transferência.</small></div></li>`
+      + `<li class="gh-code-row"><button type="button" class="gh-code mono" translate="no" data-copy="${esc(code)}" aria-label="Copiar o código ${esc(code)}" title="Clica para copiar">${cells}</button><button type="button" class="button sm" data-copy="${esc(code)}">${icon('copy')}Copiar código</button></li>`
+      + `<li><b>2</b><div><strong>Abre o GitHub</strong><small>Cola o código em github.com/login/device.</small></div></li>`
+      + `<li class="gh-open"><a class="button primary full" href="${esc(link)}" target="_blank" rel="noopener" data-copy="${esc(code)}">${icon('external')}Abrir o GitHub</a></li>`
+      + `<li><b>3</b><div><strong>Autoriza o acesso</strong><small>Esta janela fecha sozinha quando o GitHub confirmar.</small></div></li>`
+      + `</ol><div class="gh-wait" data-gh-status role="status">${icon('refresh')}<span>À espera da autorização…</span></div></div>`;
+  },
+
   /** Fluxo completo: escolhe o âmbito, mostra o código e espera pela autorização. Resolve com a credencial criada (ou null). */
   async login(opts = {}) {
     let s = await GithubLink.oauth(true);
@@ -72,7 +85,7 @@ const GithubLink = {
         try { flow = await post('/git/oauth/start', { scope }); } catch (err) { btn.disabled = false; btn.classList.remove('is-busy'); UI.toast(err.message, { type: 'error', title: 'GitHub' }); return; }
         const expires = Date.now() + flow.expires_in * 1000;
         copyText(flow.user_code, 'Código copiado. Cola-o no GitHub (Ctrl+V).');
-        h.setBody(`<div class="gh-flow"><p class="muted">1. Abre o GitHub e introduz este código:</p><div class="gh-code" aria-live="polite"><strong class="mono" data-copy="${esc(flow.user_code)}" role="button" tabindex="0" title="Clica para copiar">${esc(flow.user_code)}</strong><button type="button" class="button" data-copy="${esc(flow.user_code)}">${icon('copy')}Copiar código</button></div><a class="button primary full" href="${esc(flow.verification_uri)}?user_code=${encodeURIComponent(flow.user_code)}" target="_blank" rel="noopener" data-copy="${esc(flow.user_code)}">${icon('external')}Copiar e abrir github.com/login/device</a><p class="muted">2. Autoriza o acesso. Esta janela fecha sozinha quando o GitHub confirmar.</p><div class="gh-wait" data-gh-status>${icon('refresh')}<span>À espera da autorização…</span></div></div>`);
+        h.setBody(GithubLink.deviceBody(flow));
         h.setFooter('<button class="button" data-close>Cancelar</button>');
         const status = html => { const el = $('[data-gh-status]', h.el); if (el) el.innerHTML = html; };
         const tick = async () => {

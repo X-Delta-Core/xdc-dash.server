@@ -49,7 +49,9 @@ const App = {
     const renderId = ++App.renderId, content = $('#content');
     if (!samePage) content.innerHTML = H.skeleton();
     try {
-      const html = await Pages[page].render(ctx);
+      let html;
+      Net.instant = !opts.forced;
+      try { html = await Pages[page].render(ctx); } finally { Net.instant = false; }
       if (renderId !== App.renderId) return;
       const scroll = window.scrollY;
       if (samePage) patchInto(content, html); else { content.replaceChildren(); patchInto(content, html); }
@@ -57,6 +59,7 @@ const App = {
       UI.forgetTables(); UI.mountTables(content);
       Pages[page].mount?.(ctx, content);
       App.crumbFromTab(id);
+      if (ctx.state.crumb) setText('#breadcrumb strong', ctx.state.crumb);
       setText('#last-update', 'Atualizado às ' + new Date().toLocaleTimeString(LOCALE));
       if (!samePage && !opts.keepScroll) content.focus({ preventScroll: true });
       Notify.banner(); if (typeof Tour !== 'undefined' && !samePage) Tour.page();
@@ -95,7 +98,7 @@ const App = {
   showAuth(setup, info) {
     App.stopLive(); UI.closeAll();
     $('#shell').hidden = true; $('#auth').hidden = false; App.setupRequired = setup;
-    $('#setup-label').hidden = !setup; $('#setup-label input').required = setup; $('#auth-steps').hidden = !setup; $('#password-meter').hidden = !setup;
+    $('#setup-label').hidden = $('#setup-group').hidden = !setup; $('#setup-label input').required = setup; $('#confirm-label').hidden = !setup; $('#confirm-label input').required = setup; $('#auth-steps').hidden = !setup; $('#password-meter').hidden = !setup;
     setText('#auth-title', setup ? 'Vamos preparar o servidor' : 'Bem-vindo de volta');
     setText('#auth-description', setup ? 'Falta só criar a conta de administrador. Usa a chave de instalação que o instalador mostrou no terminal.' : 'Entra para gerir a tua infraestrutura.');
     setText('#auth-submit', setup ? 'Criar administrador' : 'Entrar no painel');
@@ -111,12 +114,11 @@ const App = {
         : info.secure ? `${icon('lock')}<span><strong>Ligação HTTPS</strong> cifrada</span>`
           : `${icon('warning')}<span><strong>Ligação direta sem HTTPS</strong> a palavra-passe viaja sem cifra; prefere o túnel SSH</span>`;
     }
-    setTimeout(() => $(setup ? '[name=setup_token]' : '[name=username]')?.focus(), 50);
+    setTimeout(() => $('#auth-form [name=username]')?.focus(), 50);
   },
   async enter() {
     $('#auth').hidden = true; $('#shell').hidden = false;
-    try { App.setLive(await api('/live')); } catch { }
-    try { App.history = await api('/metrics?hours=1'); } catch { }
+    try { await Promise.all([api('/live').then(d => App.setLive(d)), api('/metrics?hours=1').then(h => { App.history = h; })].map(p => p.catch(() => { }))); } catch { }
     await App.navigate(); App.startLive(); Tour.offer();
     clearInterval(App.clock); App.clock = setInterval(App.updateFreshness, 1000);
     clearInterval(App.jobTimer); App.jobTimer = setInterval(Jobs.poll, 5000); Jobs.poll();
@@ -205,7 +207,7 @@ const Notify = {
     const u = Notify.panelUpdate;
     if (!u || Notify.bannerHidden === u.sha) { host.hidden = true; host.innerHTML = ''; return; }
     host.hidden = false;
-    host.innerHTML = `<div class="update-banner">${icon('download')}<div class="grow2"><strong>Nova versão do painel disponível</strong><small>${esc(u.detail)}</small></div><a class="button sm" href="#settings/atualizacoes">Ver alterações</a><button class="button sm primary" data-action="panel-update" data-sha="${esc(u.sha)}">Atualizar</button><button class="icon-button" data-action="banner-hide" aria-label="Esconder até à próxima sessão">${icon('close')}</button></div>`;
+    host.innerHTML = `<div class="update-banner">${icon('download')}<div class="grow2"><strong>Nova versão do painel disponível</strong><small>${esc(u.detail)}</small></div><a class="button sm" href="#settings/atualizacoes">Ver alterações</a><button class="button sm primary" data-action="panel-update" data-sha="${esc(u.sha)}">Atualizar agora</button><button class="icon-button" data-action="banner-hide" aria-label="Esconder até à próxima sessão">${icon('close')}</button></div>`;
   },
   async center(tab = 'alertas') {
     const h = UI.dialog({ drawer: true, title: 'Notificações', eyebrow: 'Centro de atividade', icon: 'bell', body: H.skeleton() });
@@ -373,9 +375,10 @@ document.addEventListener('keydown', e => {
 Net.onUnauthorized = async () => { let info; try { info = await api('/auth/status'); } catch { } App.showAuth(false, info); };
 $('#auth-form').addEventListener('submit', async e => {
   e.preventDefault(); const form = e.target, btn = $('#auth-submit'), err = $('#auth-error');
-  if (!form.checkValidity()) { const bad = form.querySelector(':invalid'); err.textContent = bad.name === 'password' ? 'A palavra-passe deve ter pelo menos 12 caracteres.' : bad.name === 'username' ? 'O utilizador deve ter pelo menos 3 caracteres.' : 'Preenche o token de instalação.'; bad.focus(); return; }
+  if (!form.checkValidity()) { const bad = form.querySelector(':invalid'); err.textContent = bad.name === 'password' ? 'A palavra-passe deve ter pelo menos 12 caracteres.' : bad.name === 'username' ? 'O utilizador deve ter pelo menos 3 caracteres.' : bad.name === 'confirm' ? 'Repete a palavra-passe.' : bad.name === 'otp' ? 'Escreve o código de verificação.' : 'Preenche a chave de instalação.'; bad.focus(); return; }
+  if (App.setupRequired && form.elements.confirm.value !== form.elements.password.value) { err.textContent = 'As palavras-passe não coincidem.'; form.elements.confirm.focus(); return; }
   btn.classList.add('is-busy'); btn.disabled = true; err.textContent = '';
-  try { const data = Object.fromEntries(new FormData(form)); if (!App.setupRequired) delete data.setup_token; const auth = await post(App.setupRequired ? '/auth/setup' : '/auth/login', data); Net.csrf = auth.csrf; form.reset(); $('#otp-label').hidden = true; await App.enter(); }
+  try { const data = Object.fromEntries(new FormData(form)); delete data.confirm; if (App.setupRequired) data.lang = I18n.lang; else delete data.setup_token; const auth = await post(App.setupRequired ? '/auth/setup' : '/auth/login', data); Net.csrf = auth.csrf; form.reset(); $('#otp-label').hidden = true; await App.enter(); }
   catch (error) { err.textContent = error.message; if (error.data?.otp_required) { $('#otp-label').hidden = false; const o = $('#otp-label input'); o.required = true; o.focus(); } }
   finally { btn.classList.remove('is-busy'); btn.disabled = false; }
 });
@@ -390,7 +393,7 @@ $('#auth-form [name=password]').addEventListener('input', e => {
   meter.dataset.level = v ? s : ''; meter.querySelector('i').style.width = (v ? Math.max(8, s * 25) : 0) + '%';
   setText('#password-hint', !v ? 'Usa 12 ou mais caracteres.' : v.length < 12 ? `Faltam ${12 - v.length} caracteres.` : ['', 'Fraca: mistura letras, números e símbolos.', 'Razoável: junta símbolos ou aumenta o tamanho.', 'Boa.', 'Excelente.'][s]);
 });
-$('#toggle-password').onclick = () => { const i = $('#auth-form [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#toggle-password').innerHTML = icon(i.type === 'password' ? 'eye' : 'eye-off'); };
+$('#toggle-password').onclick = () => { const i = $('#auth-form [name=password]'); i.type = i.type === 'password' ? 'text' : 'password'; $('#auth-form [name=confirm]').type = i.type; $('#toggle-password').innerHTML = icon(i.type === 'password' ? 'eye' : 'eye-off'); };
 $('#logout').onclick = logout;
 $('#menu-toggle').onclick = () => App.openSidebar();
 /* a barra lateral vive recolhida a ícones; fixá-la mantém-na aberta e empurra o conteúdo */
@@ -398,6 +401,24 @@ const sidePin = on => { document.documentElement.classList.toggle('side-pinned',
 sidePin(localStorage.getItem('xdc-side') === 'pinned');
 $('#side-pin').onclick = () => { const on = !document.documentElement.classList.contains('side-pinned'); localStorage.setItem('xdc-side', on ? 'pinned' : 'rail'); sidePin(on); if (!on) $('#side-pin').blur(); };
 $('#scrim').onclick = () => App.closeSidebar();
+/* Abrir ao passar o rato: o espaço do conteúdo muda uma única vez e o movimento é feito com transform (fluido mesmo com muitos gráficos). */
+(() => {
+  const root = document.documentElement, side = $('#sidebar'), wrap = $('#main-wrap'), wide = matchMedia('(min-width: 861px)');
+  let timer = 0;
+  const set = on => {
+    if (root.classList.contains('side-open') === on) return;
+    const before = wrap.getBoundingClientRect().left;
+    root.classList.toggle('side-open', on);
+    const shift = before - wrap.getBoundingClientRect().left;
+    if (shift && wide.matches && !reduceMotion() && !root.classList.contains('lite')) wrap.animate([{ transform: `translateX(${shift}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.32,.72,0,1)' });
+  };
+  const plan = (on, delay) => { clearTimeout(timer); timer = setTimeout(() => set(on), delay); };
+  const keyboard = () => !!side.querySelector(':focus-visible');
+  side.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') plan(true, 30); });
+  side.addEventListener('pointerleave', () => { if (!keyboard()) plan(false, 90); });
+  side.addEventListener('focusin', () => { if (keyboard()) plan(true, 0); });
+  side.addEventListener('focusout', () => setTimeout(() => { if (!side.contains(document.activeElement) && !side.matches(':hover')) plan(false, 0); }));
+})();
 $('#command-search').onclick = commandPalette;
 $('#activity').onclick = () => Notify.center();
 window.addEventListener('hashchange', () => { if (!$('#shell').hidden) App.navigate(); });
@@ -410,6 +431,7 @@ window.addEventListener('offline', () => { App.connected = false; App.updateFres
   Brand.load();
   try {
     const auth = await api('/auth/status');
+    I18n.serverDefault(auth.lang);
     if (!auth.authenticated) { App.showAuth(auth.setup_required, auth); return; }
     Net.csrf = auth.csrf; await App.enter();
   } catch (e) { App.showAuth(false); $('#auth-error').textContent = 'Não foi possível ligar ao backend: ' + e.message; }

@@ -6,7 +6,7 @@
 
 ![Visão geral do painel](docs/screenshots/01-visao-geral.jpg)
 
-> **Estado: versão 0.7 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+> **Estado: versão 0.8.0 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
 
 ## Instalar (um comando)
 
@@ -74,7 +74,7 @@ O `--purge` apaga o painel, os dados, os sites e APIs que ele publicou (serviço
 | **APIs protegidas** | Gateway com chaves, âmbitos, limites e isolamento por utilizador. |
 | **Bases de dados** | PostgreSQL e MariaDB (no sistema ou no Docker): uma página por base com tabelas, dados editáveis, estrutura, desenho de tabelas, consola SQL, utilizadores, e backups agendados com retenção, cópia externa e restauro. |
 | **Containers e serviços** | Docker, stacks Compose, **catálogo de 16 containers** prontos a instalar, eliminação e limpeza; serviços systemd, catálogo e atualizações do sistema. |
-| **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e wildcard. Lê os domínios e certificados de proxies já instalados (Nginx, Nginx Proxy Manager, Traefik). |
+| **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e wildcard. Mostra e encaminha os domínios dos proxies já instalados (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban e uma **configuração recomendada** que analisa o servidor. |
 | **Consola** | Terminal real e navegador de ficheiros estilo SFTP. |
 | **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria e **idioma da interface** (Português de Portugal e do Brasil, English, Español, Français, Deutsch). |
@@ -85,7 +85,7 @@ Desenho inspirado nas orientações da Apple (vidro líquido na navegação, con
 
 ### Idiomas
 
-A interface existe em **português (Portugal e Brasil), inglês, espanhol, francês e alemão**. Muda em **Definições → Geral**; a escolha fica guardada no navegador e não pesa no servidor (a tradução é feita no navegador, a partir de uma tabela pequena). O que ainda não estiver traduzido aparece em português.
+A interface existe em **inglês (por omissão), português (Portugal e Brasil), espanhol, francês e alemão**. O instalador pergunta o idioma e cada pessoa pode mudar no ecrã de entrada ou em **Definições → Geral**; a escolha fica guardada no navegador. A tradução é feita no navegador. Inglês e português cobrem o painel todo; nos outros idiomas, o que ainda faltar aparece em inglês.
 
 ### Gráficos ao vivo
 
@@ -127,6 +127,32 @@ Um terminal completo no navegador (cores, `vim`, `htop`, histórico), com **copi
 O botão da bússola no topo abre um **tour completo**: o painel inteiro, cada página e subpágina e cada janela (assistentes, formulários, firewall, consola, log de operações), com destaque animado e explicação de cada botão, ícone e cor. Dentro de qualquer janela há um botão **?** que explica o que estás a ver.
 
 ![Tour guiado](docs/screenshots/12-tour.jpg)
+
+## Cópias de segurança
+
+Em **Definições → Backups** ligas um ou vários destinos, tudo a partir do painel:
+
+- **Nuvem:** em **Google Drive, Dropbox, OneDrive e Box** entras na página oficial do fornecedor e escolhes a pasta. Também há **MEGA, Amazon S3 e compatíveis, Backblaze B2, Nextcloud/WebDAV** e qualquer serviço do rclone.
+- **Outro disco:** o painel mostra os discos do servidor, monta o que escolheres (volta a montar em cada arranque) e deixa escolher a pasta. Nunca formata discos.
+- **Outro servidor:** por **SFTP**.
+
+Escolhes o que entra (bases de dados, volumes, sites, dados do painel e pastas), o horário e a retenção, ou fazes uma cópia na hora. Só vai o que mudou, comprimido e cifrado (restic). **Exporta a chave das cópias e guarda-a fora do servidor:** sem ela não há reposição. O painel não tem acesso a `/home` nem a `/root`.
+
+## Domínios, proxies e firewall
+
+Em **Domínios e SSL → Neste servidor** aparecem os domínios que o servidor já serve através de Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy ou túnel Cloudflare, com o destino, a pasta no servidor, o certificado e o estado do DNS. **Encaminhar domínio** liga um domínio a um container, a uma porta, a uma pasta ou a outro endereço, pelo Nginx do sistema ou pelo Nginx Proxy Manager (com a conta dele ligada; a palavra-passe fica cifrada). Apache, Caddy e Cloudflare Tunnel são só lidos.
+
+Em **Rede e firewall → Firewall**, «Quem pode aceder a cada serviço» mostra cada porta em uso e deixa abri-la a todos, só à rede local, só ao teu endereço ou fechá-la. O SSH e o teu acesso ao painel nunca são cortados. Portas publicadas pelo Docker passam por cima da firewall e são assinaladas.
+
+## Adaptação ao servidor
+
+Em **Servidor → Hardware** o painel mostra o que reconheceu (distribuição, máquina virtual ou física, Docker, proxy, firewall, sensores, monitor) e o que falta. Em Mac Intel com chip T2 (por exemplo o Mac mini 2018) é preciso, no macOS Recuperação, permitir o arranque externo e reduzir o Arranque seguro; o Wi-Fi, o Bluetooth, o som e as ventoinhas podem precisar do projeto [t2linux](https://t2linux.org). O instalador bloqueia a suspensão em computadores sem bateria.
+
+Se o servidor não tiver o IP público numa placa de rede (atrás de um router), o painel descobre-o com um pedido a `https://1.1.1.1/cdn-cgi/trace` para verificar o DNS. Define `XDC_NO_PUBLIC_LOOKUP=1` ou `XDC_PUBLIC_IPS` para o evitar.
+
+## Ecrã de estado no monitor do servidor
+
+Com um monitor ligado diretamente ao servidor aparece, em cada arranque e sem iniciar sessão, um ecrã inteiro com os gráficos de desempenho, saúde do sistema, discos, processos, sites e monitores, serviços, avisos e cópias. Sem ambiente gráfico ocupa o tty1 (`Alt+F2` abre o início de sessão); com ambiente gráfico usa o tty11 (`Ctrl+Alt+F1` ou `F2` volta ao ambiente gráfico). `sudo xdc-screen enable`, `disable` ou `status`; `enable window` abre antes uma janela depois de iniciar sessão; para instalar sem ele, `XDC_SCREEN=0`.
 
 ## Cópias do painel
 

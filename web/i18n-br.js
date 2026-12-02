@@ -20,9 +20,11 @@ const PtBr = (() => {
     ['o arranque', 'a inicialização'], ['do arranque', 'da inicialização'], ['no arranque', 'na inicialização'], ['ao arranque', 'à inicialização'],
     ['a monitorização', 'o monitoramento'], ['da monitorização', 'do monitoramento'],
     ['a utilização', 'o uso'], ['da utilização', 'do uso'], ['na utilização', 'no uso'],
+    ['liga as cópias de segurança', 'conecta os backups'], ['as cópias de segurança', 'os backups'], ['das cópias de segurança', 'dos backups'], ['nas cópias de segurança', 'nos backups'], ['a cópia de segurança', 'o backup'], ['da cópia de segurança', 'do backup'], ['uma cópia de segurança', 'um backup'], ['cópia de segurança', 'backup'], ['cópias de segurança', 'backups'], ['regista-o', 'registra-o'], ['regista-a', 'registra-a'], ['início de sessão', 'login'], ['à mão', 'manualmente'], ['partir o que', 'quebrar o que'],
+    ['carregar em', 'clicar em'], ['carrega no', 'clique no'], ['carrega na', 'clique na'], ['liga e desliga', 'liga e desliga'], ['desligar e ligar', 'desligar e ligar'],
     ['escolhe tu', 'você escolhe'], ['por omissão', 'por padrão'], ['em direto', 'ao vivo'], ['em falta', 'faltando'], ['à espera', 'aguardando'],
     ['terminar sessão', 'sair'], ['ligar ao git', 'conectar ao Git'], ['ligado ao git', 'conectado ao Git'], ['ligada ao git', 'conectada ao Git'],
-    ['ligados ao git', 'conectados ao Git'], ['ligadas ao git', 'conectadas ao Git'], ['instala-o', 'instale-o'], ['à espera da', 'aguardando a'], ['à espera do', 'aguardando o'], ['à espera de', 'aguardando'], ['iniciar sessão', 'entrar'], ['a pedido', 'sob demanda'], ['carrega em', 'clique em'],
+    ['ligados ao git', 'conectados ao Git'], ['ligadas ao git', 'conectadas ao Git'], ['instala-o', 'instale-o'], ['à espera da', 'aguardando a'], ['à espera do', 'aguardando o'], ['à espera de', 'aguardando'], ['iniciar sessão', 'entrar'], ['a pedido', 'sob demanda'], ['carrega em', 'clique em'], ['logo a seguir', 'logo em seguida'], ['de imediato', 'imediatamente'],
   ];
   const WORDS = {
     ficheiro: 'arquivo', ficheiros: 'arquivos', utilizador: 'usuário', utilizadores: 'usuários', 'palavra-passe': 'senha', 'palavras-passe': 'senhas',
@@ -44,8 +46,14 @@ const PtBr = (() => {
     arrancar: 'iniciar', arranca: 'inicia', arrancam: 'iniciam', arranque: 'inicialização', correr: 'rodar', corre: 'roda', correm: 'rodam',
     percentagem: 'porcentagem', quota: 'cota', quotas: 'cotas', fiável: 'confiável', alojado: 'hospedado', alojada: 'hospedada', email: 'e-mail', emails: 'e-mails',
     económico: 'econômico', anónimo: 'anônimo', eletrónico: 'eletrônico', autónomo: 'autônomo', género: 'gênero', bónus: 'bônus', prémio: 'prêmio', sítio: 'lugar', sítios: 'lugares',
-    gestor: 'gerenciador', recolha: 'coleta', libertar: 'liberar', liberta: 'libera', libertam: 'liberam', libertados: 'liberados', libertado: 'liberado', fornecedor: 'provedor', fornecedores: 'provedores', introduzir: 'inserir', acedes: 'acessa', voltares: 'voltar',
+    gestor: 'gerenciador', recolha: 'coleta', libertar: 'liberar', liberta: 'libera', libertam: 'liberam', libertados: 'liberados', libertado: 'liberado', fornecedor: 'provedor', fornecedores: 'provedores', introduzir: 'inserir', acedes: 'acessa',
+    gestão: 'gerenciamento', procurar: 'buscar', procura: 'busca', apagar: 'excluir', apaga: 'exclui', apagam: 'excluem', apagado: 'excluído', apagada: 'excluída', apagados: 'excluídos', apagadas: 'excluídas',
+    predefinido: 'padrão', predefinida: 'padrão', optimizar: 'otimizar', apanhar: 'capturar', apanha: 'captura', apanham: 'capturam',
+    ligar: 'conectar', ligado: 'conectado', ligada: 'conectada', ligados: 'conectados', ligadas: 'conectadas',
     // tratamento por «você»
+    poderes: 'poder', perderes: 'perder', ativares: 'ativar', carregares: 'carregar', desligares: 'desligar', enviares: 'enviar', atualizares: 'atualizar', ligares: 'conectar',
+    geres: 'gerencia', ficares: 'ficar', colares: 'colar', aceitares: 'aceitar', definires: 'definir', publicares: 'publicar', passares: 'passar', saberes: 'saber',
+    analisares: 'analisar', clicas: 'clica', abres: 'abre', envias: 'envia', ficas: 'fica', tentares: 'tentar', teres: 'ter', voltares: 'voltar', compraste: 'comprou', escreveste: 'digitou', perdeste: 'perdeu',
     teu: 'seu', teus: 'seus', tua: 'sua', tuas: 'suas', contigo: 'com você', ti: 'você', tu: 'você',
     podes: 'pode', tens: 'tem', queres: 'quer', precisas: 'precisa', vais: 'vai', estás: 'está', és: 'é', deves: 'deve', fazes: 'faz', usas: 'usa', escolhes: 'escolhe',
     vês: 'vê', sabes: 'sabe', perdes: 'perde', crias: 'cria', ficas: 'fica', consegues: 'consegue', quiseres: 'quiser', tiveres: 'tiver', fores: 'for', puderes: 'puder',
@@ -72,6 +80,8 @@ const PtBr = (() => {
       // «está a carregar» → «está carregando»; «A carregar…» → «Carregando…»
       .replace(/(?<![\p{L}])(está|estão|continua|continuam|fica|ficam|estiver) a (\p{L}+?)([aei])r(?![\p{L}])/giu, (m, aux, stem, v) => `${aux} ${gerund(stem, v)}`)
       .replace(/^A (?!partir)(\p{L}+?)([aei])r(?![\p{L}])(?=[^…]{0,80}(?:…|\.\.\.))/u, (m, stem, v) => keepCase('A', gerund(stem, v)))
+      // «não está instalado: a instalar…» → «…: instalando…»
+      .replace(/([:;] )a (?!partir|seguir)(\p{L}+?)([aei])r(?![\p{L}])(?=[^.]{0,80}(?:…|\.\.\.|que ))/gu, (m, lead, stem, v) => lead + gerund(stem, v))
       .replace(phraseRe, m => keepCase(m, phraseMap.get(m.toLowerCase())))
       .replace(wordRe, m => keepCase(m, WORDS[m.toLowerCase()]));
     if (cache.size > 4000) cache.clear();

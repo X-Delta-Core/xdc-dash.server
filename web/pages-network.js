@@ -6,19 +6,20 @@ const NET_TABS = [['resumo', 'Resumo', 'shield-check'], ['fw', 'Firewall', 'shie
 const FW_ACTION = { ALLOW: ['active', 'Permitir'], LIMIT: ['pending', 'Limitar'], DENY: ['failed', 'Negar'], DROP: ['failed', 'Negar'], REJECT: ['failed', 'Rejeitar'] };
 const FW_PRESETS = [['', 'Personalizado'], ['80/tcp', 'HTTP (80/tcp)'], ['443/tcp', 'HTTPS (443/tcp)'], ['22/tcp', 'SSH (22/tcp)'], ['3306/tcp', 'MySQL (3306/tcp)'], ['5432/tcp', 'PostgreSQL (5432/tcp)'], ['6379/tcp', 'Redis (6379/tcp)'], ['51820/udp', 'WireGuard (51820/udp)']];
 const FW_LEVEL = { critical: ['bad', 'Crítico'], warning: ['warn', 'Recomendado'], info: ['info', 'Opcional'] };
-const EXPOSURE = { public: ['warn', 'Pública'], docker: ['pending', 'Exposta pelo Docker'], local: ['ok', 'Local'] };
+const EXPOSURE = { tunnel: ['ok', 'Só por túnel'], public: ['warn', 'Pública'], docker: ['pending', 'Exposta pelo Docker'], local: ['ok', 'Local'] };
 
 Pages.network = {
   title: 'Rede e firewall',
   async render(ctx) {
     const tab = NET_TABS.some(t => t[0] === ctx.id) ? ctx.id : 'resumo';
+    const access = tab === 'fw' ? await api('/firewall/services', { force: true }).catch(() => null) : null;
     const [sys, fw, ports, recs, f2b, conn] = await Promise.all([
       api('/system'), api('/firewall', { force: true }), api('/ports'),
       api('/firewall/recommendations', { force: true }).catch(() => ({ recommendations: [], score: null })),
       api('/fail2ban', { force: true }).catch(() => ({ installed: false, jails: [] })),
       api('/connections', { force: true }).catch(() => ({ connections: [], total: 0, states: {}, external: 0, top_remotes: [] })),
     ]);
-    ctx.state = { tab, sys, fw, ports, recs, f2b, conn, showApplied: ctx.state.showApplied || false };
+    ctx.state = { tab, sys, fw, ports, recs, f2b, conn, access, showApplied: ctx.state.showApplied || false };
     return Pages.network.html(ctx);
   },
   html(ctx) {
@@ -44,6 +45,7 @@ Pages.network = {
         const st = ctx.state;
         [st.sys, st.ports] = await Promise.all([api('/system'), api('/ports', { force: true })]);
         [st.conn, st.f2b] = await Promise.all([api('/connections', { force: true }), api('/fail2ban', { force: true })]);
+        if (st.tab === 'fw') st.access = await api('/firewall/services', { force: true });
         patchInto($('#content'), Pages.network.html(ctx)); UI.mountTables($('#content'));
       } catch { }
     });
@@ -59,17 +61,18 @@ const NetTabs = {
     const todo = recs.recommendations.filter(r => !r.applied && r.op !== 'info').slice(0, 5);
     const states = Object.entries(conn.states || {}).sort((a, b) => b[1] - a[1]);
     const segs = states.slice(0, 4).map(([k, v], i) => ({ v, cls: ['k1', 'k2', 'k3', 'k4'][i], k }));
-    return `<div class="row-wrap"><section class="panel grow"><div class="panel-head"><div><h2>Tráfego de rede</h2><p>Entrada e saída do servidor · MB/s</p></div><div class="legend"><span><i></i>Entrada ${m ? fmt.rate(m.network.rx) : '—'}</span><span><i class="k2"></i>Saída ${m ? fmt.rate(m.network.tx) : '—'}</span></div></div><div class="chart-box">${Chart.lines([{ vals: rx, cls: 'k1', area: true, name: 'Entrada' }, { vals: tx, cls: 'k2', dash: true, name: 'Saída' }], { h: 150, cls: 'h-150', label: 'Tráfego de rede', times, format: 'rate' })}</div></section>`
+    return `<div class="row-wrap"><section class="panel grow"><div class="panel-head"><div><h2>Tráfego de rede</h2><p>Entrada e saída do servidor · MB/s</p></div><div class="legend"><span><i></i>Entrada ${m ? fmt.rate(m.network.rx) : '—'}</span><span><i class="k2"></i>Saída ${m ? fmt.rate(m.network.tx) : '—'}</span></div></div><div class="chart-box">${Chart.lines([{ vals: rx, cls: 'k1', area: true, name: 'Entrada' }, { vals: tx, cls: 'k2', dash: true, name: 'Saída' }], { h: 150, cls: 'h-150', label: 'Tráfego de rede', times, axis: true, format: 'rate' })}</div></section>`
       + `<section class="panel side-col pad stack"><h2>Estado das ligações TCP</h2>${segs.length ? `<div class="row">${Chart.donut(segs, 92, 12)}<div class="kv-list grow2">${states.slice(0, 5).map(([k, v]) => `<div><span>${esc(k)}</span><strong data-tween>${fmt.num(v)}</strong></div>`).join('')}</div></div>` : H.empty('Sem dados', 'Sem permissões para listar ligações.', 'transfer')}</section></div>`
       + `<div class="row-wrap"><section class="panel half"><div class="panel-head"><div><h2>${pending.length ? `${pending.length} ${pending.length === 1 ? 'ação recomendada' : 'ações recomendadas'}` : 'Configuração alinhada'}</h2><p>Análise automática das portas, serviços e política deste servidor</p></div><a class="section-link" href="#network/fw">Rever regras ${icon('chevron')}</a></div><div class="panel-body stack">${todo.length ? todo.map(r => `<div class="insight"><span class="tile sm ${FW_LEVEL[r.level][0]}">${icon(r.level === 'critical' ? 'warning' : r.op === 'install' ? 'download' : 'shield')}</span><div><h3>${esc(r.title)}</h3><p>${esc(r.detail)}</p></div></div>`).join('') + `<div class="row">${H.btn('Aplicar recomendações', 'fw-rec-open', 'shield-check', 'primary sm')}</div>` : H.empty('Tudo em ordem', 'A firewall está alinhada com os serviços detetados.', 'check-circle')}</div></section>`
       + `<section class="panel half"><div class="panel-head"><div><h2>Superfície exposta</h2><p>Portas acessíveis a partir da Internet</p></div><a class="section-link" href="#network/ports">Todas ${icon('chevron')}</a></div><div class="panel-body">${risky.length ? `<div class="exposure-list">${risky.map(p => `<div class="exposure ${DANGEROUS_PORTS[p.port] ? 'danger' : ''}"><strong class="mono">${p.port}<small>/${esc(p.proto.toLowerCase())}</small></strong><span class="truncate">${esc(p.process)}</span>${DANGEROUS_PORTS[p.port] ? badge('bad', DANGEROUS_PORTS[p.port]) : badge('warn', 'Pública')}</div>`).join('')}</div>` : H.empty('Nenhuma porta pública', 'Todos os serviços escutam apenas em localhost.', 'shield-check')}</div></section></div>`
       + `<div class="row-wrap"><section class="panel half"><div class="panel-head"><div><h2>Origens mais ativas</h2><p>Ligações externas estabelecidas agora</p></div><a class="section-link" href="#network/conn">Ver ligações ${icon('chevron')}</a></div><div class="panel-body stack">${conn.top_remotes.length ? conn.top_remotes.map(r => `<div><div class="resource-top"><strong class="mono">${esc(r.ip)}</strong><span>${r.count}</span></div>${H.bar(r.count / Math.max(1, conn.top_remotes[0].count) * 100)}</div>`).join('') : H.empty('Sem ligações externas', 'Não há clientes externos ligados neste momento.', 'transfer')}</div></section>`
       + `<section class="panel half"><div class="panel-head"><div><h2>Bloqueios recentes</h2><p>IPs banidos pelo Fail2ban</p></div><a class="section-link" href="#network/f2b">Gerir ${icon('chevron')}</a></div><div class="panel-body">${f2b.installed ? (f2b.jails.some(j => j.ips.length) ? `<div class="chips">${f2b.jails.flatMap(j => j.ips.map(ip => `<span class="chip mono">${esc(ip)}<span class="n">${esc(j.jail)}</span></span>`)).slice(0, 18).join('')}</div>` : H.empty('Sem IPs bloqueados', 'Nenhum IP está banido neste momento.', 'lock')) : H.empty('Fail2ban não instalado', 'Bloqueia automaticamente IPs com tentativas repetidas de login.', 'lock', H.btn('Instalar Fail2ban', 'install', 'download', 'sm', 'data-name="fail2ban"'))}</div></section></div>`;
   },
-  fw({ fw, recs }, pending) {
+  fw({ fw, recs, access }, pending) {
     if (!fw.engine) return `<section class="panel">${H.empty('Sem firewall instalada', fw.installable ? 'Instala uma firewall para filtrar as ligações de entrada. O painel gere UFW (Debian/Ubuntu) e firewalld (Fedora/RHEL).' : 'Este sistema não permite instalar uma firewall a partir do painel.', 'shield', fw.installable ? H.btn('Instalar firewall', 'fw-install', 'download', 'primary') : '')}</section>`;
     const rows = fw.rules.map(r => ({ ...r }));
     return (pending.length ? H.notice(`<strong>${pending.length} ${pending.length === 1 ? 'recomendação pendente' : 'recomendações pendentes'}.</strong> <button class="section-link" data-action="fw-rec-open">Rever e aplicar</button>`, pending.some(r => r.level === 'critical') ? 'danger' : 'warning', 'shield-check') : '')
+      + accessPanel(access)
       + `<div class="row-wrap"><section class="panel grow"><div class="panel-head"><div><h2>Regras ${esc(fw.engine === 'ufw' ? 'UFW' : 'firewalld')}</h2><p>${fw.engine === 'ufw' ? 'Validadas antes de aplicar; regras que cortem o SSH são recusadas.' : `Zona <strong>${esc(fw.zone || 'public')}</strong>${fw.zone_info?.interfaces?.length ? ' · ' + esc(fw.zone_info.interfaces.join(', ')) : ''}. As alterações são permanentes e recarregadas de imediato.`}</p></div>${badge(fw.active ? 'active' : 'inactive', fw.active ? 'Ativa' : 'Inativa')}</div>`
       + (rows.length ? UI.table({ id: 'fw', rows, search: rows.length > 8, footer: false, columns: [
         { key: 'n', label: '#', render: r => `<span class="num">${r.n}</span>` },
@@ -112,6 +115,27 @@ const NetTabs = {
 };
 const DANGEROUS_PORTS = { 3306: 'MySQL/MariaDB', 5432: 'PostgreSQL', 6379: 'Redis', 27017: 'MongoDB', 9200: 'Elasticsearch', 11211: 'Memcached', 2375: 'Docker API sem TLS', 5984: 'CouchDB', 15672: 'RabbitMQ' };
 
+const ACCESS = { all: ['warn', 'Qualquer pessoa'], open: ['warn', 'Aberta (firewall desligada)'], lan: ['ok', 'Só a rede local'], some: ['info', 'Endereços escolhidos'], none: ['ok', 'Fechada'], local: ['mute', 'Só o próprio servidor'], docker: ['pending', 'Aberta pelo Docker'] };
+function accessPanel(data) {
+  if (!data || !data.services.length) return '';
+  const outside = data.services.filter(s => s.access !== 'local'), inside = data.services.length - outside.length;
+  const control = s => {
+    if (s.locked) return `<small class="muted">${icon('lock')} Protegida</small>`;
+    if (s.access === 'docker') return `<a class="button tiny" href="#containers">${icon('box')}Ver container</a>`;
+    if (s.access === 'local') return '<small class="muted">Escuta só em 127.0.0.1</small>';
+    return `<button class="button tiny" data-action="fw-access" data-port="${s.port}" data-proto="${s.proto}" data-name="${esc(s.name)}" data-now="${s.access}">${icon('settings')}Alterar acesso</button>`;
+  };
+  return `<section class="panel"><div class="panel-head"><div><h2>Quem pode aceder a cada serviço</h2><p>Cada porta em uso e quem lhe chega.${data.networks.length ? ` Rede local: <code>${esc(data.networks.join(', '))}</code>.` : ''}${inside ? ` ${inside} serviço(s) só respondem dentro do servidor.` : ''}</p></div><span class="count">${outside.length}</span></div>`
+    + (outside.length ? UI.table({ id: 'fw-access', rows: outside, search: outside.length > 8, footer: false, columns: [
+      { key: 'name', label: 'Serviço', render: s => `<span class="table-name">${H.tile(s.container ? 'box' : 'globe', ACCESS[s.access][0] === 'warn' ? 'warn' : 'info', 'sm')}<span><strong translate="no">${esc(s.name)}</strong><small translate="no">${esc(s.process)}</small></span></span>` },
+      { key: 'port', label: 'Porta', render: s => `<strong class="mono">${s.port}</strong><small>/${esc(s.proto)}</small>` },
+      { key: 'access', label: 'Acesso', render: s => badge(ACCESS[s.access][0], ACCESS[s.access][1]) },
+      { label: '', sort: false, align: 'right', render: control },
+    ] }) : `<div class="panel-body">${H.empty('Nada acessível de fora', 'Todos os serviços respondem apenas dentro do servidor.', 'shield-check')}</div>`)
+    + (data.services.some(s => s.access === 'docker') ? `<div class="panel-body">${H.notice('As portas abertas pelo Docker passam por cima da firewall. Para as fechar, publica-as no Compose como <code>127.0.0.1:PORTA:PORTA</code> e expõe a aplicação através do proxy (Domínios → Encaminhar domínio).', 'warning')}</div>` : '')
+    + '</section>';
+}
+
 const FwRec = {
   row(r) {
     const tone = FW_LEVEL[r.level][0], locked = r.applied || r.op === 'info';
@@ -130,6 +154,21 @@ const FwRec = {
   },
 };
 Object.assign(ACTIONS, {
+  'fw-access': el => {
+    const { port, proto, name, now } = el.dataset, data = App.ctx.state.access;
+    UI.form({
+      title: 'Acesso a ' + name, eyebrow: `${port}/${proto}`, icon: 'shield', submitLabel: 'Aplicar',
+      values: { access: ['lan', 'none'].includes(now) ? now : 'all' },
+      fields: [{ name: 'access', label: 'Quem pode aceder', type: 'choice', wide: true, options: [
+        { value: 'all', label: 'Qualquer pessoa', description: 'Internet e rede local' },
+        { value: 'lan', label: 'Só a rede local', description: data.networks.join(', ') || 'rede de casa ou do escritório' },
+        { value: 'me', label: 'Só o meu endereço', description: data.your_ip },
+        { value: 'none', label: 'Ninguém de fora', description: 'Só o próprio servidor' },
+      ] }],
+      intro: data.active ? '' : H.notice('A firewall está desligada: a regra fica guardada e passa a valer quando a ativares.', 'warning'),
+      async onSubmit(v) { const r = await post('/firewall/access', { port: Number(port), proto, access: v.access }); Jobs.track(r.job_id, 'Acesso à porta ' + port); UI.toast('Alteração enviada.', { type: 'success' }); App.refreshSoon(); },
+    });
+  },
   'fw-rec-open': () => FwRec.open(),
   'fw-install': () => { const pkg = App.ctx.state.fw.installable && /fedora|rhel|rocky|alma|centos/i.test(App.ctx.state.sys.host.os) ? 'firewalld' : 'ufw'; operation({ title: 'Instalar ' + pkg, icon: 'download', message: `O gestor de pacotes instala a firewall ${pkg}. Fica inativa até a ativares, e o SSH é garantido primeiro.`, confirmLabel: 'Instalar', request: () => post('/packages/' + pkg) }); },
   'fw-add': el => {

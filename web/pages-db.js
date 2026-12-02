@@ -177,10 +177,11 @@ function dbRowSheet(index) {
   const writable = isNew || keyed;
   const field = (c, i) => {
     const value = row ? row[i] : null, long = value != null && (String(value).length > 80 || /json|text/i.test(c.type));
-    const locked = !writable || (!isNew && c.pk);
+    const cut = row && (data.clipped || []).find(x => x[0] === index && x[1] === i);
+    const locked = !writable || (!isNew && c.pk) || !!cut;
     const placeholder = isNew ? (c.auto || c.default != null ? 'automático' : c.nullable ? 'NULL' : 'obrigatório') : value == null ? 'NULL' : '';
     const attrs = `data-col="${i}" ${locked ? 'readonly' : ''} placeholder="${placeholder}" spellcheck="false"`;
-    return `<div class="field wide db-field"><span class="field-label"><span>${c.pk ? icon('key') : ''}${esc(c.name)}${isNew && !c.nullable && !c.auto && c.default == null ? '<span class="req">*</span>' : ''}</span><small class="faint">${esc(c.type)}</small></span>${long ? `<textarea class="mono" rows="4" ${attrs}>${esc(value ?? '')}</textarea>` : `<input class="mono" value="${esc(value ?? '')}" ${attrs}>`}${writable && !locked && c.nullable && !isNew ? `<label class="check db-nullbox"><input type="checkbox" data-null="${i}" ${value == null ? 'checked' : ''}><span>NULL</span></label>` : ''}</div>`;
+    return `<div class="field wide db-field"><span class="field-label"><span>${c.pk ? icon('key') : ''}${esc(c.name)}${isNew && !c.nullable && !c.auto && c.default == null ? '<span class="req">*</span>' : ''}</span><small class="faint">${esc(c.type)}</small></span>${long ? `<textarea class="mono" rows="4" ${attrs}>${esc(value ?? '')}</textarea>` : `<input class="mono" value="${esc(value ?? '')}" ${attrs}>`}${writable && !locked && c.nullable && !isNew ? `<label class="check db-nullbox"><input type="checkbox" data-null="${i}" ${value == null ? 'checked' : ''}><span>NULL</span></label>` : ''}${cut ? `<span class="help">Valor grande (${fmt.num(cut[2])} caracteres): aparece só o início e fica protegido contra alterações.${keyed ? ` <a class="section-link" href="/api${Db.api('/cell?' + Db.q({ table: table.name, schema: table.schema, column: c.name, pk: JSON.stringify(Object.fromEntries(data.columns.map((x, n) => [x.name, row[n]]).filter((_, n) => data.columns[n].pk))) }))}" download>Descarregar completo ${icon('download')}</a>` : ''}</span>` : ''}</div>`;
   };
   const h = UI.dialog({ drawer: true, size: 'lg', icon: isNew ? 'plus' : 'edit', eyebrow: table.name, title: isNew ? 'Nova linha' : writable ? 'Editar linha' : 'Ver linha', body: `<p class="form-error" hidden></p><div class="form-grid">${data.columns.map(field).join('')}</div>`,
     footer: `${keyed ? `<button type="button" class="button danger left" data-remove>${icon('trash')}Eliminar linha</button>` : ''}<button type="button" class="button" data-close>${writable ? 'Cancelar' : 'Fechar'}</button>${writable ? `<button type="button" class="button primary" data-save>${isNew ? 'Inserir' : 'Guardar'}</button>` : ''}` });
@@ -201,7 +202,7 @@ function dbRowSheet(index) {
     data.columns.forEach((c, i) => {
       const input = h.el.querySelector(`[data-col="${i}"]`), isNull = h.el.querySelector(`[data-null="${i}"]`)?.checked;
       if (isNew) { if (input.value !== '') values[c.name] = input.value; return; }
-      if (c.pk) return;
+      if (c.pk || input.readOnly) return;   // as células cortadas nunca são regravadas
       const next = isNull ? null : input.value;
       if (next !== row[i] && !(row[i] == null && next === '')) values[c.name] = next;
     });

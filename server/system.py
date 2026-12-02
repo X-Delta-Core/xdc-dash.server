@@ -20,11 +20,13 @@ CUSTOM_UNITS = Path('/etc/systemd/system')  # serviços criados pelo administrad
 OUTPUT_LIMIT = 8_000_000   # saída lida para análise; os registos e as mensagens de erro são encurtados à parte
 ERROR_TAIL = 24_000
 # programa que prova que o componente existe, mesmo instalado por outra via (ex.: docker-ce em vez de docker.io)
-BINARIES = {'nginx': ('nginx',), 'postgresql': ('psql', 'pg_ctlcluster'), 'mariadb': ('mariadbd', 'mysqld'), 'redis': ('redis-server',), 'certbot': ('certbot',),
+BINARIES = {'restic': ('restic',), 'rclone': ('rclone',), 'nginx': ('nginx',), 'postgresql': ('psql', 'pg_ctlcluster'), 'mariadb': ('mariadbd', 'mysqld'), 'redis': ('redis-server',), 'certbot': ('certbot',),
             'fail2ban': ('fail2ban-client',), 'ufw': ('ufw',), 'nodejs': ('node',), 'docker': ('docker',), 'composer': ('composer',), 'php': ('php',), 'build-tools': ('gcc',)}
 # componentes que o painel pode remover (nunca o python3, as ferramentas de base nem o venv do próprio painel)
-REMOVABLE = {'nginx', 'postgresql', 'mariadb', 'redis', 'certbot', 'certbot-cloudflare', 'fail2ban', 'ufw', 'nodejs', 'docker', 'composer', 'php'}
+REMOVABLE = {'restic', 'rclone', 'nginx', 'postgresql', 'mariadb', 'redis', 'certbot', 'certbot-cloudflare', 'fail2ban', 'ufw', 'nodejs', 'docker', 'composer', 'php'}
 PACKAGES = {
+    'restic': {k: ['restic'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
+    'rclone': {k: ['rclone'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
     'nginx': {'apt-get': ['nginx'], 'dnf': ['nginx'], 'apk': ['nginx'], 'pacman': ['nginx']},
     'postgresql': {'apt-get': ['postgresql', 'postgresql-client'], 'dnf': ['postgresql-server'], 'apk': ['postgresql', 'postgresql-client'], 'pacman': ['postgresql']},
     'mariadb': {'apt-get': ['mariadb-server'], 'dnf': ['mariadb-server'], 'apk': ['mariadb', 'mariadb-client'], 'pacman': ['mariadb']},
@@ -116,11 +118,29 @@ _process_users = {}
 _process_cpu = {}
 
 
+VIRTUAL_NICS = ('lo', 'veth', 'docker', 'br-', 'virbr', 'vnet', 'tap', 'tun', 'wg', 'ifb', 'cni', 'flannel', 'cali', 'kube', 'podman', 'loopback')
+
+
+def is_virtual_nic(name):
+    low = name.lower()
+    return low == 'lo' or low.startswith(VIRTUAL_NICS[1:])
+
+
+def net_totals():
+    """Bytes das placas reais. Somar lo, veth e pontes do Docker contava o mesmo tráfego várias vezes."""
+    per = _safe(lambda: psutil.net_io_counters(pernic=True), {}) or {}
+    real = [c for n, c in per.items() if not is_virtual_nic(n)] or [c for n, c in per.items() if n.lower() != 'lo']
+    return NetTotals(sum(c.bytes_recv for c in real), sum(c.bytes_sent for c in real))
+
+
+NetTotals = collections.namedtuple('NetTotals', 'bytes_recv bytes_sent')
+
+
 def sample():
     global previous_net, previous_io
     now = time.time()
     vm, swap = psutil.virtual_memory(), psutil.swap_memory()
-    net, io = psutil.net_io_counters(), psutil.disk_io_counters()
+    net, io = net_totals(), psutil.disk_io_counters()
     disk = psutil.disk_usage('/' if LINUX else Path.cwd().anchor)
     network = {'rx': 0, 'tx': 0, 'received': net.bytes_recv, 'sent': net.bytes_sent}
     disk_io = {'read': 0, 'write': 0}
@@ -275,7 +295,7 @@ def _read_details():
                            'received': c.bytes_recv, 'sent': c.bytes_sent, 'rx': rx, 'tx': tx,
                            'errors': c.errin + c.errout, 'drops': c.dropin + c.dropout})
     _previous_nics = (now, counters)
-    interfaces.sort(key=lambda i: (not i['up'], -(i['received'] + i['sent'])))
+    interfaces.sort(key=lambda i: (is_virtual_nic(i['name']), not i['up'], -(i['received'] + i['sent'])))
     global _previous_disks
     disk_counters = _safe(lambda: psutil.disk_io_counters(perdisk=True), {}) or {}
     disk_io = []

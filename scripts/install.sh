@@ -7,7 +7,7 @@
 #   Repositório privado:   curl -fsSL … | sudo XDC_GITHUB_TOKEN=github_pat_… bash
 #   Remover o painel:      sudo bash scripts/install.sh --uninstall [--purge]
 #
-# Variáveis: XDC_REPO, XDC_BRANCH, XDC_COMMIT (fixa um commit), XDC_GITHUB_TOKEN, XDC_PORT, XDC_TUNE=0 (sem otimizações do sistema).
+# Variáveis: XDC_SCREEN=0 (sem ecrã de estado no monitor), XDC_LANG (en|pt|pt-br|es|fr|de; por omissão en, perguntado na primeira instalação), XDC_REPO, XDC_BRANCH, XDC_COMMIT (fixa um commit), XDC_GITHUB_TOKEN, XDC_PORT, XDC_TUNE=0 (sem otimizações do sistema).
 # Não instala nem substitui servidores web; os dados ficam em /var/lib/xdc-panel e nunca são tocados numa atualização.
 set -euo pipefail
 
@@ -20,9 +20,33 @@ BRANCH=${XDC_BRANCH:-main}
 say()  { printf '\033[1;34m▸\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+# m 'texto em inglês' 'texto em português': as mensagens do instalador seguem o idioma escolhido.
+m()    { if [[ ${UI_LANG:-en} == pt* ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
-[[ $(id -u) -eq 0 ]] || die 'Executa com sudo.'
-[[ -d /run/systemd/system ]] || die 'O XDC Control precisa de Linux com systemd.'
+# Primeira instalação: pergunta o idioma (inglês por omissão). Numa atualização mantém o que estava.
+choose_language() {
+    local answer='' wanted=${XDC_LANG:-}
+    if [[ -f $ENV_FILE ]]; then
+        UI_LANG=$(grep -s '^XDC_LANG=' "$ENV_FILE" | cut -d= -f2 || true); UI_LANG=${UI_LANG:-pt}  # instalações anteriores à escolha eram em português
+        return 0
+    fi
+    # com «curl | sudo bash» a entrada normal é o próprio script: a pergunta lê do terminal
+    if [[ -z $wanted ]] && (: </dev/tty) 2>/dev/null; then
+        {
+            printf '\n  Choose the panel language:\n\n'
+            printf '    1) English (default)\n    2) Português (Portugal)\n    3) Português (Brasil)\n'
+            printf '    4) Español\n    5) Français\n    6) Deutsch\n\n  Language [1]: '
+        } >/dev/tty
+        read -r -t 60 answer </dev/tty || { answer=''; printf '\n' >/dev/tty; }
+    fi
+    case ${wanted:-$answer} in
+        2|pt) UI_LANG=pt ;; 3|pt-br|pt_BR) UI_LANG=pt-br ;; 4|es) UI_LANG=es ;; 5|fr) UI_LANG=fr ;; 6|de) UI_LANG=de ;;
+        *) UI_LANG=en ;;
+    esac
+}
+
+[[ $(id -u) -eq 0 ]] || die 'Run with sudo. / Executa com sudo.'
+[[ -d /run/systemd/system ]] || die 'XDC Control needs Linux with systemd. / Precisa de Linux com systemd.'
 
 if [[ ${1:-} == --uninstall ]]; then
     # corre a partir de uma cópia: o próprio script vive em /opt/xdc-panel, que vai ser apagado
@@ -32,6 +56,8 @@ if [[ ${1:-} == --uninstall ]]; then
     PURGE=0; [[ ${2:-} == --purge ]] && PURGE=1
     CONSOLE=$(grep -s '^XDC_CONSOLE_USER=' "$ENV_FILE" | cut -d= -f2 || true); CONSOLE=${CONSOLE:-xdcadmin}  # sem painel instalado o grep falha: não pode parar o script
     say 'A parar e a remover o painel…'
+    if [[ -x /usr/local/bin/xdc-screen ]]; then /usr/local/bin/xdc-screen disable >/dev/null 2>&1 || true; fi
+    rm -f /usr/local/bin/xdc-screen
     systemctl disable --now xdc-panel 2>/dev/null || true
     rm -f /etc/systemd/system/xdc-panel.service
     rm -rf "$TARGET"
@@ -73,14 +99,36 @@ if [[ ${1:-} == --uninstall ]]; then
     exit 0
 fi
 
+# ---------------------------------------------------------------- idioma
+choose_language
+
 # ---------------------------------------------------------------- dependências
-say 'A preparar o sistema…'
+say "$(m 'Preparing the system…' 'A preparar o sistema…')"
 export DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
 if command -v apt-get >/dev/null;   then apt-get update -qq && apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates cron >/dev/null
 elif command -v dnf >/dev/null;     then dnf install -y -q python3 python3-pip git curl ca-certificates shadow-utils cronie
 elif command -v pacman >/dev/null;  then pacman -S --needed --noconfirm python python-pip git curl ca-certificates
 elif command -v apk >/dev/null;     then apk add --no-cache python3 py3-pip git curl ca-certificates shadow
 else die 'Distribuição não suportada. Instala Python 3.11+, venv, pip, git e curl e volta a executar.'; fi
+# motor das cópias de segurança: opcional, o painel também os instala em Definições → Backups
+for tool in restic rclone; do
+    command -v "$tool" >/dev/null 2>&1 && continue
+    if command -v apt-get >/dev/null; then apt-get install -y -qq "$tool" >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null;   then dnf install -y -q "$tool" >/dev/null 2>&1 || true
+    elif command -v pacman >/dev/null; then pacman -S --needed --noconfirm "$tool" >/dev/null 2>&1 || true
+    elif command -v apk >/dev/null;   then apk add --no-cache "$tool" >/dev/null 2>&1 || true; fi
+done
+# sensores de temperatura e saúde dos discos: opcionais; numa máquina virtual não há nada para ler
+if ! systemd-detect-virt --quiet 2>/dev/null; then
+    for tool in sensors smartctl; do
+        command -v "$tool" >/dev/null 2>&1 && continue
+        if [[ $tool == smartctl ]]; then pkg=smartmontools; else pkg=lm-sensors; fi
+        if command -v apt-get >/dev/null; then apt-get install -y -qq --no-install-recommends "$pkg" >/dev/null 2>&1 || true
+        elif command -v dnf >/dev/null;   then dnf install -y -q "${pkg/lm-sensors/lm_sensors}" >/dev/null 2>&1 || true
+        elif command -v pacman >/dev/null; then pacman -S --needed --noconfirm "${pkg/lm-sensors/lm_sensors}" >/dev/null 2>&1 || true
+        elif command -v apk >/dev/null;   then apk add --no-cache "${pkg/lm-sensors/lm_sensors}" >/dev/null 2>&1 || true; fi
+    done
+fi
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || die "Python 3.11 ou superior é necessário (encontrado: $(python3 -V 2>&1))."
 
 # ---------------------------------------------------------------- código
@@ -89,7 +137,7 @@ if [[ -f "$SCRIPT_DIR/../server/app.py" ]]; then
     SOURCE=$(cd -- "$SCRIPT_DIR/.." && pwd)
 else
     SOURCE=$(mktemp -d /tmp/xdc-src.XXXXXX); trap 'rm -rf "$SOURCE"' EXIT
-    say "A obter ${REPO#https://github.com/} (${BRANCH})…"
+    say "$(m 'Fetching' 'A obter') ${REPO#https://github.com/} (${BRANCH})…"
     GIT=(git clone --quiet --depth 1 --branch "$BRANCH" -- "$REPO" "$SOURCE")
     if [[ -n ${XDC_GITHUB_TOKEN:-} ]]; then
         AUTH=$(printf 'x-access-token:%s' "$XDC_GITHUB_TOKEN" | base64 -w0)
@@ -127,7 +175,7 @@ if [[ -n "$COMMIT" ]]; then echo "$COMMIT" > "$TARGET/.xdc-commit"; else rm -f "
 find "$TARGET" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
 # ---------------------------------------------------------------- Python
-say 'A instalar dependências Python (cerca de 30 MB)…'
+say "$(m 'Installing Python dependencies (about 30 MB)…' 'A instalar dependências Python (cerca de 30 MB)…')"
 [[ -x "$TARGET/.venv/bin/python" ]] || python3 -m venv "$TARGET/.venv"
 "$TARGET/.venv/bin/python" -m pip install -q --no-cache-dir -r "$TARGET/requirements.txt"
 if ! (cd "$TARGET" && XDC_DATA="$DATA" "$TARGET/.venv/bin/python" -c 'import server.app'); then
@@ -142,7 +190,7 @@ fi
 # Conta Linux própria para o terminal do painel: administrador (sudo), sem palavra-passe e sem chave SSH, por isso só serve para a consola.
 CONSOLE_USER=${XDC_CONSOLE_USER:-xdcadmin}
 if ! id "$CONSOLE_USER" >/dev/null 2>&1; then
-    say "A criar a conta da consola ($CONSOLE_USER)…"
+    say "$(m 'Creating the console account' 'A criar a conta da consola') ($CONSOLE_USER)…"
     useradd --create-home --shell /bin/bash --comment 'XDC Control consola' "$CONSOLE_USER"
 fi
 passwd -l "$CONSOLE_USER" >/dev/null 2>&1 || true
@@ -166,6 +214,8 @@ PYTHONOPTIMIZE=1
 PYTHONDONTWRITEBYTECODE=0
 MALLOC_ARENA_MAX=2
 XDC_CONSOLE_USER=$CONSOLE_USER
+# Idioma por omissão do painel e do ecrã do servidor (en, pt, pt-br, es, fr, de)
+XDC_LANG=$UI_LANG
 # XDC_PUBLIC_IPS=203.0.113.10             (se o IP público não for detetado, p.ex. atrás de NAT)
 # XDC_BROWSE_ROOTS=/srv:/var/www:/opt      (pastas visíveis no explorador do painel)
 # Atrás de HTTPS: XDC_ORIGIN=https://painel.exemplo.pt e XDC_SECURE_COOKIE=1
@@ -180,12 +230,12 @@ systemctl enable xdc-panel >/dev/null 2>&1
 
 # ---------------------------------------------------------------- otimizações do sistema (revertíveis no painel: Servidor → Ajustes)
 if [[ ${XDC_TUNE:-1} != 0 ]]; then
-    say 'A aplicar as otimizações seguras do servidor…'
+    say "$(m 'Applying the safe server optimisations…' 'A aplicar as otimizações seguras do servidor…')"
     (set -a; . $ENV_FILE; set +a; cd "$TARGET" && "$TARGET/.venv/bin/python" -m server.hardware --apply-safe) || echo '  (otimizações ignoradas; aplica-as depois em Servidor → Ajustes)'
 fi
 
 # ---------------------------------------------------------------- arranque e verificação
-say 'A iniciar o serviço…'
+say "$(m 'Starting the service…' 'A iniciar o serviço…')"
 systemctl restart xdc-panel
 PORT=$(grep -E '^XDC_PORT=' $ENV_FILE | cut -d= -f2); PORT=${PORT:-8095}
 for _ in $(seq 1 30); do
@@ -196,8 +246,18 @@ if [[ -z ${READY:-} ]]; then
     journalctl -u xdc-panel -n 25 --no-pager || true
     die 'O painel não respondeu em 30 s. Consulta: journalctl -u xdc-panel'
 fi
+# ---------------------------------------------------------------- ecrã de estado no monitor do servidor
+install -m 755 "$TARGET/scripts/xdc-screen" /usr/local/bin/xdc-screen
+    # letras grandes para a consola em monitores grandes (opcional)
+    if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq console-setup-linux fonts-terminus >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y -q terminus-fonts-console >/dev/null 2>&1 || true
+    elif command -v pacman >/dev/null 2>&1; then pacman -S --needed --noconfirm terminus-font >/dev/null 2>&1 || true; fi
+if [[ ${XDC_SCREEN:-1} != 0 ]]; then
+    say "$(m 'Setting up the status screen for the server monitor…' 'A preparar o ecrã de estado do monitor do servidor…')"
+    /usr/local/bin/xdc-screen enable || echo "  $(m '(screen not enabled; try later: sudo xdc-screen enable)' '(ecrã não ativado; tenta depois: sudo xdc-screen enable)')"
+fi
 if [[ -n ${XDC_GITHUB_TOKEN:-} ]]; then
-    say 'A guardar o token para as atualizações futuras (cifrado no servidor)…'
+    say "$(m 'Saving the token for future updates (encrypted on the server)…' 'A guardar o token para as atualizações futuras (cifrado no servidor)…')"
     (set -a; . $ENV_FILE; set +a; cd "$TARGET" && XDC_GITHUB_TOKEN="$XDC_GITHUB_TOKEN" XDC_REPO="$REPO" XDC_BRANCH="$BRANCH" "$TARGET/.venv/bin/python" -m server.bootstrap) \
         || echo '  (token não guardado; liga a conta em Definições → GitHub e escolhe-a em Atualizações do painel)'
 fi
@@ -212,6 +272,39 @@ SSH_PORT=$( (sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null) | awk '$1 == 
 SSH_OPT=''; if [[ $SSH_PORT != 22 ]]; then SSH_OPT=" -p $SSH_PORT"; fi
 G='\033[1;32m'; B='\033[1;34m'; D='\033[2m'; W='\033[1m'; N='\033[0m'
 line() { printf '  %b\n' "$*"; }
+
+if [[ $UI_LANG != pt* ]]; then
+    echo
+    printf '%b\n' "${G}  ╔══════════════════════════════════════════════════════════════════╗${N}"
+    printf '%b\n' "${G}  ║   ✓  ALL SET — DASHBOARD RUNNING                                 ║${N}"
+    printf '%b\n' "${G}  ╚══════════════════════════════════════════════════════════════════╝${N}"
+    PANEL_VERSION=$(sed -n "s/^VERSION = '\(.*\)'.*/\1/p" "$TARGET/server/app.py" | head -n 1 || true)
+    line "XDC Control${PANEL_VERSION:+ v$PANEL_VERSION}${COMMIT:+ (${COMMIT:0:7})} is running on this server."
+    echo
+    line "${W}How to open the dashboard${N} ${D}(port forwarding — the panel only opens through an SSH tunnel)${N}"
+    echo
+    line "${B}1.${N} On ${W}your computer${N} (not on this server) open a terminal and run:"
+    line "     ${W}ssh -L $PORT:127.0.0.1:$PORT${SSH_OPT} $SSH_USER@$SERVER_IP${N}"
+    line "   ${D}Keep that window open while you use the panel.${N}"
+    echo
+    line "${B}2.${N} Open in your computer's browser:"
+    line "     ${W}http://127.0.0.1:$PORT${N}"
+    echo
+    if [[ -f $DATA/setup-token ]]; then
+        line "${B}3.${N} On the setup screen paste this installation key and create the administrator:"
+        line "     ${W}$(cat $DATA/setup-token)${N}"
+        line "   ${D}The key disappears after you create the administrator.${N}"
+    else
+        line "${B}3.${N} Sign in with your user and password. ${D}Data, sites and settings were kept.${N}"
+    fi
+    echo
+    line "${D}Termius / PuTTY: create a local port forward, port $PORT, destination 127.0.0.1:$PORT.${N}"
+    line "${D}Direct access without tunnel: Settings → Security → Panel access (asks for your password).${N}"
+    line "${D}Server monitor: full-screen status page (to log in: Alt+F2; with a desktop: Ctrl+Alt+F1 or F2). Control: sudo xdc-screen enable|disable${N}"
+    line "${D}Status: systemctl status xdc-panel   ·   Remove everything: sudo bash $TARGET/scripts/install.sh --uninstall --purge${N}"
+    echo
+    exit 0
+fi
 
 echo
 printf '%b\n' "${G}  ╔══════════════════════════════════════════════════════════════════╗${N}"
@@ -239,5 +332,6 @@ fi
 echo
 line "${D}Termius / PuTTY: cria um Port Forwarding local, porta $PORT, destino 127.0.0.1:$PORT.${N}"
 line "${D}Acesso direto sem túnel: Definições → Segurança → Acesso ao painel (pede a tua palavra-passe).${N}"
+line "${D}Monitor do servidor: ecrã de estado em ecrã inteiro (entrar: Alt+F2; com ambiente gráfico: Ctrl+Alt+F1 ou F2). Controlo: sudo xdc-screen enable|disable${N}"
 line "${D}Ver o estado: systemctl status xdc-panel   ·   Remover tudo: sudo bash $TARGET/scripts/install.sh --uninstall --purge${N}"
 echo

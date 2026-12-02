@@ -6,6 +6,54 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.0 · 2026-12-02
+
+> **Depois de atualizar corre outra vez o comando de instalação:** instala o restic e o rclone, ativa o ecrã do monitor e aplica os novos limites do serviço, coisas que a atualização pelo painel não altera.
+
+**Sites e aplicações, redesenhados**
+- Cartões novos: nome, endereço, estado, repositório, versão publicada e aviso de atualização; os teus projetos aparecem primeiro e o que já estava no servidor depois.
+- Página de cada aplicação refeita, com cabeçalho, resumo, tráfego, verificações, atividade do projeto e atalhos. As aplicações detetadas no Docker ganham página própria, com containers, portas, domínios e pastas.
+- A atividade recente da Visão geral passa a lista, sem barras de deslocamento.
+- Corrigidas as bolas de aviso do menu das definições e a janela da cor personalizada, que agora abre junto ao respetivo cartão.
+
+**Cópias de segurança, de raiz**
+- Cópias automáticas (diárias, semanais ou a cada poucas horas) ou quando quiseres, para vários destinos ao mesmo tempo: outro disco, outro servidor por SFTP, Google Drive, Dropbox, OneDrive, S3 e compatíveis, Backblaze B2 ou qualquer serviço do rclone.
+- Entras na conta Google, Dropbox, OneDrive ou Box a partir do painel e escolhes a pasta; MEGA por email e palavra-passe. Escolha do disco com montagem segura (nunca formata).
+- Só vai o que mudou, comprimido e cifrado (restic). Inclui bases de dados, volumes, sites, dados do painel e as pastas que escolheres; retenção automática, teste de ligação por destino e reposição por ficheiros ou bases de dados.
+- A chave das cópias pode ser exportada e importada. `/home` e `/root` ficam de fora: o serviço do painel não lhes tem acesso.
+
+**Ecrã de estado no monitor do servidor**
+- Com um monitor ligado diretamente, o servidor mostra um ecrã fixo com gráficos de CPU, memória, disco e rede, sites e monitores online ou offline, avisos e estado das cópias. Aparece em cada arranque em ecrã inteiro (tty1; com ambiente gráfico, tty11), com saúde do sistema, discos e processos, e letra grande em monitores grandes. Corrige os serviços que não apareciam. `sudo xdc-screen enable|disable|status`.
+
+**Domínios, proxies e firewall**
+- Os domínios de Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy e Cloudflare Tunnel aparecem com destino, pasta, certificado e estado do DNS.
+- «Encaminhar domínio» para um container, porta, pasta ou outro endereço, pelo Nginx ou pelo Nginx Proxy Manager.
+- A firewall mostra quem chega a cada serviço e muda-o num clique; com o UFW desligado as regras guardadas continuam visíveis.
+
+**Adaptação ao servidor**
+- Painel de compatibilidade em *Servidor → Hardware*, com orientações para o Mac mini 2018 e outros Mac com chip T2.
+- Novo ajuste que impede o servidor de suspender (o instalador aplica-o em computadores sem bateria); instala sensores e ferramentas de discos em máquinas físicas.
+- Para verificar o DNS atrás de um router, o painel pergunta o IP público a `1.1.1.1` (desliga-se com `XDC_NO_PUBLIC_LOOKUP=1`).
+
+**Desempenho e definições**
+- Barra lateral imediata, páginas guardadas em cache, respostas comprimidas, gráficos mais leves e modo de efeitos «Leve».
+- Definições reorganizadas por grupos, com pesquisa.
+
+**Idiomas**
+- O inglês passa a ser o idioma por omissão e cobre o painel todo; o instalador pergunta o idioma. Espanhol, francês e alemão usam o inglês no que ainda não têm.
+- Português do Brasil muito melhor: ordens na forma «você», vocabulário e gerúndio.
+- Seletores de idioma e país com bandeiras.
+
+**Interface**
+- A barra lateral, ao abrir, empurra o conteúdo em vez de o tapar, e os textos revelam-se sem se deslocarem.
+- Entrada e criação de conta redesenhadas; página do código do GitHub nova, sem o código a partir em duas linhas.
+- Cor personalizada com escolha de tema escuro, claro ou automático.
+- Gráficos, janelas e separadores afinados; correções em telemóvel e tablet.
+
+**Correções**
+- Tabelas com células muito grandes já abrem e exportam para CSV.
+- Totais de rede sem interfaces virtuais, avisos de firewall e de exposição mais certos e notificações de cópias em falta.
+
 ## 0.7.0 · 2026-12-02
 
 **Desenho novo, segundo as orientações da Apple**
