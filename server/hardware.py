@@ -263,6 +263,11 @@ def parse_dmidecode_memory(text):
     return slots
 
 
+def plain_label(value):
+    """O hostnamectl acrescenta um emoji ao tipo de chassis («vm 🖴»), que nem todas as fontes desenham."""
+    return re.sub(r'[^\w ().,/-]', '', value or '').strip() or None
+
+
 def _linux_hardware():
     cpu = parse_kv(tool(['lscpu']))
     os_release = parse_kv(Path('/etc/os-release').read_text(errors='replace').replace('"', ''), '=') if Path('/etc/os-release').exists() else {}
@@ -272,7 +277,7 @@ def _linux_hardware():
     gpus = [l.split(': ', 1)[-1] for l in tool(['lspci']).splitlines() if re.search(r'VGA|3D|Display', l)]
     pci = [l.split(' ', 1)[1] if ' ' in l else l for l in tool(['lspci']).splitlines()][:60]
     return {
-        'system': {'vendor': dmi('sys_vendor'), 'product': dmi('product_name'), 'version': dmi('product_version'), 'chassis': hostnamectl.get('Chassis'),
+        'system': {'vendor': dmi('sys_vendor'), 'product': dmi('product_name'), 'version': dmi('product_version'), 'chassis': plain_label(hostnamectl.get('Chassis')),
                    'bios': {'vendor': dmi('bios_vendor'), 'version': dmi('bios_version'), 'date': dmi('bios_date')}, 'board': dmi('board_name'),
                    'virtualization': system.host_extra().get('virtualization'), 'machine_id': system._read('/etc/machine-id')[:8] or None},
         'os': {'name': os_release.get('PRETTY_NAME') or platform.platform(), 'id': os_release.get('ID'), 'kernel': platform.release(), 'arch': platform.machine(),

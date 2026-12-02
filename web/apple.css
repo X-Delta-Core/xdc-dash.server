@@ -1,0 +1,245 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:0af09d16b99aea84 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Control — camada de desenho segundo as Human Interface Guidelines da Apple. Carrega por último.
+   Duas camadas, como no Liquid Glass:
+   - navegação e controlos (barra lateral, barra de ferramentas, folhas, menus, avisos) flutuam em vidro por cima do conteúdo;
+   - o conteúdo assenta em materiais normais, opacos e calmos, sem vidro sobre vidro.
+   A cor de destaque fica para seleção e ação principal; os cantos são concêntricos e os controlos em cápsula. */
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  --inset: 10px;             /* afastamento das barras flutuantes à janela */
+  --rail-w: 68px; --side-w: 264px; --top-h: 60px;
+  --r-window: 24px; --r-card: 18px; --r-ctl: 999px; --r-field: 11px;
+  --material: color-mix(in srgb, var(--surface) 92%, transparent);
+  --hairline: color-mix(in srgb, #ffffff 9%, transparent);
+  --content-shadow: 0 0 0 .5px var(--hairline), 0 1px 2px #0004;
+  --liquid: color-mix(in srgb, var(--surface-2) 58%, transparent);
+  --liquid-blur: blur(30px) saturate(1.9);
+  --liquid-edge: inset 0 1px 0 #ffffff24, inset 0 -1px 0 #ffffff0a, 0 0 0 .5px #ffffff2b, 0 18px 44px -18px #000b, 0 2px 8px -2px #0007;
+}
+:root.t-claro {
+  --material: #ffffff;
+  --hairline: #00000012;
+  --content-shadow: 0 0 0 .5px #00000014, 0 1px 3px #0000000d;
+  --liquid: #ffffffa8;
+  --liquid-edge: inset 0 1px 0 #ffffff, 0 0 0 .5px #00000024, 0 18px 40px -20px #1a2a5a55, 0 2px 8px -3px #1a2a5a2e;
+}
+
+body { font-size: 13.5px; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; letter-spacing: -.006em; }
+body::before { opacity: .6; }
+
+/* ---------- tipografia: pesos regulares e firmes, nada de maiúsculas espaçadas ---------- */
+h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.022em; }
+h2 { font-weight: 650; letter-spacing: -.012em; }
+.hud-label, .eyebrow, .nav-label, table thead th, .sb-item small, .form-section { font-family: var(--font); text-transform: none; letter-spacing: 0; }
+.hud-label, .eyebrow { font-weight: 600; font-size: 11.5px; }
+table thead th { font-weight: 600; font-size: 11.5px; }
+
+/* ---------- conteúdo: materiais normais ---------- */
+.panel, .metric-card, .host-strip, .statusbar, .stat-strip-card,
+:root.t-claro .panel, :root.t-claro .metric-card, :root.t-claro .host-strip, :root.t-claro .statusbar {
+  background: var(--material); backdrop-filter: none; -webkit-backdrop-filter: none;
+  border: 0; border-radius: var(--r-card); box-shadow: var(--content-shadow);
+}
+.panel .panel, .panel .metric-card, .modal-body .panel, dialog .panel { background: color-mix(in srgb, var(--surface-3) 55%, transparent); box-shadow: 0 0 0 .5px var(--hairline); border-radius: 13px; }
+a.metric-card:hover, button.metric-card:hover, .panel.hoverable:hover { transform: none; background: color-mix(in srgb, var(--surface-3) 70%, var(--material)); box-shadow: var(--content-shadow); }
+.page > * { animation-duration: .3s; }
+
+/* ---------- controlos ---------- */
+.button, .button.sm, .button.tiny { border-radius: var(--r-ctl); font-weight: 560; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.button { padding-inline: 16px; background: color-mix(in srgb, var(--surface-3) 85%, transparent); box-shadow: 0 0 0 .5px var(--hairline); }
+.button.sm, .button.tiny { padding-inline: 12px; }
+.button:hover:not(:disabled), :root.t-claro .button:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-3) 70%, var(--text) 8%); box-shadow: 0 0 0 .5px var(--hairline); }
+.button:active:not(:disabled) { transform: scale(.97); filter: brightness(.94); }
+:root.t-claro .button { background: #00000009; box-shadow: 0 0 0 .5px #0000001a; }
+.button.primary, .button.primary:hover:not(:disabled), :root.t-claro .button.primary, :root.t-claro .button.primary:hover:not(:disabled) { background: var(--acc-solid); box-shadow: inset 0 1px 0 #ffffff30; }
+.button.danger.solid, .button.danger.solid:hover:not(:disabled) { background: var(--danger); box-shadow: inset 0 1px 0 #ffffff2e; }
+.button.ghost, :root.t-claro .button.ghost { background: transparent; box-shadow: none; }
+.icon-button { border-radius: 999px; }
+.icon-button:active:not(:disabled) { transform: scale(.94); }
+input, select, textarea { border-radius: var(--r-field); }
+.search, .search-field, .command-trigger { border-radius: 999px; }
+.tile { border-radius: 30%; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--acc) 70%, transparent); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+
+/* ---------- folhas, menus e avisos: vidro, porque flutuam ---------- */
+dialog.ui-dialog, .popover, .toast, .palette {
+  background: color-mix(in srgb, var(--surface) 76%, transparent); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+  box-shadow: var(--liquid-edge);
+}
+dialog.ui-dialog { border-radius: var(--r-window); }
+dialog.ui-dialog.drawer { border-radius: var(--r-window); margin-block: var(--inset); margin-inline-end: var(--inset); height: calc(100dvh - 2 * var(--inset)); max-height: calc(100dvh - 2 * var(--inset)); }
+dialog.ui-dialog::backdrop { background: #00000052; backdrop-filter: blur(3px); }
+.toast, .popover { border-radius: 18px; }
+
+/* ---------- barra de ferramentas flutuante ---------- */
+.topbar, :root.t-claro .topbar {
+  top: var(--inset); margin: var(--inset) var(--inset) 0; min-height: var(--top-h); padding: 8px 12px 8px 20px;
+  background: var(--liquid); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+  border: 0; border-radius: var(--r-window); box-shadow: var(--liquid-edge);
+}
+/* margem de deslocamento: o conteúdo esbate-se ao passar por baixo das barras */
+.main-wrap::before { content: ""; position: sticky; top: 0; height: calc(var(--inset) + 18px); margin-bottom: calc(-1 * (var(--inset) + 18px)); z-index: 19; pointer-events: none; background: linear-gradient(var(--bg) 30%, transparent); }
+.connection { background: transparent; }
+.command-trigger { min-height: 38px; border: 0; background: color-mix(in srgb, var(--text) 7%, transparent); }
+/* temas: um só ponto na barra; os restantes abrem ao passar o rato ou com o teclado */
+@media (min-width: 861px) {
+  .theme-dots { gap: 0; padding: 5px; background: transparent; border: 0; box-shadow: none; }
+  .theme-dots > * { transition: width .25s var(--spring), margin .25s var(--spring), opacity .2s; }
+  .theme-dots:not(:hover):not(:focus-within) > :not(.on) { width: 0; min-width: 0; margin: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+  .theme-dots:hover, .theme-dots:focus-within { gap: 7px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+}
+
+/* ---------- barra lateral: recolhida a ícones, abre por cima do conteúdo ---------- */
+.sidebar, :root.t-claro .sidebar {
+  inset: var(--inset) auto var(--inset) var(--inset); height: auto; padding: 12px 10px 10px; gap: 8px;
+  background: color-mix(in srgb, var(--side-bg) 72%, transparent); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+  border: 0; border-radius: var(--r-window);
+  box-shadow: inset 0 1px 0 #ffffff1f, 0 0 0 .5px #ffffff26, 0 20px 50px -22px #000c;
+}
+:root.t-claro .sidebar { background: color-mix(in srgb, var(--side-bg) 90%, transparent); }
+.brand { padding: 2px 5px; min-height: 40px; gap: 11px; }
+.brand-x { width: 36px; height: 36px; border-radius: 12px; }
+.brand-name b { font-size: 15.5px; font-weight: 700; letter-spacing: -.2px; }
+.brand-name small { font: 600 9.5px var(--font); letter-spacing: .8px; }
+.server-row { border: 0; background: color-mix(in srgb, #ffffff 7%, transparent); border-radius: 14px; min-height: 48px; padding: 8px 12px; }
+.nav-scroll { padding: 0; overflow-x: hidden; scrollbar-width: none; }
+.nav-scroll::-webkit-scrollbar { display: none; }
+.nav-label { font-size: 11px; font-weight: 600; padding: 14px 12px 4px; white-space: nowrap; color: var(--faint); }
+.nav-a { min-height: 36px; flex: none; padding: 0 10px 0 15px; gap: 13px; border-radius: 12px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.nav-a:hover { transform: none; background: #ffffff12; }
+.nav-a.active { background: color-mix(in srgb, #ffffff 15%, transparent); box-shadow: inset 0 1px 0 #ffffff1c; color: #fff; font-weight: 600; }
+.nav-a svg { width: 18px; height: 18px; flex: none; color: var(--acc2); }
+.side-foot { border-top: .5px solid #ffffff1f; }
+.account { white-space: nowrap; padding: 4px 4px 0; }
+.account .avatar { flex: none; }
+.side-pin { display: none; }
+
+@media (min-width: 861px) {
+  .sidebar, :root.t-claro .sidebar { width: var(--rail-w); overflow: hidden; z-index: 40; transform: none; transition: width .36s var(--spring) .04s, box-shadow .3s, background-color .3s; }
+  .main-wrap { margin-left: calc(var(--rail-w) + var(--inset)); transition: margin-left .36s var(--spring); }
+  .sidebar .brand-name, .sidebar .server-row > div, .sidebar .server-row > i, .sidebar .nav-a > span:not(.nav-count),
+  .sidebar .account > div, .sidebar .account > .icon-button, .sidebar .nav-label { transition: opacity .18s; }
+  .side-pin { display: inline-flex; position: absolute; top: 15px; right: 12px; min-width: 32px; min-height: 32px; padding: 7px; color: var(--side-text); }
+  .side-pin:hover:not(:disabled) { background: #ffffff14; color: #fff; }
+  .side-pin[aria-pressed="true"] { color: var(--acc2); background: #ffffff14; }
+
+  /* recolhida */
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) { transition-delay: .12s; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) :is(.brand-name, .server-row > div, .server-row > i, .nav-a > span:not(.nav-count), .account > div, .account > .icon-button, .side-pin) { opacity: 0; pointer-events: none; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .server-row { width: 48px; justify-content: center; padding: 0; gap: 0; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .server-row > :not(.live-dot) { display: none; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .server-row .live-dot { width: 10px; height: 10px; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .nav-label { height: 0; padding: 0; margin: 7px 12px; overflow: hidden; border-top: .5px solid #ffffff24; opacity: 1; flex: none; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .nav-label:first-child { display: none; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .nav-a { width: 48px; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .nav-a > span:not(.nav-count) { display: none; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .nav-count { position: absolute; top: 2px; right: 3px; min-width: 15px; padding: 0 4px; font-size: 9.5px; line-height: 15px; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) #nav-count-sites { display: none; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .account { justify-content: center; padding: 4px 0 0; gap: 0; }
+  :root:not(.side-pinned) .sidebar:not(:hover):not(:has(:focus-visible)) .account > :is(div, .icon-button) { display: none; }
+
+  /* aberta por passagem do rato ou teclado: flutua mais alto, por cima do conteúdo */
+  :root:not(.side-pinned) .sidebar:is(:hover, :has(:focus-visible)) { width: var(--side-w); background: color-mix(in srgb, var(--side-bg) 80%, transparent); box-shadow: inset 0 1px 0 #ffffff26, 0 0 0 .5px #ffffff30, 0 40px 90px -20px #000e, 12px 0 40px -24px color-mix(in srgb, var(--acc) 60%, transparent); }
+
+  /* fixada */
+  :root.side-pinned .sidebar { width: var(--side-w); }
+  :root.side-pinned .main-wrap { margin-left: calc(var(--side-w) + var(--inset)); }
+}
+
+@media (max-width: 860px) {
+  .sidebar, :root.t-claro .sidebar { width: min(284px, calc(100vw - 56px)); transform: translateX(calc(-100% - 2 * var(--inset))); transition: transform .34s var(--spring); background: color-mix(in srgb, var(--side-bg) 88%, transparent); }
+  .sidebar.open { transform: none; }
+  .topbar, :root.t-claro .topbar { margin: 8px 8px 0; top: 8px; border-radius: 20px; padding-left: 12px; }
+}
+
+/* ---------- preferências do sistema ---------- */
+@media (prefers-contrast: more) {
+  :root { --hairline: color-mix(in srgb, var(--text) 40%, transparent); }
+  .sidebar, .topbar, dialog.ui-dialog { background: var(--surface) !important; }
+  .sidebar { background: var(--side-bg) !important; }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .sidebar, :root.t-claro .sidebar { background: var(--side-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .topbar, :root.t-claro .topbar, dialog.ui-dialog, .popover, .toast, .palette { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .main-wrap::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .main-wrap, .theme-dots > * { transition: none !important; }
+  .button:active:not(:disabled), .icon-button:active:not(:disabled) { transform: none; }
+}
+
+/* ---------- tema claro: barra lateral em vidro claro, como no macOS ---------- */
+html:root.t-claro .sidebar {
+  --side-bg: #f7f8fc; --side-2: #ffffff; --side-border: #00000014; --side-text: #414859; --side-strong: #10131a; --acc2: var(--acc); --faint: #5d6678;
+  background: color-mix(in srgb, #ffffff 74%, transparent); color: var(--side-text);
+  box-shadow: inset 0 1px 0 #ffffff, 0 0 0 .5px #00000022, 0 20px 50px -28px #1a2a5a55;
+}
+html:root.t-claro .sidebar .brand-name b, html:root.t-claro .sidebar .server-row strong, html:root.t-claro .sidebar .account strong { color: var(--side-strong); }
+html:root.t-claro .sidebar .server-row { background: #0000000a; }
+html:root.t-claro .sidebar .nav-a:hover { background: #0000000a; color: var(--side-strong); }
+html:root.t-claro .sidebar .nav-a.active { background: #00000012; box-shadow: none; color: var(--side-strong); }
+html:root.t-claro .sidebar .side-foot, html:root.t-claro .sidebar .nav-label { border-color: #00000017; }
+html:root.t-claro .sidebar .icon-button:hover:not(:disabled) { background: #0000000d; color: var(--side-strong); }
+@media (min-width: 861px) {
+  html:root.t-claro:not(.side-pinned) .sidebar:is(:hover, :has(:focus-visible)) { background: color-mix(in srgb, #ffffff 86%, transparent); box-shadow: inset 0 1px 0 #ffffff, 0 0 0 .5px #00000026, 0 40px 80px -30px #1a2a5a66; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html:root.t-claro .sidebar { background: #ffffff; }
+}
+
+/* ---------- seletores: botão com setas, como no macOS ---------- */
+html:root select:not([multiple]):not([size]) {
+  -webkit-appearance: none; appearance: none; padding-right: 36px; cursor: pointer; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238a93a8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6.2 8 3.4l3 2.8M5 9.8l3 2.8 3-2.8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 11px center; background-size: 15px;
+}
+html:root select:disabled { cursor: default; opacity: .55; }
+select option, select optgroup { background: var(--surface-2); color: var(--text); }
+
+/* a lista aberta (select.js): menu de vidro */
+.sel-menu {
+  position: fixed; inset: auto; margin: 0; z-index: 400; display: flex; flex-direction: column; gap: 6px; padding: 6px;
+  max-width: min(440px, calc(100vw - 16px)); color: var(--text); border: 0; border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+  box-shadow: var(--liquid-edge); animation: sel-in .18s var(--spring, ease-out); transform-origin: top center; overflow: hidden;
+}
+.sel-menu.up { transform-origin: bottom center; }
+:root.t-claro .sel-menu { background: #ffffffe0; }
+@keyframes sel-in { from { opacity: 0; transform: scale(.96); } }
+html:root .sel-menu .sel-search { min-height: 34px; padding: 6px 12px; border-radius: 10px; flex: none; }
+.sel-list { overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 1px; position: relative; }
+.sel-group { font-size: 11px; font-weight: 600; color: var(--muted); padding: 9px 10px 3px 32px; }
+.sel-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; flex: none; padding: 6px 14px 6px 8px;
+  border: 0; border-radius: 10px; background: transparent; text-align: left; font-size: 13.5px; color: inherit; cursor: pointer;
+}
+.sel-row[hidden], .sel-group[hidden] { display: none; }
+.sel-row svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.sel-row[aria-selected="true"] { font-weight: 600; }
+.sel-row[aria-selected="true"] svg { opacity: 1; }
+.sel-row span { min-width: 0; overflow-wrap: anywhere; }
+.sel-row:hover:not(:disabled), .sel-row:focus-visible { background: var(--acc-solid); color: var(--acc-ink, #fff); outline: none; }
+.sel-row:disabled { opacity: .45; cursor: default; }
+
+/* ---------- caixas de verificação e opções ---------- */
+html:root input:is([type=checkbox], [type=radio]):not(.switch input) {
+  -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin: 0; flex: none; cursor: pointer;
+  display: inline-grid; place-content: center; border: 0; border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 30%, transparent);
+  transition: background-color .15s, box-shadow .15s, transform .12s;
+}
+html:root input[type=radio]:not(.switch input) { border-radius: 50%; }
+html:root input:is([type=checkbox], [type=radio]):not(.switch input):active:not(:disabled) { transform: scale(.9); }
+html:root input[type=checkbox]:not(.switch input):is(:checked, :indeterminate) {
+  background: var(--acc-solid) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 9.4l3 3L13.5 6'/%3E%3C/svg%3E") center / 18px no-repeat; box-shadow: none;
+}
+html:root input[type=checkbox]:not(.switch input):indeterminate { background-image: linear-gradient(#fff, #fff); background-size: 9px 2px; }
+html:root input[type=radio]:not(.switch input):checked { background: radial-gradient(circle, #fff 0 3.2px, var(--acc-solid) 3.8px); box-shadow: none; }
+html:root input:is([type=checkbox], [type=radio]):not(.switch input):focus-visible { outline: 3px solid color-mix(in srgb, var(--acc) 70%, transparent); outline-offset: 2px; }
+html:root input:is([type=checkbox], [type=radio]):disabled { opacity: .45; cursor: default; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .sel-menu { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-reduced-motion: reduce) { .sel-menu { animation: none; } }
+@media (forced-colors: active) { html:root input:is([type=checkbox], [type=radio]):not(.switch input) { -webkit-appearance: auto; appearance: auto; } }

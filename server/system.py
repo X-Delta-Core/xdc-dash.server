@@ -161,7 +161,7 @@ def _read_host():
             if a.family in (socket.AF_INET, socket.AF_INET6):
                 addresses.append({'interface': name, 'address': a.address, 'netmask': a.netmask})
     disks = []
-    for p in psutil.disk_partitions():
+    for p in partitions():
         try:
             usage = psutil.disk_usage(p.mountpoint)
             disks.append({'device': p.device, 'mount': p.mountpoint, 'filesystem': p.fstype, **usage._asdict()})
@@ -170,6 +170,16 @@ def _read_host():
     return {'hostname': socket.gethostname(), 'os': distro, 'kernel': platform.release(), 'arch': platform.machine(),
             'cpu': os.environ.get('PROCESSOR_IDENTIFIER', platform.machine()), 'cores': psutil.cpu_count(), 'addresses': addresses, 'disks': disks,
             'capabilities': capabilities()}
+
+
+def partitions(**options):
+    """Um volume por dispositivo: montagens repetidas (por exemplo o /var/tmp privado do serviço) não são outro disco."""
+    found = {}
+    for p in psutil.disk_partitions(**options):
+        key = p.device or p.mountpoint
+        if key not in found or len(p.mountpoint) < len(found[key].mountpoint):
+            found[key] = p
+    return list(found.values())
 
 
 def processes():
@@ -332,7 +342,7 @@ def host_extra():
             out['failed_units'] = len([l for l in run(['systemctl', '--failed', '--no-legend', '--plain'], check=False, timeout=8).splitlines() if l.strip()])
         out['vendor'] = _read('/sys/class/dmi/id/sys_vendor') or None
         out['product'] = _read('/sys/class/dmi/id/product_name') or None
-        for p in psutil.disk_partitions():
+        for p in partitions():
             try:
                 st = os.statvfs(p.mountpoint)
                 if st.f_files:
@@ -548,6 +558,28 @@ def databases():
                                     'user': user, 'size': int(size), 'connections': int(connections or 0)})
             except (RuntimeError, ValueError, KeyError, IndexError) as exc:
                 results.append({'engine': 'PostgreSQL', 'instance': container.get('Names'), 'error': str(exc)})
+        results += _container_mariadb()
+    return results
+
+
+def _container_mariadb():
+    """MariaDB/MySQL dentro de containers: o cliente corre lá dentro e lê a palavra-passe de root do ambiente do container."""
+    from .dbexplorer import MARIADB_IN_CONTAINER
+    results = []
+    query = ("SELECT s.schema_name, COALESCE(SUM(t.data_length+t.index_length),0) FROM information_schema.schemata s "
+             "LEFT JOIN information_schema.tables t ON t.table_schema=s.schema_name "
+             "WHERE s.schema_name NOT IN ('information_schema','performance_schema','mysql','sys') GROUP BY s.schema_name")
+    for container in containers():
+        if container.get('State') != 'running' or not re.search(r'(^|/)(mariadb|mysql)(?:[:@]|$)', container.get('Image', '')):
+            continue
+        try:
+            raw = run(['docker', 'exec', container['ID'], 'sh', '-c', MARIADB_IN_CONTAINER, 'sh', '--batch', '--skip-column-names', '-e', query])
+            for line in raw.strip().splitlines():
+                name, size = line.split('\t')
+                results.append({'name': name, 'engine': 'MariaDB / MySQL', 'container': container['ID'], 'instance': container['Names'],
+                                'user': 'root', 'size': int(float(size)), 'connections': None})
+        except (RuntimeError, ValueError, KeyError) as exc:
+            results.append({'engine': 'MariaDB / MySQL', 'instance': container.get('Names'), 'error': str(exc)})
     return results
 
 

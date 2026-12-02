@@ -1438,7 +1438,7 @@ class AuthScreenTests(unittest.TestCase):
         self.assertIn('class="auth-logo"', self.html)
         self.assertIn('X DELTA CORE', self.html)
         self.assertNotIn('auth-mark', self.html)
-        self.assertIn('© 2026 X Delta Core', self.html)
+        self.assertRegex(self.html, r'© 2026 <a [^>]*href="https://xdeltacore\.com"[^>]*>X DELTA CORE</a>')   # direitos com ligação ao site
         self.assertNotIn('auth-story', self.html)
         self.assertNotIn('auth-side', self.html)
         for element in ('auth-form', 'auth-title', 'auth-description', 'auth-submit', 'auth-error', 'auth-badge', 'auth-foot', 'auth-steps', 'setup-label', 'otp-label', 'password-meter'):

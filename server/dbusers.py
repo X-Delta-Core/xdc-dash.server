@@ -8,23 +8,16 @@ Níveis de permissão por base de dados:
 As palavras-passe são geradas pelo servidor (ou escolhidas, com validação) e só são devolvidas uma vez."""
 import re
 import secrets
-import shutil
-import subprocess
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import store, system
+from . import dbexplorer, store
 
 router = APIRouter(prefix='/api/db')
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}')
 LEVELS = ('readonly', 'readwrite', 'owner')
 PROTECTED = {'postgres', 'root', 'mysql', 'mariadb.sys', 'debian-sys-maint', 'mariadb', 'rdsadmin'}
-
-
-def _features():
-    from . import features
-    return features
 
 
 def _core():
@@ -38,7 +31,7 @@ def check_password(password):
     return password
 
 
-def grant_statements(engine, db, user, level):
+def grant_statements(engine, db, user, level, host='localhost'):
     """SQL para aplicar `level` a `user` em `db`. Devolve a lista de instruções (já validadas)."""
     if engine not in {'postgresql', 'mariadb'} or level not in LEVELS or not IDENT.fullmatch(user) or not IDENT.fullmatch(db):
         raise ValueError('Pedido inválido.')
@@ -58,29 +51,30 @@ def grant_statements(engine, db, user, level):
                     'GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO "{u}";']
         return base + [s.format(u=user, db=db) for s in (schema + more)]
     grant = {'readonly': 'SELECT', 'readwrite': 'SELECT, INSERT, UPDATE, DELETE', 'owner': 'ALL PRIVILEGES'}[level]
-    return [f"REVOKE ALL PRIVILEGES, GRANT OPTION FROM '{user}'@'localhost';", f"GRANT {grant} ON `{db}`.* TO '{user}'@'localhost';", 'FLUSH PRIVILEGES;']
+    return [f"REVOKE ALL PRIVILEGES, GRANT OPTION FROM '{user}'@'{host}';", f"GRANT {grant} ON `{db}`.* TO '{user}'@'{host}';", 'FLUSH PRIVILEGES;']
 
 
-def run_sql(engine, db, statements):
-    """Executa as instruções como administrador local. Levanta RuntimeError com o erro (sem segredos)."""
-    if engine == 'postgresql':
-        args = ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', db]
-    else:
-        args = [shutil.which('mariadb') or shutil.which('mysql') or 'mysql']
-    result = subprocess.run(args, input='\n'.join(statements), capture_output=True, text=True, timeout=60)
-    if result.returncode:
-        raise RuntimeError(re.sub(r"PASSWORD\s+'[^']*'|IDENTIFIED BY '[^']*'", 'PASSWORD ••••', (result.stderr or result.stdout)[-500:]))
+def run_sql(t, statements):
+    """Executa as instruções como administrador, pela entrada padrão. Levanta RuntimeError com o erro (sem segredos)."""
+    try:
+        dbexplorer.execute(t.client(), stdin='\n'.join(statements) + '\n', timeout=60)
+    except RuntimeError as exc:
+        raise RuntimeError(re.sub(r"PASSWORD\s+'[^']*'|IDENTIFIED BY '[^']*'", 'PASSWORD ••••', str(exc)[-500:]))
 
 
-def _target(engine, db, user):
-    _features()._engine(engine)
-    _features()._db_target(engine, db)
-    if not IDENT.fullmatch(user) or user.lower() in PROTECTED:
+def _target(key, db, user):
+    t = dbexplorer.target(key, db)
+    if not IDENT.fullmatch(user) or user.lower() in PROTECTED or user == t.user:
         raise HTTPException(400, 'Utilizador inválido ou protegido (administração do sistema).')
+    return t
 
 
-def _url(engine, user, password, db):
-    return f"{'postgresql' if engine == 'postgresql' else 'mysql'}://{user}:{password}@127.0.0.1:{5432 if engine == 'postgresql' else 3306}/{db}"
+def _host(t):
+    return '%' if t.container else 'localhost'
+
+
+def _url(t, user, password):
+    return f"{'postgresql' if t.pg else 'mysql'}://{user}:{password}@{t.container or '127.0.0.1'}:{5432 if t.pg else 3306}/{t.db}"
 
 
 class PasswordIn(BaseModel):
@@ -90,19 +84,19 @@ class PasswordIn(BaseModel):
 @router.post('/{engine}/{db}/users/{user}/password')
 def reset_password(engine: str, db: str, user: str, data: PasswordIn):
     """Repõe a palavra-passe. Se não for indicada, gera uma forte. Devolve-a uma vez, com o URL de ligação."""
-    _target(engine, db, user)
+    t = _target(engine, db, user)
     try:
         password = check_password(data.password) if data.password else secrets.token_urlsafe(24)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    sql = f'ALTER ROLE "{user}" WITH LOGIN PASSWORD \'{password}\';' if engine == 'postgresql' else f"ALTER USER '{user}'@'localhost' IDENTIFIED BY '{password}'; FLUSH PRIVILEGES;"
+    sql = f'ALTER ROLE "{user}" WITH LOGIN PASSWORD \'{password}\';' if t.pg else f"ALTER USER '{user}'@'{_host(t)}' IDENTIFIED BY '{password}'; FLUSH PRIVILEGES;"
     with _core().operation_lock:
         try:
-            run_sql(engine, db, [sql])
+            run_sql(t, [sql])
         except RuntimeError as exc:
             raise HTTPException(400, str(exc))
     store.audit('db.user.password', f'{engine}/{db} · {user}')
-    return {'user': user, 'password': password, 'url': _url(engine, user, password, db),
+    return {'user': user, 'password': password, 'url': _url(t, user, password),
             'note': 'Atualiza a variável de ambiente das aplicações que usam este utilizador (ex.: DATABASE_URL).'}
 
 
@@ -112,12 +106,12 @@ class PermissionIn(BaseModel):
 
 @router.post('/{engine}/{db}/users/{user}/permissions')
 def set_permissions(engine: str, db: str, user: str, data: PermissionIn):
-    _target(engine, db, user)
+    t = _target(engine, db, user)
     if data.level not in LEVELS:
         raise HTTPException(400, 'Nível inválido.')
     with _core().operation_lock:
         try:
-            run_sql(engine, db, grant_statements(engine, db, user, data.level))
+            run_sql(t, grant_statements(t.engine, db, user, data.level, _host(t)))
         except RuntimeError as exc:
             raise HTTPException(400, str(exc))
     store.audit('db.user.permissions', f'{engine}/{db} · {user} · {data.level}')
@@ -131,27 +125,27 @@ class UserIn(BaseModel):
 
 @router.post('/{engine}/{db}/users')
 def create_user(engine: str, db: str, data: UserIn):
-    _target(engine, db, data.user)
+    t = _target(engine, db, data.user)
     if data.level not in LEVELS:
         raise HTTPException(400, 'Nível inválido.')
     password = secrets.token_urlsafe(24)
-    create = f'CREATE ROLE "{data.user}" LOGIN PASSWORD \'{password}\';' if engine == 'postgresql' else f"CREATE USER '{data.user}'@'localhost' IDENTIFIED BY '{password}';"
+    create = f'CREATE ROLE "{data.user}" LOGIN PASSWORD \'{password}\';' if t.pg else f"CREATE USER '{data.user}'@'{_host(t)}' IDENTIFIED BY '{password}';"
     with _core().operation_lock:
         try:
-            run_sql(engine, db, [create] + grant_statements(engine, db, data.user, data.level))
+            run_sql(t, [create] + grant_statements(t.engine, db, data.user, data.level, _host(t)))
         except RuntimeError as exc:
             raise HTTPException(400, str(exc))
     store.audit('db.user.created', f'{engine}/{db} · {data.user} · {data.level}')
-    return {'user': data.user, 'password': password, 'url': _url(engine, data.user, password, db), 'level': data.level}
+    return {'user': data.user, 'password': password, 'url': _url(t, data.user, password), 'level': data.level}
 
 
 @router.delete('/{engine}/{db}/users/{user}')
 def delete_user(engine: str, db: str, user: str):
-    _target(engine, db, user)
-    sql = [f'REASSIGN OWNED BY "{user}" TO postgres;', f'DROP OWNED BY "{user}";', f'DROP ROLE "{user}";'] if engine == 'postgresql' else [f"DROP USER '{user}'@'localhost';", 'FLUSH PRIVILEGES;']
+    t = _target(engine, db, user)
+    sql = [f'REASSIGN OWNED BY "{user}" TO postgres;', f'DROP OWNED BY "{user}";', f'DROP ROLE "{user}";'] if t.pg else [f"DROP USER '{user}'@'{_host(t)}';", 'FLUSH PRIVILEGES;']
     with _core().operation_lock:
         try:
-            run_sql(engine, db, sql)
+            run_sql(t, sql)
         except RuntimeError as exc:
             raise HTTPException(400, str(exc))
     store.audit('db.user.deleted', f'{engine}/{db} · {user}')

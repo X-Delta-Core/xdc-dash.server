@@ -23,8 +23,12 @@ const loadZones = async () => (ZONES = ZONES || await api('/zones').then(r => r.
 Pages.sites = {
   title: 'Sites e aplicações',
   async render(ctx) {
+    if (ctx.id?.startsWith('linked~')) return Linked.detail(ctx);
     if (ctx.id) return SiteDetail.render(ctx);
-    const data = await api('/sites', { force: ctx.forced }); App.sites = data.sites;
+    const [data, linked] = await Promise.all([api('/sites', { force: ctx.forced }), Linked.load(ctx.forced)]); App.sites = data.sites;
+    // as aplicações já ligadas ao Git aparecem como projetos, não repetidas na lista do que foi detetado
+    const detected = (data.detected || []).filter(a => !linked.some(r => r.project === a.id));
+    const detectedApps = detected.filter(a => a.role === 'app').length;   // o mesmo número da Visão geral
     const filter = ctx.params.get('f') || 'all';
     const rows = data.sites.filter(s => filter === 'all' || s.runtime === filter);
     const deployed = data.sites.filter(s => s.status === 'deployed').length, behind = data.sites.filter(s => s.git?.behind).length;
@@ -40,9 +44,10 @@ Pages.sites = {
     const listRows = rows.map(s => ({ ...s, _status: siteStatus(s)[1] }));
     const kinds = [['all', 'Todos', data.sites.length], ...Object.entries(RUNTIMES).map(([k, [l]]) => [k, l, data.sites.filter(s => s.runtime === k).length]).filter(([k, , n]) => n || ['static', 'node', 'php'].includes(k))];
     return `<div class="page-head"><div><h1>Sites e aplicações</h1><p>Projetos com domínio, repositório GitHub, releases com rollback, analytics e deploy automático. Diretório gerido <code>${esc(data.root)}</code>.</p></div><div class="head-actions"><a class="button" href="#apis">${icon('plug')}APIs</a>${H.btn('Novo projeto', 'new-site', 'plus', 'primary')}</div></div>`
-      + `<div class="statusbar panel" role="group" aria-label="Resumo dos projetos">${[['Projetos', data.sites.length, 'no total'], ['Publicados', deployed, `${data.sites.length - deployed} por publicar`], ['Com atualização', behind, behind ? 'novos commits no GitHub' : 'tudo em dia'], ['Já no servidor', (data.detected || []).length, 'detetadas no Docker']].map(([k, v, d]) => `<div class="sb-item"><small>${k}</small><strong data-tween>${v}</strong><span class="sb-sub">${d}</span></div>`).join('')}</div>`
+      + `<div class="statusbar panel" role="group" aria-label="Resumo dos projetos">${[['Projetos', data.sites.length + linked.length, linked.length ? `${linked.length} ligado${linked.length === 1 ? '' : 's'} ao Git` : 'no total'], ['Publicados', deployed, `${data.sites.length - deployed} por publicar`], ['Com atualização', behind, behind ? 'novos commits no GitHub' : 'tudo em dia'], ['Já no servidor', detectedApps, detected.length > detectedApps ? `+ ${detected.length - detectedApps} de apoio (proxy, bases, ferramentas)` : 'detetadas no Docker']].map(([k, v, d]) => `<div class="sb-item"><small>${k}</small><strong data-tween>${v}</strong><span class="sb-sub">${d}</span></div>`).join('')}</div>`
       + `<div class="toolbar"><div class="chips">${kinds.map(([k, l, n]) => `<a class="chip ${filter === k ? 'active' : ''}" href="#sites?f=${k}&v=${view}">${l}<span class="n">${n}</span></a>`).join('')}</div><span class="spacer"></span><label class="search-field">${icon('search')}<input type="search" id="site-search" placeholder="Filtrar projetos…" aria-label="Filtrar projetos" autocomplete="off"></label><div class="button-group" role="group" aria-label="Vista">${[['grid', 'Cartões', 'grid'], ['list', 'Lista', 'menu']].map(([v, l, i]) => `<a class="${view === v ? 'active' : ''}" href="#sites?f=${filter}&v=${v}" aria-label="${l}" aria-pressed="${view === v}" title="${l}">${icon(i)}</a>`).join('')}</div></div>`
-      + Detected.apps(data.detected, data.services)
+      + Linked.section(linked)
+      + Detected.apps(detected, data.services)
       + (rows.length ? (view === 'list' ? `<section class="panel">${UI.table({ id: 'sites-list', rows: listRows, search: false, footer: false, columns: [
           { key: 'name', label: 'Projeto', render: s => `<a class="table-name" href="#sites/${esc(s.id)}">${H.tile(RUNTIMES[s.runtime]?.[1] || 'globe', RUNTIME_TONE(s.runtime), 'sm')}<span><strong>${esc(s.name)}</strong><small class="mono">${esc(siteHost(s))}</small></span></a>` },
           { key: 'runtime', label: 'Tipo', render: s => `<span class="badge plain">${esc(RUNTIMES[s.runtime]?.[0] || s.runtime)}</span>${['node', 'python', 'docker'].includes(s.runtime) ? `<small class="mono">:${s.port}</small>` : ''}` },

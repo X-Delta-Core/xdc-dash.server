@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import store, system
+from . import dbexplorer, store, system
 
 router = APIRouter(prefix='/api/backup')
 NAME = re.compile(r'[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}')
@@ -44,7 +44,7 @@ def dump_command(engine, name, container=None, db_user=None):
     if container:
         if engine == 'PostgreSQL':
             return ['docker', 'exec', container, 'pg_dump', '-U', db_user or 'postgres', '--', name]
-        return ['docker', 'exec', container, shutil.which('mariadb-dump') and 'mariadb-dump' or 'mysqldump', '--single-transaction', '-u', db_user or 'root', '--', name]
+        return dbexplorer.container_dump(container, name, '--single-transaction')
     if engine == 'PostgreSQL':
         return ['runuser', '-u', 'postgres', '--', 'pg_dump', '--', name]
     return [shutil.which('mariadb-dump') or 'mysqldump', '--single-transaction', '--', name]
@@ -54,7 +54,7 @@ def restore_command(engine, name, container=None, db_user=None):
     if container:
         if engine == 'PostgreSQL':
             return ['docker', 'exec', '-i', container, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', db_user or 'postgres', '-d', name]
-        return ['docker', 'exec', '-i', container, 'mariadb', '-u', db_user or 'root', '-D', name]
+        return dbexplorer.container_restore(container, name)
     if engine == 'PostgreSQL':
         return ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', name]
     return [shutil.which('mariadb') or 'mysql', '-D', name]

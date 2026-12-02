@@ -6,6 +6,34 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.7.0 · 2026-12-02
+
+**Desenho novo, segundo as orientações da Apple**
+- Vidro líquido só na navegação (barra lateral, barra do topo, janelas, menus e avisos); o conteúdo usa materiais normais, com cantos concêntricos, botões em cápsula e tipografia do sistema. Respeita «reduzir transparência», «reduzir movimento» e «aumentar contraste».
+- A barra lateral recolhe-se aos ícones e abre por cima do conteúdo ao passar o rato ou com o teclado; um botão fixa-a aberta. No tema claro passa a ser clara.
+
+**Bases de dados com página própria**
+- Cada base tem a sua página: tabelas, dados (pesquisa, ordenação, paginação), estrutura, índices e relações, consola SQL com exportação CSV, ligações e utilizadores.
+- Criar, editar e apagar linhas; desenhar tabelas e acrescentar colunas, com pré-visualização do SQL. Eliminar uma tabela faz primeiro uma cópia.
+- Funciona com PostgreSQL e MariaDB instalados no sistema **ou dentro do Docker**, incluindo backups e utilizadores.
+
+**Aplicações Docker ligadas ao Git**
+- Uma aplicação Compose que já existia no servidor pode ser ligada a um repositório: o painel constrói a imagem, recria só esse serviço, confirma que fica de pé e repõe a versão anterior se falhar. Guarda as versões para reverter e pode publicar automaticamente.
+- Desligar do Git não remove nada do servidor.
+
+**Idioma e seletores**
+- Novo idioma: **Português (Brasil)**, escolhido sozinho em navegadores `pt-BR`. Adapta vocabulário, tratamento por «você», datas e números; nomes de tabelas, ficheiros e containers não são alterados.
+- Listas de seleção novas em todo o painel, com marca no escolhido, grupos, pesquisa nas listas longas e teclado; em telemóveis mantém-se o seletor do sistema. Caixas de verificação e opções redesenhadas.
+
+**Limpeza**
+- *Manutenção → Limpeza do servidor* mostra quanto cada item liberta e a lista do que vai ser apagado; as versões antigas de imagens com nome também são removidas (antes só saíam imagens sem nome), escolhendo quantas manter.
+
+**Correções vistas num servidor real**
+- O mesmo disco deixa de aparecer duas vezes (o `/var/tmp` privado do serviço), o tipo de chassis perde o símbolo estranho, o inventário já não diz «há há», «1 ligação» fica no singular e a Visão geral e *Sites e aplicações* contam as aplicações da mesma forma.
+
+**Marca**
+- «X DELTA CORE» no ecrã de entrada, na barra lateral e no rodapé liga a [xdeltacore.com](https://xdeltacore.com).
+
 ## 0.6.0 · 2026-12-02
 
 **Adapta-se a um servidor que já está a funcionar**

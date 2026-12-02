@@ -25,7 +25,7 @@ import psutil
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import deploy, discovery, firewalld, store, system
+from . import dbexplorer, deploy, discovery, firewalld, store, system
 
 router = APIRouter(prefix='/api')
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}')
@@ -381,139 +381,7 @@ def firewall_delete(number: int):
     return _core().enqueue(f'firewall.delete.{number}', lambda log: system.run(['ufw', '--force', 'delete', str(number)]))
 
 
-# ---------------------------------------------------------------- database explorer
-def _db_target(engine, db):
-    found = next((d for d in system.databases() if d.get('name') == db and d.get('engine', '').lower().startswith(engine) and not d.get('container')), None)
-    if not found:
-        raise HTTPException(404, 'Base de dados não encontrada neste servidor.')
-    return found
-
-
-def _psql(db, sql, read_only=True):
-    args = ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-d', db, '-A', '-F', '\x1f', '-P', 'footer=off',
-            '-c', "SET statement_timeout = '30s'"]
-    if read_only:
-        args += ['-c', 'SET default_transaction_read_only = on']
-    return system.run(args + ['-c', sql], timeout=40)
-
-
-def _mysql(db, sql, read_only=True):
-    client = shutil.which('mariadb') or shutil.which('mysql')
-    prefix = 'SET SESSION max_statement_time=30; ' + ('SET SESSION TRANSACTION READ ONLY; ' if read_only else '')
-    return system.run([client, '--batch', '-D', db, '-e', prefix + sql], timeout=40)
-
-
-def _table(raw, sep='\x1f'):
-    lines = [l for l in raw.splitlines() if l.strip() and not l.startswith('SET')]
-    if not lines:
-        return [], []
-    head = lines[0].split(sep)
-    return head, [l.split(sep) for l in lines[1:1001]]
-
-
-def _engine(engine):
-    if engine not in {'postgresql', 'mariadb'}:
-        raise HTTPException(400, 'Motor sem explorador: usa postgresql ou mariadb.')
-    system.require_linux()
-    return engine
-
-
-@router.get('/db/{engine}/{db}/tables')
-def db_tables(engine: str, db: str):
-    _engine(engine)
-    _db_target(engine, db)
-    if engine == 'postgresql':
-        head, rows = _table(_psql(db, "SELECT c.relname AS name, GREATEST(c.reltuples,0)::bigint AS rows, pg_total_relation_size(c.oid) AS size, "
-                                      "(SELECT count(*) FROM pg_index i WHERE i.indrelid=c.oid) AS indexes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
-                                      "WHERE c.relkind='r' AND n.nspname='public' ORDER BY 3 DESC"))
-    else:
-        head, rows = _table(_mysql(db, f"SELECT table_name AS name, table_rows AS `rows`, data_length+index_length AS size, "
-                                       f"(SELECT count(DISTINCT index_name) FROM information_schema.statistics s WHERE s.table_schema=t.table_schema AND s.table_name=t.table_name) AS indexes "
-                                       f"FROM information_schema.tables t WHERE table_schema='{db}' ORDER BY 3 DESC"), '\t')
-    return [{'name': r[0], 'rows': int(r[1] or 0), 'size': int(r[2] or 0), 'indexes': int(r[3] or 0)} for r in rows if len(r) >= 4]
-
-
-@router.get('/db/{engine}/{db}/tables/{table}/columns')
-def db_columns(engine: str, db: str, table: str):
-    _engine(engine)
-    _db_target(engine, db)
-    if not NAME.fullmatch(table):
-        raise HTTPException(400, 'Tabela inválida.')
-    sql = ("SELECT c.column_name, c.data_type, c.is_nullable, coalesce(c.column_default,''), "
-           "coalesce((SELECT string_agg(tc.constraint_type, ',') FROM information_schema.key_column_usage k JOIN information_schema.table_constraints tc "
-           "ON tc.constraint_name=k.constraint_name AND tc.table_name=k.table_name WHERE k.table_name=c.table_name AND k.column_name=c.column_name),'') "
-           f"FROM information_schema.columns c WHERE c.table_name='{table}' ORDER BY c.ordinal_position")
-    head, rows = _table(_psql(db, sql)) if engine == 'postgresql' else _table(_mysql(db, sql.replace('string_agg(tc.constraint_type, \',\')', 'group_concat(tc.constraint_type)')), '\t')
-    return [{'name': r[0], 'type': r[1], 'nullable': r[2] == 'YES', 'default': r[3], 'keys': r[4]} for r in rows if len(r) >= 5]
-
-
-@router.get('/db/{engine}/{db}/tables/{table}/rows')
-def db_rows(engine: str, db: str, table: str, page: int = 0):
-    _engine(engine)
-    _db_target(engine, db)
-    if not NAME.fullmatch(table):
-        raise HTTPException(400, 'Tabela inválida.')
-    offset = max(0, page) * 50
-    if engine == 'postgresql':
-        head, rows = _table(_psql(db, f'SELECT * FROM "{table}" LIMIT 50 OFFSET {offset}'))
-    else:
-        head, rows = _table(_mysql(db, f'SELECT * FROM `{table}` LIMIT 50 OFFSET {offset}'), '\t')
-    return {'columns': head, 'rows': rows, 'page': page}
-
-
-class Query(BaseModel):
-    sql: str = Field(min_length=1, max_length=20_000)
-    write: bool = False
-
-
-@router.post('/db/{engine}/{db}/query')
-def db_query(engine: str, db: str, data: Query):
-    _engine(engine)
-    _db_target(engine, db)
-    started = time.monotonic()
-    with _core().operation_lock if data.write else _NullLock():
-        raw = _psql(db, data.sql, not data.write) if engine == 'postgresql' else _mysql(db, data.sql, not data.write)
-    head, rows = _table(raw) if engine == 'postgresql' else _table(raw, '\t')
-    store.audit('db.query.write' if data.write else 'db.query', f'{engine}/{db}: {data.sql[:160]}')
-    return {'columns': head, 'rows': rows, 'ms': round((time.monotonic() - started) * 1000), 'truncated': len(rows) >= 1000}
-
-
-class _NullLock:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-class DropTable(BaseModel):
-    confirm: str
-
-
-@router.delete('/db/{engine}/{db}/tables/{table}')
-def db_drop(engine: str, db: str, table: str, data: DropTable):
-    _engine(engine)
-    _db_target(engine, db)
-    if not NAME.fullmatch(table) or data.confirm != table:
-        raise HTTPException(400, 'Escreve o nome exato da tabela para confirmar.')
-
-    def perform(log):
-        root = store.DATA / 'backups'
-        root.mkdir(mode=0o700, exist_ok=True)
-        dump = root / f'{db}-{table}-before-drop-{time.strftime("%Y%m%d-%H%M%S")}.sql'
-        if engine == 'postgresql':
-            out = system.run(['runuser', '-u', 'postgres', '--', 'pg_dump', '-t', table, '--', db], timeout=900)
-            dump.write_text(out)
-            _psql(db, f'DROP TABLE "{table}"', read_only=False)
-        else:
-            dumper = shutil.which('mariadb-dump') or 'mysqldump'
-            dump.write_text(system.run([dumper, '--', db, table], timeout=900))
-            _mysql(db, f'DROP TABLE `{table}`', read_only=False)
-        dump.chmod(0o600)
-        log(f'Backup {dump.name} criado e tabela eliminada.')
-    return _core().enqueue(f'database.drop.{db}.{table}', perform)
-
-
+# ---------------------------------------------------------------- databases (o explorador de tabelas está em dbexplorer.py)
 class DbCreate(BaseModel):
     engine: str
     name: str = Field(pattern=r'^[a-z][a-z0-9_]{1,62}$')
@@ -524,28 +392,35 @@ class DbCreate(BaseModel):
 def db_create(data: DbCreate):
     """Create a database plus a dedicated login that can only reach it. SQL goes through stdin so the
     generated password never appears in the process list."""
-    import subprocess
-    _engine(data.engine)
-    if any(d.get('name') == data.name for d in system.databases()):
+    engine, container = dbexplorer.split_key(data.engine)
+    system.require_linux()
+    existing = [d for d in system.databases() if not d.get('error') and str(d.get('engine', '')).lower().startswith('postgres' if engine == 'postgresql' else 'maria')
+                and (d.get('instance') if d.get('container') else None) == container]
+    if container and not existing:
+        raise HTTPException(404, 'Container de base de dados não encontrado.')
+    if any(d.get('name') == data.name for d in existing):
         raise HTTPException(409, 'Já existe uma base de dados com este nome.')
     password = secrets.token_urlsafe(24)
-    if data.engine == 'postgresql':
-        args = ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1']
+    admin_user = existing[0].get('user') if container else 'postgres'
+    t = dbexplorer.Target(engine, 'postgres' if engine == 'postgresql' else 'mysql', container, admin_user or 'postgres')
+    if engine == 'postgresql':
         steps = [f'CREATE ROLE "{data.user}" LOGIN PASSWORD \'{password}\';', f'CREATE DATABASE "{data.name}" OWNER "{data.user}";',
                  f'REVOKE ALL ON DATABASE "{data.name}" FROM PUBLIC;']
-        url = f'postgresql://{data.user}:{password}@127.0.0.1:5432/{data.name}'
     else:
-        args = [shutil.which('mariadb') or shutil.which('mysql') or 'mysql']
-        steps = [f"CREATE DATABASE `{data.name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER '{data.user}'@'localhost' IDENTIFIED BY '{password}'; "
-                 f"GRANT ALL PRIVILEGES ON `{data.name}`.* TO '{data.user}'@'localhost'; FLUSH PRIVILEGES;"]
-        url = f'mysql://{data.user}:{password}@127.0.0.1:3306/{data.name}'
+        host = '%' if container else 'localhost'
+        steps = [f'CREATE DATABASE `{data.name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;', f"CREATE USER '{data.user}'@'{host}' IDENTIFIED BY '{password}';",
+                 f"GRANT ALL PRIVILEGES ON `{data.name}`.* TO '{data.user}'@'{host}';", 'FLUSH PRIVILEGES;']
     with _core().operation_lock:
         for sql in steps:
-            result = subprocess.run(args, input=sql, capture_output=True, text=True, timeout=60)
-            if result.returncode:
-                raise HTTPException(400, (result.stderr or result.stdout)[-600:].replace(password, '••••'))
+            try:
+                dbexplorer.execute(t.client(), stdin=sql + '\n', timeout=60)
+            except RuntimeError as exc:
+                raise HTTPException(400, str(exc)[-600:].replace(password, '••••'))
+    dbexplorer.forget()
     store.audit('db.created', f'{data.engine}/{data.name} · utilizador {data.user}')
-    return {'url': url, 'password': password}
+    scheme, port = ('postgresql', 5432) if engine == 'postgresql' else ('mysql', 3306)
+    return {'url': f"{scheme}://{data.user}:{password}@{container or '127.0.0.1'}:{port}/{data.name}", 'password': password,
+            'note': f'Ligação para outros containers na mesma rede Docker que «{container}».' if container else 'Ligação a partir deste servidor.'}
 
 
 @router.get('/db/{engine}/{db}/links')
@@ -570,12 +445,17 @@ def db_links(engine: str, db: str):
 
 @router.get('/db/{engine}/{db}/users')
 def db_users(engine: str, db: str):
-    _engine(engine)
-    _db_target(engine, db)
-    if engine == 'postgresql':
-        head, rows = _table(_psql(db, "SELECT rolname, rolsuper, rolcanlogin, rolvaliduntil FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY 1"))
+    t = dbexplorer.target(engine, db)
+    if t.pg:
+        sql = "SELECT rolname, rolsuper, rolcanlogin, rolvaliduntil FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY 1"
+    else:
+        sql = 'SELECT user, host FROM mysql.user ORDER BY 1'
+    try:
+        _, rows = t.query(sql)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+    if t.pg:
         return [{'name': r[0], 'super': r[1] == 't', 'login': r[2] == 't', 'valid_until': r[3] or None} for r in rows]
-    head, rows = _table(_mysql(db, 'SELECT user, host FROM mysql.user ORDER BY 1'), '\t')
     return [{'name': r[0], 'host': r[1]} for r in rows]
 
 
