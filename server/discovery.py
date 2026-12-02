@@ -182,6 +182,7 @@ def inspect_containers():
     for info in details:
         config, network = info.get('Config') or {}, info.get('NetworkSettings') or {}
         aliases, addresses = {info.get('Name', '').lstrip('/')}, set()
+        mode = (info.get('HostConfig') or {}).get('NetworkMode') or ''
         for net in (network.get('Networks') or {}).values():
             aliases.update(net.get('Aliases') or [])
             addresses.add(net.get('IPAddress') or '')
@@ -199,6 +200,8 @@ def inspect_containers():
                     'started': state.get('StartedAt'), 'exit_code': state.get('ExitCode'),
                     'restart': ((info.get('HostConfig') or {}).get('RestartPolicy') or {}).get('Name') or 'no',
                     'aliases': sorted(a for a in aliases if a), 'addresses': sorted(a for a in addresses if a), 'published': published, 'internal': internal,
+                    'networks': sorted(set(network.get('Networks') or {}) | ({'host'} if mode == 'host' else set())),
+                    'mounts': [{'source': m.get('Source') or '', 'target': m.get('Destination') or '', 'type': m.get('Type') or ''} for m in info.get('Mounts') or []],
                     'entry': [str(x) for x in (config.get('Entrypoint') or []) + (config.get('Cmd') or [])][:3],
                     'labels': {k: v for k, v in labels.items() if k.startswith(('com.docker.compose.project', 'com.docker.compose.service', 'traefik.http.routers', 'xdc.'))}})
     return out
@@ -323,7 +326,46 @@ def scan_proxies(containers):
                         tls = any(k.startswith(key[:-5] + '.tls') for k in c['labels'])
                         domains.append({'domain': name.lower(), 'aliases': [], 'proxy': {'kind': 'labels', 'name': 'traefik', 'label': 'Traefik'}, 'tls': tls,
                                         'target': None, 'root': None, 'redirect': None, 'container': c['name'], 'certificate': None})
-    return proxies, domains, errors
+    from . import proxyscan
+    more_proxies, more_domains, more_errors = proxyscan.scan(containers)
+    for found in more_domains:
+        found['container'] = _match_container(found['target'], containers)
+    return proxies + more_proxies, domains + more_domains, errors + more_errors
+
+
+# ---------------------------------------------------------------- domínio → pasta no servidor
+SYSTEM_MOUNT = re.compile(r'^/(var/run|run|etc|proc|sys|dev)(/|$)|docker\.sock$|letsencrypt')
+
+
+def host_folder(path, container):
+    """Traduz um caminho de dentro de um container para a pasta correspondente no servidor."""
+    best = None
+    for m in container.get('mounts', []):
+        if path == m['target'] or path.startswith(m['target'].rstrip('/') + '/'):
+            if not best or len(m['target']) > len(best['target']):
+                best = m
+    return best['source'].rstrip('/') + path[len(best['target'].rstrip('/')):] if best else None
+
+
+def app_folder(container):
+    """A pasta que melhor identifica uma aplicação: a do projeto Compose, senão a primeira pasta de dados ligada."""
+    working = container.get('labels', {}).get('com.docker.compose.project.working_dir')
+    if working:
+        return working
+    return next((m['source'] for m in container.get('mounts', []) if m['type'] == 'bind' and not SYSTEM_MOUNT.search(m['source'])), None)
+
+
+def link_folders(domains, containers):
+    by_name = {c['name']: c for c in containers}
+    for item in domains:
+        folder = None
+        proxy = by_name.get(item['proxy'].get('name')) if item['proxy']['kind'] == 'container' else None
+        if item.get('container') in by_name:
+            folder = app_folder(by_name[item['container']])
+        elif item.get('root') and not item.get('target'):
+            folder = host_folder(item['root'], proxy) if proxy else item['root']
+        item['folder'] = folder
+    return domains
 
 
 # ---------------------------------------------------------------- aplicações
@@ -384,6 +426,7 @@ def _read():
         return {'proxies': [], 'domains': [], 'apps': [], 'services': [], 'errors': [], 'time': time.time()}
     containers = inspect_containers() if shutil.which('docker') else []
     proxies, domains, errors = scan_proxies(containers)
+    link_folders(domains, containers)
     managed = {s.get('domain') for s in store.sites() if s.get('domain')}
     managed |= {r['name'] for r in store.query('SELECT name FROM domains')}
     for d in domains:

@@ -21,7 +21,7 @@ import psutil
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import store, system
+from . import compat, store, system
 
 router = APIRouter(prefix='/api')
 WARN_C, CRIT_C = 75.0, 90.0
@@ -183,6 +183,8 @@ def temperatures():
 def _sensor_help(has):
     if has:
         return None
+    if system.LINUX and str(system.host_extra().get('vendor') or '').startswith('Apple'):
+        return 'Este Mac não está a expor sensores. Instala o lm-sensors; nos modelos com chip T2, o controlo e a leitura das ventoinhas precisam do kernel do projeto t2linux.'
     if system.LINUX:
         return 'Este sistema não expõe sensores. Num servidor físico instala o lm-sensors (sudo apt install lm-sensors && sudo sensors-detect) e o smartmontools para os discos. Máquinas virtuais não têm sensores reais: lê a temperatura no hipervisor.'
     return 'O Windows só expõe sensores térmicos com permissões de administrador e suporte do fabricante. Num servidor Linux estes dados aparecem automaticamente.'
@@ -239,10 +241,12 @@ def parse_lsblk(raw):
             for c in n.get('children', []) or []:
                 walk(c)
         walk(d)
+        if '/' in mounts:      # o systemd (PrivateTmp) volta a montar /tmp e /var/tmp: não são volumes
+            mounts = [m for m in mounts if m not in ('/tmp', '/var/tmp')]
         rota = str(d.get('rota')).lower() in {'1', 'true'}
         transport = (d.get('tran') or '').lower()
         disks.append({'name': d.get('name'), 'model': (d.get('model') or '').strip() or None, 'size': int(d['size']) if str(d.get('size', '')).isdigit() else None,
-                      'kind': 'NVMe' if transport == 'nvme' or str(d.get('name', '')).startswith('nvme') else 'HDD' if rota else 'SSD',
+                      'kind': 'Virtual' if 'virtual' in str(d.get('model') or '').lower() else 'NVMe' if transport == 'nvme' or str(d.get('name', '')).startswith('nvme') else 'HDD' if rota else 'SSD',
                       'transport': transport or None, 'serial': d.get('serial'), 'mounts': mounts[:8], 'removable': str(d.get('rm')).lower() in {'1', 'true'}})
     return disks
 
@@ -252,7 +256,7 @@ def parse_dmidecode_memory(text):
     for block in text.split('\n\n'):
         if 'Memory Device' not in block:
             continue
-        kv = parse_kv(block)
+        kv = {k: v for k, v in parse_kv(block).items() if v not in ('Unknown', 'Not Specified', 'None', '')}   # «Unknown» não é informação
         size = kv.get('Size', '')
         if not size or 'No Module' in size:
             slots.append({'locator': kv.get('Locator'), 'size': None})
@@ -324,6 +328,7 @@ def hardware():
     data['logins'] = _logins()
     data['uptime'] = time.time() - psutil.boot_time()
     data['collected'] = time.time()
+    data['readiness'] = compat.report(compat.collect(data, temperatures()))
     return data
 
 
@@ -376,9 +381,9 @@ SYSCTLS = [
 RANGES = {'swappiness': (0, 100, ''), 'somaxconn': (128, 65535, ''), 'syn-backlog': (128, 65535, ''), 'file-max': (65536, 10000000, ''), 'inotify': (8192, 4194304, ''),
           'netdev-backlog': (1000, 262144, ''), 'keepalive': (60, 7200, 's'), 'vfs-cache': (10, 200, ''), 'dirty-ratio': (5, 40, '%'), 'max-map': (65530, 4194304, ''), 'swapfile': (256, 16384, 'MB')}
 PROFILES = {
-    'equilibrado': ('Equilibrado', 'Ajustes seguros para qualquer servidor.', 'scale', ['swappiness', 'somaxconn', 'syn-backlog', 'file-max', 'inotify', 'syncookies', 'rp-filter', 'bbr', 'swapfile', 'ntp', 'journald', 'fstrim']),
-    'web': ('Sites e APIs', 'Muitas ligações curtas: Nginx, Node, PHP.', 'globe', ['somaxconn', 'syn-backlog', 'netdev-backlog', 'tcp-fastopen', 'keepalive', 'file-max', 'inotify', 'bbr', 'vfs-cache', 'swappiness', 'swapfile', 'ntp', 'journald']),
-    'database': ('Bases de dados', 'Memória estável, escritas suaves e mais mapeamentos.', 'database', ['swappiness', 'dirty-ratio', 'vfs-cache', 'max-map', 'file-max', 'somaxconn', 'swapfile', 'ntp', 'journald', 'fstrim']),
+    'equilibrado': ('Equilibrado', 'Ajustes seguros para qualquer servidor.', 'scale', ['swappiness', 'somaxconn', 'syn-backlog', 'file-max', 'inotify', 'syncookies', 'rp-filter', 'bbr', 'swapfile', 'nosleep', 'ntp', 'journald', 'fstrim']),
+    'web': ('Sites e APIs', 'Muitas ligações curtas: Nginx, Node, PHP.', 'globe', ['somaxconn', 'syn-backlog', 'netdev-backlog', 'tcp-fastopen', 'keepalive', 'file-max', 'inotify', 'bbr', 'vfs-cache', 'swappiness', 'swapfile', 'nosleep', 'ntp', 'journald']),
+    'database': ('Bases de dados', 'Memória estável, escritas suaves e mais mapeamentos.', 'database', ['swappiness', 'dirty-ratio', 'vfs-cache', 'max-map', 'file-max', 'somaxconn', 'swapfile', 'nosleep', 'ntp', 'journald', 'fstrim']),
     'seguro': ('Segurança máxima', 'Todas as proteções de rede e do sistema.', 'shield-check', ['syncookies', 'rp-filter', 'redirects', 'icmp-broadcast', 'send-redirects', 'source-route', 'log-martians', 'rfc1337', 'kptr', 'dmesg', 'symlinks', 'hardlinks', 'unattended', 'ntp', 'journald']),
 }
 
@@ -426,6 +431,9 @@ def build_plan(read=_sysctl_read, facts=None):
     plan.append({'id': 'unattended', 'group': 'Segurança', 'title': 'Atualizações de segurança automáticas', 'detail': 'Instala sozinho as correções de segurança (Debian e Ubuntu). Não reinicia o servidor.', 'key': None,
                  'current': 'ativas' if f.get('unattended') else 'desligadas', 'recommended': 'ativas', 'op': 'unattended', 'impact': 'médio',
                  'status': 'ok' if f.get('unattended') else 'todo' if f.get('apt') else 'na'})
+    plan.append({'id': 'nosleep', 'group': 'Sistema', 'title': 'Impedir que o servidor suspenda', 'detail': 'Bloqueia a suspensão e a hibernação, para o servidor não adormecer sozinho. Para desfazer: sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target', 'key': None,
+                 'current': 'bloqueada' if f.get('sleep_masked') else 'permitida', 'recommended': 'bloqueada', 'op': 'nosleep', 'impact': 'baixo',
+                 'status': 'ok' if f.get('sleep_masked') else 'todo' if f.get('systemd') else 'na'})
     for cid, title, key, bad, hint in [('ssh-root', 'SSH: login direto como root', 'permitrootlogin', {'yes'}, 'Define PermitRootLogin no (ou prohibit-password) depois de teres outro utilizador com sudo.'),
                                        ('ssh-password', 'SSH: login por palavra-passe', 'passwordauthentication', {'yes'}, 'Usa chaves SSH e define PasswordAuthentication no. Faz isto manualmente para não perderes o acesso.')]:
         value = (f.get('sshd') or {}).get(key)
@@ -438,6 +446,13 @@ def build_plan(read=_sysctl_read, facts=None):
         p['profiles'] = [k for k, v in PROFILES.items() if p['id'] in v[3]]
         p['managed'] = False
     return plan
+
+
+def _has_battery():
+    try:
+        return psutil.sensors_battery() is not None
+    except (AttributeError, OSError):
+        return False
 
 
 def collect_facts():
@@ -455,7 +470,8 @@ def collect_facts():
             'journald_limited': JOURNALD_FILE.exists() or 'SystemMaxUse' in system._read('/etc/systemd/journald.conf'),
             'fstrim': systemd and tool(['systemctl', 'is-enabled', 'fstrim.timer'], 4).strip() == 'enabled',
             'unattended': Path('/etc/apt/apt.conf.d/20auto-upgrades').exists() and 'Unattended-Upgrade "1"' in system._read('/etc/apt/apt.conf.d/20auto-upgrades'),
-            'sshd': sshd, 'bbr_loadable': bool(system.LINUX and Path('/lib/modules').exists())}
+            'sshd': sshd, 'bbr_loadable': bool(system.LINUX and Path('/lib/modules').exists()),
+            'sleep_masked': bool(systemd and compat.sleep_masked()), 'battery': _has_battery()}
 
 
 def render_sysctl(values):
@@ -573,6 +589,10 @@ def apply_ids(ids, plan, log, values=None):
             log(system.run(['systemctl', 'restart', 'systemd-journald']) or 'Journal limitado a 500 MB.')
         elif p['op'] == 'fstrim':
             log(system.run(['systemctl', 'enable', '--now', 'fstrim.timer']) or 'TRIM periódico ativo.')
+        elif p['op'] == 'nosleep':
+            system.run(['systemctl', 'mask', *compat.SLEEP_TARGETS])
+            _cache.pop('hardware', None)
+            log('Suspensão e hibernação bloqueadas.')
         elif p['op'] == 'unattended':
             log(system.install('unattended-upgrades'))
             Path('/etc/apt/apt.conf.d/20auto-upgrades').write_text('APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n')
@@ -630,15 +650,17 @@ def tuning_revert(data: RevertIn | None = None):
 
 
 # ---------------------------------------------------------------- CLI usada pelo instalador
-SAFE_OPS = {'sysctl', 'journald', 'ntp', 'fstrim', 'swapfile'}
+SAFE_OPS = {'sysctl', 'journald', 'ntp', 'fstrim', 'swapfile', 'nosleep'}
 
 
 def apply_safe(log=print):
     """Aplica só os ajustes de baixo risco: sysctl, limite do journal, NTP, TRIM e swap (se houver espaço). Idempotente."""
     store.init()
-    plan = build_plan(facts=collect_facts())
+    facts = collect_facts()
+    plan = build_plan(facts=facts)
     free = shutil.disk_usage('/').free
-    ids = [p['id'] for p in plan if p['status'] == 'todo' and p['op'] in SAFE_OPS and not (p['op'] == 'swapfile' and free < 6 * 1024 ** 3)]
+    ids = [p['id'] for p in plan if p['status'] == 'todo' and p['op'] in SAFE_OPS and not (p['op'] == 'swapfile' and free < 6 * 1024 ** 3)
+           and not (p['op'] == 'nosleep' and facts['battery'])]   # num portátil a suspensão é uma escolha da pessoa
     if not ids:
         log('Nenhum ajuste pendente: o sistema já está otimizado.')
         return []

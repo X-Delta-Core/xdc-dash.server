@@ -6,7 +6,7 @@
 
 ![Panel overview](docs/screenshots/01-visao-geral.jpg)
 
-> **Status: version 0.7 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.en.md).
+> **Status: version 0.8.0 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.en.md).
 
 ## Install (one command)
 
@@ -68,7 +68,7 @@ If you use a private mirror or fork, create a read-only token: GitHub → Settin
 | **Protected APIs** | Gateway with keys, scopes, rate limits and per-user isolation. |
 | **Databases** | PostgreSQL and MariaDB (on the host or in Docker): a page per database with tables, editable data, structure, table designer, SQL console, users, and scheduled backups with retention, off-site copy and restore. |
 | **Containers and services** | Docker, Compose stacks, a **catalog of 16 ready-to-install containers**, deletion and cleanup; systemd services, catalog and system updates. |
-| **Domains and SSL** | Main domain (Cloudflare or wildcard), subdomains in one step, Let's Encrypt and wildcard. Reads domains and certificates from proxies already installed (Nginx, Nginx Proxy Manager, Traefik). |
+| **Domains and SSL** | Main domain (Cloudflare or wildcard), subdomains in one step, Let's Encrypt and wildcard. Shows and routes the domains of proxies already installed (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
 | **Console** | A real terminal and an SFTP-style file browser. |
 | **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
@@ -79,7 +79,7 @@ Design inspired by Apple's guidelines (liquid glass on navigation, easy-to-read 
 
 ### Languages
 
-The interface is available in **Portuguese (Portugal and Brazil), English, Spanish, French and German**. Change it in **Settings → General**; the choice is stored in your browser and costs the server nothing (translation happens in the browser from a small built-in table). Anything not translated yet appears in Portuguese.
+The interface comes in **English (default), Portuguese (Portugal and Brazil), Spanish, French and German**. The installer asks for the language and each person can change it on the sign-in screen or in **Settings → General**; the choice stays in the browser, where the translation happens. English and Portuguese cover the whole panel; in the other languages, whatever is missing shows in English.
 
 ### Live charts
 
@@ -121,6 +121,32 @@ A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and
 The compass button opens a **complete tour**: the whole panel, every page and sub-page, and every dialog (wizards, forms, firewall, console, operation log), with an animated highlight and an explanation of each button, icon and colour. Inside any dialog a **?** button explains what you are looking at.
 
 ![Guided tour](docs/screenshots/12-tour.jpg)
+
+## Backups
+
+In **Settings → Backups** you connect one or more destinations, all from the panel:
+
+- **Cloud:** for **Google Drive, Dropbox, OneDrive and Box** you sign in on the provider's official page and pick the folder. **MEGA, Amazon S3 and compatibles, Backblaze B2, Nextcloud/WebDAV** and any rclone service are there too.
+- **Another disk:** the panel lists the server's disks, mounts the one you choose (again on every boot) and lets you pick the folder. It never formats disks.
+- **Another server:** over **SFTP**.
+
+Choose what goes in (databases, volumes, sites, panel data and folders), the schedule and retention, or back up on the spot. Only changes are sent, compressed and encrypted (restic). **Export the backup key and keep it off the server:** without it nothing can be restored. The panel has no access to `/home` or `/root`.
+
+## Domains, proxies and firewall
+
+**Domains and SSL → On this server** lists the domains the server already serves through Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy or a Cloudflare tunnel, with the target, the folder on the server, the certificate and the DNS state. **Route a domain** connects a domain to a container, a port, a folder or another address, through the system Nginx or Nginx Proxy Manager (with its account connected; the password is stored encrypted). Apache, Caddy and Cloudflare Tunnel are read-only.
+
+In **Network and firewall → Firewall**, “Who can reach each service” shows every port in use and lets you open it to anyone, to the local network, to your address only, or close it. SSH and your own way into the panel are never cut. Ports published by Docker bypass the firewall and are flagged.
+
+## Fitting your server
+
+**Server → Hardware** shows what the panel recognised (distribution, virtual or physical machine, Docker, proxy, firewall, sensors, monitor) and what is missing. On Intel Macs with the T2 chip (such as the 2018 Mac mini) you need to allow external boot and relax Secure Boot from macOS Recovery; Wi-Fi, Bluetooth, sound and fans may need the [t2linux](https://t2linux.org) project. The installer blocks sleep on computers without a battery.
+
+If the server has no public IP on a network card (behind a router), the panel finds it with a request to `https://1.1.1.1/cdn-cgi/trace` to check DNS. Set `XDC_NO_PUBLIC_LOOKUP=1` or `XDC_PUBLIC_IPS` to avoid it.
+
+## Status screen on the server's monitor
+
+With a monitor plugged straight into the server, a full screen appears on every boot, with no sign-in, showing performance graphs, system health, disks, processes, sites and monitors, services, warnings and backups. Without a desktop it takes tty1 (`Alt+F2` opens a login prompt); with a desktop it uses tty11 (`Ctrl+Alt+F1` or `F2` returns to the desktop). `sudo xdc-screen enable`, `disable` or `status`; `enable window` opens a window after sign-in instead; install without it using `XDC_SCREEN=0`.
 
 ## Panel backups
 

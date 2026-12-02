@@ -11,34 +11,117 @@ const domainLink = d => `<a class="section-link mono" href="${d.tls ? 'https' : 
 const adminUrl = p => { const host = p.admin && (['0.0.0.0', '::', '127.0.0.1'].includes(p.admin.ip) ? location.hostname : p.admin.ip); return p.admin ? `http://${host}:${p.admin.port}` : ''; };
 const iconButton = (action, ico, label, attrs, tone = '') => `<button type="button" class="icon-button ${tone}" data-action="${action}" ${attrs} title="${esc(label)}" aria-label="${esc(label)}">${icon(ico)}</button>`;
 
+const DNS_STATE = { here: ['ok', 'Aponta para aqui'], cloudflare: ['info', 'Via Cloudflare'], lan: ['info', 'Rede local'], elsewhere: ['warn', 'Aponta para outro IP'], missing: ['bad', 'Sem registo DNS'], unknown: ['mute', 'Não verificado'] };
+const dnsBadge = r => { if (!r) return badge('mute', 'A verificar…'); const [tone, label] = DNS_STATE[r.status] || DNS_STATE.unknown; return `${badge(tone, label)}${r.answers.length ? `<small class="mono">${esc(r.answers.slice(0, 2).join(', '))}</small>` : ''}`; };
+const Dns = {
+  known: {}, busy: false,
+  paint() { $$('[data-dns]').forEach(el => { const r = Dns.known[el.dataset.dns]; if (r) el.innerHTML = dnsBadge(r); }); },
+  async check(domains, force = false) {
+    Dns.paint();
+    const wanted = [...new Set(domains)].filter(d => force || !Dns.known[d]).slice(0, 80);
+    if (!wanted.length || Dns.busy) return;
+    Dns.busy = true;
+    try { Object.assign(Dns.known, (await api('/dns/check', { method: 'POST', timeout: 60000, body: JSON.stringify({ domains: wanted }) })).results); } catch { wanted.forEach(d => { Dns.known[d] = { status: 'unknown', answers: [] }; }); }
+    Dns.busy = false; Dns.paint();
+  },
+};
+
+async function routeDialog(preset = {}) {
+  const h = UI.dialog({ title: 'Encaminhar domínio', eyebrow: 'Domínios e SSL', icon: 'route', size: 'lg', body: H.skeleton(), footer: `<button type="button" class="button" data-close>Cancelar</button><button type="button" class="button primary" data-go>${icon('check')}Encaminhar</button>` });
+  let o;
+  try { o = await api('/routes/options', { force: true }); } catch (e) { h.setBody(H.notice(esc(e.message), 'danger')); return; }
+  const usable = o.engines.filter(x => x.available);
+  if (!usable.length) {
+    h.setBody(H.notice(o.npm.detected ? 'Há um Nginx Proxy Manager neste servidor. Liga a conta dele para o painel poder criar domínios.' : 'Não há nenhum proxy disponível. Instala o Nginx em Serviços → Catálogo.', 'warning') + (o.npm.detected ? H.btn('Ligar Nginx Proxy Manager', 'npm-connect', 'key', 'primary') : '<a class="button primary" href="#services" data-close>Abrir o catálogo</a>'));
+    $('[data-go]', h.el).disabled = true;
+    h.el.addEventListener('click', e => { if (e.target.closest('[data-action="npm-connect"]')) h.close(); });
+    return;
+  }
+  const option = (v, label, selected) => `<option value="${esc(v)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
+  const apps = o.apps.flatMap(a => a.ports.map(port => ({ value: `${a.container}|${port}`, label: `${a.container} · porta ${port}`, container: a.container })));
+  const wanted = preset.app ? o.apps.find(a => a.app === preset.app) : null;
+  h.setBody(`<form class="form-grid" data-route><label class="field wide">Domínio<input name="domain" class="mono" required placeholder="loja.exemplo.com" autocomplete="off"></label>`
+    + `<label class="field">Proxy<select name="engine">${usable.map((x, i) => option(x.id, x.name, !i)).join('')}</select></label>`
+    + `<label class="field">Enviar para<select name="target">${[['container', 'Uma aplicação (container)'], ['port', 'Uma porta do servidor'], ['folder', 'Uma pasta com um site'], ['redirect', 'Outro endereço (redirecionar)']].map(([v, l]) => option(v, l, v === (apps.length ? 'container' : 'port'))).join('')}</select></label>`
+    + `<label class="field wide" data-for="container">Aplicação<select name="app">${apps.map(a => option(a.value, a.label, wanted && a.container === wanted.container)).join('') || option('', 'Nenhum container com portas')}</select></label>`
+    + `<label class="field wide" data-for="port">Porta<input name="port" type="number" min="1" max="65535" class="mono" placeholder="3000"></label>`
+    + `<label class="field wide" data-for="folder">Pasta<input name="path" class="mono" placeholder="/srv/xdc/www/loja"><span class="help">Só o Nginx do sistema serve pastas.</span></label>`
+    + `<label class="field wide" data-for="redirect">Endereço de destino<input name="url" class="mono" placeholder="https://exemplo.com"></label>`
+    + `<label class="check field wide"><span class="switch"><input type="checkbox" name="https" checked><span></span></span><span>Pedir certificado HTTPS (Let’s Encrypt)</span></label>`
+    + `<label class="field wide" data-https>Email para o certificado<input name="email" type="email" value="${esc(o.email)}" placeholder="admin@exemplo.com"></label></form>`
+    + H.notice(`No fornecedor do domínio cria um registo <strong>A</strong> para <code>${esc(o.server_ips.join(', ') || 'o IP público do servidor')}</code>.${o.lan_ip ? ` Se o servidor está atrás de um router, encaminha as portas 80 e 443 para <code>${esc(o.lan_ip)}</code>.` : ''}`, '', 'globe') + '<div data-result></div>');
+  const form = $('[data-route]', h.el);
+  const sync = () => { const t = form.elements.target.value; $$('[data-for]', form).forEach(x => x.hidden = x.dataset.for !== t); $('[data-https]', form).hidden = !form.elements.https.checked; };
+  form.addEventListener('change', sync); sync();
+  form.addEventListener('submit', e => { e.preventDefault(); $('[data-go]', h.el).click(); });
+  $('[data-go]', h.el).onclick = async () => {
+    const f = form.elements, target = f.target.value, [container, appPort] = (f.app.value || '|').split('|');
+    const body = { domain: f.domain.value.trim(), engine: f.engine.value, target, container: target === 'container' ? container : '', port: Number(target === 'container' ? appPort : f.port.value) || null, path: f.path.value.trim(), url: f.url.value.trim(), https: f.https.checked, email: f.email.value.trim() };
+    const button = $('[data-go]', h.el); button.disabled = true;
+    try { const r = await post('/routes', body); h.close(); Jobs.track(r.job_id, 'Encaminhar ' + body.domain); setTimeout(() => Jobs.open(r.job_id), 200); App.refreshSoon(); }
+    catch (err) { $('[data-result]', h.el).innerHTML = H.notice(esc(err.message), 'danger'); button.disabled = false; }
+  };
+}
+
 const Detected = {
+  appHref: a => '#sites/app~' + encodeURIComponent(a.id),
+  appActions(a, size = '') {
+    const leftovers = a.containers.filter(c => c.leftover).length, id = `data-name="${esc(a.id)}"`;
+    return (a.state !== 'running' ? H.btn('Iniciar', 'app-op', 'play', `${size} primary`, `${id} data-op="start"`) : H.btn('Reiniciar', 'app-op', 'refresh', size, `${id} data-op="restart"`))
+      + (a.running ? H.btn('Parar', 'app-op', 'stop', size, `${id} data-op="stop"`) : '')
+      + (leftovers ? H.btn(`Limpar ${leftovers} antigo${leftovers > 1 ? 's' : ''}`, 'app-op', 'sparkles', size, `${id} data-op="clean"`) : '')
+      + ((a.role === 'app' || a.role === 'tool') && a.running ? H.btn('Domínio', 'route-new', 'globe', size, id) : '')
+      + (a.role === 'app' && a.kind === 'compose' && !a.managed ? H.btn('Ligar ao Git', 'linked-connect', 'git', `${size} primary`, id) : '');
+  },
+  /* no cartão só há lugar para uma ação principal e «Gerir»; o resto fica em ícones */
+  cardActions(a) {
+    const id = `data-name="${esc(a.id)}"`, leftovers = a.containers.filter(c => c.leftover).length;
+    const git = a.role === 'app' && a.kind === 'compose' && !a.managed, stopped = a.state !== 'running';
+    const main = stopped ? H.btn('Iniciar', 'app-op', 'play', 'sm primary', `${id} data-op="start"`) : git ? H.btn('Ligar ao Git', 'linked-connect', 'git', 'sm primary', id) : H.btn('Reiniciar', 'app-op', 'refresh', 'sm', `${id} data-op="restart"`);
+    return {
+      actions: main + `<a class="button sm" href="${Detected.appHref(a)}">${icon('settings')}Gerir</a>`,
+      tools: (git && !stopped ? iconButton('app-op', 'refresh', 'Reiniciar', `${id} data-op="restart"`) : '')
+        + (git && stopped ? iconButton('linked-connect', 'git', 'Ligar ao Git', id) : '')
+        + (a.running ? iconButton('app-op', 'stop', 'Parar', `${id} data-op="stop"`) : '')
+        + ((a.role === 'app' || a.role === 'tool') && a.running ? iconButton('route-new', 'globe', 'Domínio', id) : '')
+        + (leftovers ? iconButton('app-op', 'sparkles', `Limpar ${leftovers} antigo${leftovers > 1 ? 's' : ''}`, `${id} data-op="clean"`) : '')
+        + iconButton('app-op', 'trash', 'Eliminar ' + a.name, `${id} data-op="remove"`, 'danger'),
+    };
+  },
   apps(apps = [], services = []) {
     if (!apps.length && !services.length) return '';
     const card = a => {
-      const [tone, label] = APP_STATE[a.state], [ico, kind] = APP_ROLE[a.role];
-      const leftovers = a.containers.filter(c => c.leftover).length;
-      const id = `data-name="${esc(a.id)}"`;
-      return `<article class="panel site-card"><div class="site-main"><div class="row">${H.tile(ico, tone === 'ok' ? 'ok' : tone, 'lg')}<div class="grow2"><strong class="truncate">${esc(a.name)}</strong><small class="muted">${kind} · ${a.kind === 'compose' ? 'Docker Compose' : 'Container'}</small></div><span class="status-pill ${tone}"><i></i>${label} ${a.running}/${a.total}</span></div>`
-        + `<div class="stack">${a.domains.length ? a.domains.map(domainLink).join('') : '<small class="muted">Sem domínio associado</small>'}</div>`
-        + `<div class="stack">${a.containers.map(c => `<a class="row" href="#containers/${esc(c.id)}"><span class="sdot ${c.state === 'running' ? '' : 'mute'}"></span><span class="mono truncate">${esc(c.name)}</span><span class="spacer"></span><small class="muted">${esc(c.tech)}${c.leftover ? ' · versão antiga' : c.health === 'unhealthy' ? ' · com falhas' : ''}</small></a>`).join('')}</div>`
-        + (a.working_dir ? `<small class="faint mono break">${esc(a.working_dir)}</small>` : '')
-        + `<div class="row wrap tags">${a.tech.map(t => `<span class="badge plain">${esc(t)}</span>`).join('')}</div></div>`
-        + `<div class="site-actions">${a.state !== 'running' ? H.btn('Iniciar', 'app-op', 'play', 'sm primary', `${id} data-op="start"`) : H.btn('Reiniciar', 'app-op', 'refresh', 'sm', `${id} data-op="restart"`)}${a.running ? H.btn('Parar', 'app-op', 'stop', 'sm', `${id} data-op="stop"`) : ''}${leftovers ? H.btn(`Limpar ${leftovers} antigo${leftovers > 1 ? 's' : ''}`, 'app-op', 'sparkles', 'sm', `${id} data-op="clean"`) : ''}${a.role === 'app' && a.kind === 'compose' && !a.managed ? H.btn('Ligar ao Git', 'linked-connect', 'git', 'sm primary', id) : ''}<span class="spacer"></span>${iconButton('app-op', 'trash', 'Eliminar ' + a.name, `${id} data-op="remove"`, 'danger')}</div></article>`;
+      const [tone, label] = APP_STATE[a.state], [ico, kind] = APP_ROLE[a.role], domain = a.domains[0], shown = a.containers.slice(0, 3);
+      return AppUI.card({
+        tone, status: `${label} ${a.running}/${a.total}`, ico, name: a.name, href: Detected.appHref(a), url: domain ? `${domain.tls ? 'https' : 'http'}://${domain.domain}` : '', urlLabel: domain?.domain || 'Sem domínio associado',
+        body: `<ul class="app-containers">${shown.map(c => `<li><a href="#containers/${esc(c.id)}"><span class="sdot ${c.state === 'running' ? '' : 'mute'}"></span><span class="truncate" translate="no">${esc(c.name)}</span><small>${esc(c.tech)}${c.leftover ? ' · versão antiga' : c.health === 'unhealthy' ? ' · com falhas' : ''}</small></a></li>`).join('')}</ul>${a.containers.length > shown.length ? `<a class="app-more" href="${Detected.appHref(a)}">+ ${a.containers.length - shown.length} containers</a>` : ''}`,
+        tags: `<span class="badge plain">${kind}</span>${a.tech.slice(0, 3).map(t => `<span class="badge plain">${esc(t)}</span>`).join('')}`,
+        ...Detected.cardActions(a),
+      });
     };
     const units = services.length ? `<section class="panel"><div class="panel-head"><div><h2>Serviços próprios (systemd)</h2><p>Aplicações que arrancam diretamente no sistema</p></div></div><div class="panel-body stack">${services.map(s => `<div class="row"><span class="sdot ${s.active === 'active' ? '' : s.active === 'failed' ? 'bad' : 'mute'}"></span><div class="grow2"><strong class="mono">${esc(s.name)}</strong><small class="muted"> ${esc(s.tech)} · ${esc(s.description || s.working_dir || '')}</small></div><a class="button tiny" href="#services">Gerir</a></div>`).join('')}</div></section>` : '';
-    return (apps.length ? `<div class="row"><div class="grow2"><h2>Já a funcionar neste servidor</h2><p class="muted">Detetado no Docker, mesmo sem ter sido criado pelo painel.</p></div><span class="count">${apps.length}</span></div><div class="site-grid">${apps.map(card).join('')}</div>` : '') + units;
+    return (apps.length ? AppUI.heading('Já a funcionar neste servidor', 'Detetado no Docker, mesmo sem ter sido criado pelo painel.', apps.length) + `<div class="app-grid">${apps.map(card).join('')}</div>` : '') + units;
   },
-  domains(domains = [], proxies = [], errors = []) {
+  domains(domains = [], proxies = [], errors = [], npm = null, hosts = null) {
     if (!domains.length && !proxies.length) return '';
-    const head = proxies.map(p => `<div class="row wrap">${H.tile('route', p.running ? 'ok' : 'mute', 'sm')}<div class="grow2"><strong>${esc(p.label)}</strong><small class="muted"> ${p.kind === 'container' ? 'container ' + esc(p.name) : 'instalado no sistema'}${p.running ? '' : ' · parado'}</small></div>${p.admin ? `<a class="button sm" href="${esc(adminUrl(p))}" target="_blank" rel="noopener">${icon('external')}Abrir gestão</a>` : ''}</div>`).join('');
-    return `<section class="panel"><div class="panel-head"><div><h2>Proxy e domínios já configurados no servidor</h2><p>Lidos diretamente da configuração. O painel não os altera.</p></div><span class="count">${domains.length}</span></div><div class="panel-body stack">${head}${errors.map(e => H.notice(esc(e), 'warning')).join('')}</div>`
-      + (domains.length ? UI.table({ id: 'detected-domains', rows: domains, footer: false, searchKeys: d => [d.domain, d.target, d.container, d.proxy.name], columns: [
+    const card = p => `<article class="proxy-card">${H.tile('route', p.running ? 'ok' : 'mute', 'sm')}<div class="grow2"><strong>${esc(p.label)}</strong><small>${p.kind === 'container' ? 'container ' + esc(p.name) : p.kind === 'labels' ? 'etiquetas do Docker' : 'instalado no sistema'}${p.running ? '' : ' · parado'}</small></div>${p.label === 'Nginx Proxy Manager' && npm ? (npm.connected ? badge('ok', 'Ligado') + H.btn('Desligar', 'npm-disconnect', 'close', 'sm') : H.btn('Ligar conta', 'npm-connect', 'key', 'sm primary')) : ''}${p.admin ? `<a class="button sm" href="${esc(adminUrl(p))}" target="_blank" rel="noopener">${icon('external')}Abrir gestão</a>` : ''}</article>`;
+    const managed = npm?.connected && hosts ? `<section class="panel"><div class="panel-head"><div><h2>Gerido no Nginx Proxy Manager</h2><p>Alterações feitas aqui aparecem também na gestão do proxy.</p></div><span class="count">${hosts.length}</span></div>${hosts.length ? UI.table({ id: 'npm-hosts', rows: hosts, footer: false, searchKeys: h => [h.domains.join(' '), h.target], columns: [
+      { key: 'domains', label: 'Domínio', sort: h => h.domains[0], render: h => h.domains.map(name => domainLink({ domain: name, tls: h.https })).join('<br>') },
+      { key: 'target', label: 'Aponta para', render: h => `<span class="badge plain">${h.kind === 'redirect' ? 'Redireciona' : 'Aplicação'}</span> <span class="mono break">${esc(h.target)}</span>` },
+      { key: 'https', label: 'SSL', render: h => h.https ? badge('ok', h.forced ? 'HTTPS obrigatório' : 'HTTPS') : badge('mute', 'Sem HTTPS') },
+      { key: 'enabled', label: 'Estado', render: h => badge(h.enabled ? 'ok' : 'mute', h.enabled ? 'Ativo' : 'Desligado') },
+      { label: '', sort: false, align: 'right', render: h => { const at = `data-id="${h.id}" data-kind="${h.kind}" data-name="${esc(h.domains[0] || '')}"`; return `<div class="row-actions">${iconButton('npm-op', h.enabled ? 'stop' : 'play', h.enabled ? 'Desligar' : 'Ligar', `${at} data-op="${h.enabled ? 'disable' : 'enable'}"`)}${iconButton('npm-op', 'trash', 'Remover', `${at} data-op="delete"`, 'danger')}</div>`; } },
+    ] }) : `<div class="panel-body">${H.empty('Sem domínios', 'Usa «Encaminhar domínio» para criar o primeiro.', 'globe')}</div>`}</section>` : '';
+    return `<section class="panel"><div class="panel-head wrap"><div><h2>Domínios a funcionar neste servidor</h2><p>Lidos diretamente da configuração dos proxies: destino, pasta, DNS e certificado.</p></div><div class="row wrap">${H.btn('Verificar DNS', 'dns-refresh', 'refresh', 'sm')}${H.btn('Encaminhar domínio', 'route-new', 'plus', 'primary sm')}</div></div><div class="panel-body stack"><div class="proxy-grid">${proxies.map(card).join('')}</div>${errors.map(e => H.notice(esc(e), 'warning')).join('')}</div>`
+      + (domains.length ? UI.table({ id: 'detected-domains', rows: domains, footer: false, searchKeys: d => [d.domain, d.target, d.container, d.folder, d.proxy.name], columns: [
         { key: 'domain', label: 'Domínio', render: d => `${domainLink(d)}${d.aliases.length ? `<small class="mono">${esc(d.aliases.join(', '))}</small>` : ''}` },
-        { key: 'target', label: 'Aponta para', render: d => `<span class="mono break">${esc(d.target || d.redirect || d.root || '—')}</span>${d.container ? `<small>container <b>${esc(d.container)}</b></small>` : ''}` },
+        { key: 'target', label: 'Aponta para', render: d => `<span class="mono break">${esc(d.target || d.redirect || d.root || '—')}</span>${d.container ? `<small>container <b translate="no">${esc(d.container)}</b></small>` : ''}` },
+        { key: 'folder', label: 'Pasta no servidor', render: d => d.folder ? `<span class="mono break" translate="no">${esc(d.folder)}</span>` : '<span class="faint">—</span>' },
+        { label: 'DNS', sort: false, render: d => `<span data-dns="${esc(d.domain)}">${dnsBadge(Dns.known[d.domain])}</span>` },
         { key: 'proxy', label: 'Servido por', sort: false, render: d => `<span class="badge plain">${esc(d.proxy.label)}</span>` },
         { key: 'tls', label: 'SSL', sort: d => d.certificate?.days ?? -1, render: d => d.certificate ? `${badge(d.certificate.days < 0 ? 'bad' : d.certificate.days < 21 ? 'warn' : 'ok', d.certificate.days < 0 ? 'Expirado' : d.certificate.days + ' dias')}<small>${esc(d.certificate.self_signed ? 'autoassinado' : d.certificate.issuer)}</small>` : d.tls ? badge('info', 'HTTPS') : badge('mute', 'Sem HTTPS') },
       ] }) : `<div class="panel-body">${H.empty('Sem domínios no proxy', 'O proxy foi encontrado mas ainda não serve nenhum domínio.', 'globe')}</div>`)
-      + '</section>';
+      + '</section>' + managed;
   },
   /* cartões do catálogo de pacotes do sistema, com estado real e operação em curso */
   packages(catalog, info, privileged) {
@@ -69,6 +152,26 @@ const Detected = {
   },
 };
 
+/* Página de uma aplicação que já existia no servidor: containers, domínios, pastas e ações. */
+const DetectedApp = {
+  async render(ctx) {
+    const name = ctx.id.slice('app~'.length), data = await api('/sites', { force: true }), a = (data.detected || []).find(x => x.id === name);
+    if (!a) return H.head('Aplicação não encontrada', 'Foi removida ou deixou de ter containers.', '<a class="button" href="#sites">Ver todas</a>');
+    const [tone, label] = APP_STATE[a.state], [ico, kind] = APP_ROLE[a.role], domain = a.domains[0], url = domain ? `${domain.tls ? 'https' : 'http'}://${domain.domain}` : '';
+    const ports = c => (c.published || []).map(p => `<code>${esc(p.port)}→${esc(p.container_port)}</code>`).join(' ') || '<span class="faint">só rede interna</span>';
+    return `<div class="crumbs"><a href="#sites">Sites e aplicações</a><span class="slash">/</span><span class="mono">${esc(a.name)}</span></div>`
+      + AppUI.hero({
+        tone, status: `${label} ${a.running}/${a.total}`, ico, name: a.name, url, urlLabel: domain?.domain || 'Sem domínio associado',
+        actions: (url ? `<a class="button" href="${esc(url)}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : '') + Detected.appActions(a),
+        meta: [['Tipo', kind], ['Origem', a.kind === 'compose' ? 'Docker Compose' : 'Container'], ['Containers', `${a.running} de ${a.total} em execução`], ['Tecnologia', esc(a.tech.join(', '))]],
+      })
+      + `<div class="app-columns"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Containers</h2><p>Cada parte desta aplicação</p></div><span class="count">${a.containers.length}</span></div><ul class="part-list">${a.containers.map(c => `<li><a href="#containers/${esc(c.id)}">${H.tile('box', c.state === 'running' ? c.health === 'unhealthy' ? 'warn' : 'ok' : 'mute', 'sm')}<span class="part-main"><strong translate="no">${esc(c.name)}</strong><small class="mono" translate="no">${esc(c.image)}</small></span><span class="part-ports">${ports(c)}</span>${c.leftover ? badge('mute', 'Versão antiga') : badge(c.state === 'running' ? 'ok' : 'bad', STATUS[c.state] || c.state)}</a></li>`).join('')}</ul></section></div>`
+      + `<div class="stack"><section class="panel"><div class="panel-head"><div><h2>Domínios</h2></div>${a.running ? H.btn('Encaminhar', 'route-new', 'plus', 'sm', `data-name="${esc(a.id)}"`) : ''}</div><div class="panel-body stack">${a.domains.length ? a.domains.map(domainLink).join('') : '<p class="muted">Ainda não há nenhum domínio a apontar para esta aplicação.</p>'}</div></section>`
+      + `<section class="panel pad stack"><h2>Ficheiros no servidor</h2>${H.kv([['Pasta', a.working_dir ? `<code class="break">${esc(a.working_dir)}</code>` : null], ['Compose', a.config_files ? `<code class="break">${esc(a.config_files)}</code>` : null]], 'compact')}</section></div></div>`
+      + `<section class="panel pad row wrap danger-zone"><div class="grow2"><h3>Eliminar containers</h3><p class="muted">Imagens, volumes, ficheiros Compose e dados ficam no disco.</p></div>${H.btn('Eliminar', 'app-op', 'trash', 'danger', `data-name="${esc(a.id)}" data-op="remove"`)}</section>`;
+  },
+};
+
 const APP_OPS = {
   start: ['Iniciar', 'play', 'Os containers desta aplicação arrancam (as bases de dados primeiro).'],
   restart: ['Reiniciar', 'refresh', 'A aplicação fica indisponível durante uns segundos.'],
@@ -94,6 +197,22 @@ Object.assign(ACTIONS, {
     const keep = 3, preview = await api('/docker/cleanup?keep=' + keep, { force: true });
     if (!preview.images.length) { UI.toast('Não há imagens antigas para limpar.', { type: 'info' }); return; }
     operation({ title: 'Limpar imagens antigas', icon: 'sparkles', danger: true, confirmLabel: `Eliminar ${preview.images.length}`, message: `São eliminadas ${preview.images.length} imagens sem nenhum container. Ficam as ${keep} versões mais recentes de cada repositório, para poderes voltar atrás.`, details: preview.images.slice(0, 12).map(i => `<code>${esc(i.ref)}</code> ${esc(i.size)}`).concat(preview.images.length > 12 ? [`… e mais ${preview.images.length - 12}`] : []), request: () => post('/docker/cleanup', { keep }) });
+  },
+  'route-new': el => routeDialog({ app: el.dataset.name }),
+  'dns-refresh': () => { const names = $$('[data-dns]').map(x => x.dataset.dns); names.forEach(n => delete Dns.known[n]); $$('[data-dns]').forEach(x => x.innerHTML = dnsBadge()); Dns.check(names, true); },
+  'npm-connect': async () => {
+    const s = await api('/proxy/npm', { force: true });
+    UI.form({
+      title: 'Ligar Nginx Proxy Manager', icon: 'key', submitLabel: 'Ligar', intro: H.notice('Usa a conta com que entras na gestão do proxy. A palavra-passe fica cifrada neste servidor.', '', 'shield-check'),
+      values: { url: s.url, email: s.email },
+      fields: [{ name: 'url', label: 'Endereço da gestão', required: true, wide: true, mono: true }, { name: 'email', label: 'Email', type: 'email', required: true, wide: true, autocomplete: 'off' }, { name: 'password', label: 'Palavra-passe', type: 'password', required: true, wide: true, autocomplete: 'off' }],
+      async onSubmit(v) { await post('/proxy/npm', v); UI.toast('Nginx Proxy Manager ligado.', { type: 'success' }); App.rerender(); },
+    });
+  },
+  'npm-disconnect': () => operation({ title: 'Desligar a conta do proxy', icon: 'close', confirmLabel: 'Desligar', message: 'O painel deixa de gerir o Nginx Proxy Manager. Os domínios continuam a funcionar.', request: () => post('/proxy/npm/disconnect'), success: 'Conta desligada.' }),
+  'npm-op': el => {
+    const op = el.dataset.op, name = el.dataset.name;
+    operation({ title: `${op === 'delete' ? 'Remover' : op === 'enable' ? 'Ligar' : 'Desligar'} ${name}`, icon: op === 'delete' ? 'trash' : 'power', danger: op !== 'enable', confirmLabel: 'Confirmar', typeToConfirm: op === 'delete' ? name : undefined, message: op === 'delete' ? 'O domínio deixa de ser encaminhado. A aplicação não é alterada.' : op === 'disable' ? 'O domínio deixa de responder até voltares a ligá-lo.' : 'O domínio volta a ser encaminhado.', request: () => post('/proxy/npm/hosts/' + el.dataset.id, { kind: el.dataset.kind, action: op }), success: 'Feito.' });
   },
   'package-remove': el => operation({ title: 'Remover ' + (CATALOG[el.dataset.name]?.[0] || el.dataset.name), icon: 'trash', danger: true, confirmLabel: 'Remover', typeToConfirm: el.dataset.name, message: 'O pacote é removido do sistema. Configurações e dados ficam no disco.', details: ['Tudo o que depende deste componente deixa de funcionar.'], request: () => api('/packages/' + el.dataset.name, { method: 'DELETE' }) }),
   'catalog-install': el => {

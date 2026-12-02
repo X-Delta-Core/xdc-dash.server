@@ -5,6 +5,7 @@ and certificates, Docker resources, sessions and the server notification feed.
 
 Every command uses an argument list (never a shell) and every write goes through the
 serialized job queue or the operation lock and is written to the audit log."""
+import calendar
 import collections
 import glob
 import hashlib
@@ -215,13 +216,22 @@ def upgrade(data: UpgradeRequest):
 
 
 # ---------------------------------------------------------------- timers (scheduled tasks)
+def systemd_time(text):
+    """«Thu 2026-12-03 06:28:50 UTC» → segundos desde 1970; o navegador mostra a data no idioma escolhido."""
+    m = re.search(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:\.\d+)?(?: (\S+))?', text or '')
+    if not m:
+        return None
+    parsed = time.strptime(m[1], '%Y-%m-%d %H:%M:%S')
+    return calendar.timegm(parsed) if m[2] == 'UTC' else time.mktime(parsed)
+
+
 @router.get('/timers')
 def timers():
     if not system.capabilities()['systemd']:
         return []
     names = [l.split()[0] for l in system.run(['systemctl', 'list-units', '--type=timer', '--all', '--no-legend', '--plain'], check=False).splitlines() if l.split() and l.split()[0].endswith('.timer')]
     info = _show(names[:60], ['Id', 'Description', 'NextElapseUSecRealtime', 'LastTriggerUSec', 'ActiveState', 'UnitFileState', 'Unit'])
-    return [{'name': n, 'description': d.get('Description'), 'next': d.get('NextElapseUSecRealtime') or None, 'last': d.get('LastTriggerUSec') or None,
+    return [{'name': n, 'description': d.get('Description'), 'next': systemd_time(d.get('NextElapseUSecRealtime')), 'last': systemd_time(d.get('LastTriggerUSec')),
              'active': d.get('ActiveState') == 'active', 'enabled': d.get('UnitFileState'), 'unit': d.get('Unit')} for n, d in info.items()]
 
 
@@ -278,6 +288,11 @@ def ports():
         prev = rows.get(key)
         if not prev or prev['exposure'] == 'local':
             rows[key] = {'port': c.laddr.port, 'proto': proto, 'process': proc, 'address': ip, 'exposure': exposure}
+    panel_port = int(os.environ.get('XDC_PORT', '8095'))
+    if _core().tunnel_only():
+        for r in rows.values():
+            if r['port'] == panel_port and r['exposure'] == 'public':
+                r['exposure'] = 'tunnel'      # escuta na rede, mas o painel só aceita o próprio servidor (túnel SSH)
     return sorted(rows.values(), key=lambda r: (r['exposure'] == 'local', r['port']))[:200]
 
 
@@ -298,6 +313,9 @@ def firewall():
             m = re.match(r'^\[\s*(\d+)\]\s+(.+?)\s{2,}(ALLOW|DENY|REJECT|LIMIT)(?: IN| OUT|)\s+(.+?)(?:\s+#\s*(.*))?$', line)
             if m:
                 result['rules'].append({'n': int(m[1]), 'to': m[2].strip(), 'action': m[3], 'from': m[4].strip(), 'comment': m[5] or ''})
+        if not result['active']:   # desligado, o UFW não numera nada: mostram-se as regras guardadas
+            from . import fwaccess
+            result['rules'] = fwaccess.ufw_added(system.run(['ufw', 'show', 'added'], check=False))
     elif firewalld.available():
         result.update(firewalld.status())
     if linux_tools('fail2ban-client'):
@@ -378,7 +396,8 @@ def firewall_delete(number: int):
         raise HTTPException(400, 'Recusado: esta é uma regra de acesso SSH.')
     if fw_engine() == 'firewalld':
         return _core().enqueue(f'firewall.delete.{number}', lambda log: firewalld.remove_rule(rule['key']))
-    return _core().enqueue(f'firewall.delete.{number}', lambda log: system.run(['ufw', '--force', 'delete', str(number)]))
+    target = rule['spec'] if rule.get('spec') else [str(number)]
+    return _core().enqueue(f'firewall.delete.{number}', lambda log: system.run(['ufw', '--force', 'delete', *target]))
 
 
 # ---------------------------------------------------------------- databases (o explorador de tabelas está em dbexplorer.py)
@@ -575,7 +594,26 @@ def server_ips():
     configured = [ip.strip() for ip in os.environ.get('XDC_PUBLIC_IPS', '').split(',') if ip.strip()]
     if configured:
         return configured
-    return sorted({a['address'].split('%')[0] for a in system.host()['addresses'] if _public(a['address'])})
+    own = sorted({a['address'].split('%')[0] for a in system.host()['addresses'] if _public(a['address'])})
+    # atrás de um router (casa, escritório) o servidor só vê o endereço local: pergunta-se o endereço público
+    return own or ([external_ip()] if external_ip() else [])
+
+
+_external = {'at': 0.0, 'ip': None}
+
+
+def external_ip():
+    if not system.LINUX or os.environ.get('XDC_NO_PUBLIC_LOOKUP'):
+        return None
+    if time.monotonic() - _external['at'] > (1800 if _external['ip'] else 120) or not _external['at']:
+        _external['at'] = time.monotonic()
+        try:
+            text = httpx.get('https://1.1.1.1/cdn-cgi/trace', timeout=5).text
+            found = re.search(r'(?m)^ip=([0-9a-fA-F.:]+)$', text)
+            _external['ip'] = found[1] if found and _public(found[1]) else None
+        except Exception:
+            _external['ip'] = None
+    return _external['ip']
 
 
 DOMAIN_RE = deploy.DOMAIN
@@ -821,8 +859,14 @@ def firewall_recommendations(request: Request):
                 rule={'action': 'allow', 'port': f'{port}/tcp', 'source': 'any', 'comment': label}, applied=bool(_covered(rules, port)))
     panel_port = int(os.environ.get('XDC_PORT', '8095'))
     me = request.client.host if request.client else ''
+    tunnel_required = _core().tunnel_only()
     if any(p['port'] == panel_port for p in public):
-        if not _loopback(me):
+        if tunnel_required:
+            # Com o túnel obrigatório o painel recusa quem vem da rede; fechar a porta é só uma camada a mais.
+            add(id='panel', level='info', title=f'Porta {panel_port} aberta: o painel só responde por túnel SSH', optional=True,
+                detail='O acesso pela rede já é recusado pelo painel. Fechar também a porta na firewall é uma camada extra.',
+                rule={'action': 'deny', 'port': f'{panel_port}/tcp', 'source': 'any', 'comment': 'Painel XDC'}, applied=bool(_covered(rules, panel_port)))
+        elif not _loopback(me):
             # Estás a aceder pela rede (IP público ou da LAN): bloquear a porta cortava-te o acesso. Só o teu IP fica permitido.
             add(id='panel', level='critical', title=f'Painel exposto na porta {panel_port}: permitir só o teu IP ({me})',
                 detail='O painel deve ficar atrás do Nginx com HTTPS ou de um túnel SSH. Esta regra limita o acesso direto ao teu IP atual e bloqueia os restantes.',
@@ -841,6 +885,10 @@ def firewall_recommendations(request: Request):
                 detail='Com a política "negar entradas" fica bloqueada. Permite-a só se for um serviço público intencional.',
                 rule={'action': 'allow', 'port': f'{p["port"]}/{p["proto"].lower()}', 'source': 'any', 'comment': known or p['process'][:40]}, optional=True)
     docker_public = [p for p in ports() if p['exposure'] == 'docker']
+    for p in docker_public:
+        if p['port'] in DANGEROUS and p['proto'] == 'TCP':
+            add(id=f'docker-data-{p["port"]}', level='critical', title=f'{DANGEROUS[p["port"]]} publicado na rede pelo Docker ({p["address"]}:{p["port"]})',
+                detail=f'Quem alcança este endereço liga-se diretamente à base de dados e a firewall não o impede. Publica como 127.0.0.1:{p["port"]}:{p["port"]} no compose, ou limita o acesso na rede.', op='info')
     if docker_public:
         add(id='docker', level='warning', title=f'{len(docker_public)} portas publicadas pelo Docker contornam o UFW',
             detail='O Docker escreve regras iptables próprias. Publica as portas como 127.0.0.1:PORTA:PORTA e expõe-nas através do Nginx.', op='info')
@@ -892,13 +940,14 @@ def firewall_recommendations(request: Request):
     pending = [r for r in recs if not r['applied'] and r.get('op') != 'info' and not r.get('optional')]
     score = max(0, 100 - sum({'critical': 25, 'warning': 10, 'info': 0}[r['level']] for r in pending))
     done = lambda rid: not any(r['id'] == rid and not r['applied'] for r in recs)
+    exposed = any(r['level'] == 'critical' and not r['applied'] and (r['id'].startswith(('deny-', 'unsafe-', 'allow-all', 'docker-data-')) or r['id'] == 'panel') for r in recs)
     posture = [
         {'key': 'firewall', 'label': 'Firewall', 'state': 'ok' if fw['active'] else 'bad', 'detail': (fw['engine'] or 'não instalada') + (' ativa' if fw['active'] else ' inativa')},
         {'key': 'policy', 'label': 'Entradas bloqueadas por omissão', 'state': 'ok' if fw['defaults'].get('incoming') in {'deny', 'reject'} else 'bad', 'detail': fw['defaults'].get('incoming') or '—'},
         {'key': 'ssh', 'label': 'SSH com limite de tentativas', 'state': 'ok' if any(r['action'] == 'LIMIT' for r in rules) else 'warn', 'detail': f'porta {sp}'},
         {'key': 'panel', 'label': 'Painel só por túnel', 'state': 'ok' if tunnel else 'warn', 'detail': 'túnel SSH obrigatório' if tunnel else 'acesso direto permitido'},
         {'key': 'f2b', 'label': 'Fail2ban', 'state': 'ok' if any(j['jail'] == 'sshd' for j in (fw.get('jails') or [])) else 'warn', 'detail': f"{len(fw.get('jails') or [])} jails" if fw.get('jails') else 'inativo'},
-        {'key': 'ports', 'label': 'Portas sensíveis fechadas', 'state': 'ok' if not any(r['level'] == 'critical' and not r['applied'] and (r['id'].startswith(('deny-', 'unsafe-', 'allow-all')) or r['id'] == 'panel') for r in recs) else 'bad', 'detail': 'sem bases de dados expostas' if done('docker') else 'a rever'},
+        {'key': 'ports', 'label': 'Portas sensíveis fechadas', 'state': 'bad' if exposed else 'ok', 'detail': 'há portas sensíveis acessíveis pela rede' if exposed else 'sem bases de dados expostas'},
         {'key': 'kernel', 'label': 'Proteções do kernel', 'state': 'ok' if done('kernel-sec') else 'warn', 'detail': 'sysctl de segurança'},
     ]
     grade = 'A' if score >= 90 else 'B' if score >= 75 else 'C' if score >= 55 else 'D'
@@ -1073,6 +1122,15 @@ def notifications():
             add('warning', f"Certificado {c['name']} expira em {c['days']} dias", 'Confirma que o DNS aponta para este servidor e renova.', '#domains/certificados', 'cert')
     for j in store.query("SELECT kind, finished, id FROM jobs WHERE status='failed' AND finished>? ORDER BY finished DESC LIMIT 3", (time.time() - 86400,)):
         add('danger', f"Operação falhada: {j['kind']}", 'Abre o log da operação para ver o erro.', '', 'job', job=j['id'], time=j['finished'])
+    if system.LINUX:
+        from . import backupsets
+        copies = backupsets.status()
+        if copies['failed']:
+            add('danger', 'A última cópia de segurança falhou', 'Abre Definições → Backups para ver o motivo.', '#settings/backups', 'backup')
+        elif copies['overdue']:
+            add('warning', 'Há cópias de segurança em atraso', 'A cópia agendada não correu a tempo.', '#settings/backups', 'backup')
+        elif not copies['enabled']:
+            add('warning', 'Sem cópias de segurança automáticas', 'Se o disco avariar, perdes os dados. Configura um destino em poucos minutos.', '#settings/backups', 'backup')
     if system.LINUX and system.host_extra().get('reboot_required'):
         add('warning', 'Reinício do servidor pendente', 'Foram instaladas atualizações que exigem reiniciar o sistema.', '#server/sistema', 'reboot')
     return out

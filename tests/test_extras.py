@@ -1462,7 +1462,11 @@ class LanguageAndDocsTests(unittest.TestCase):
         self.assertGreater(len(rows), 90)
         for row in rows:                      # cada linha tem pt, en, es, fr e de
             self.assertEqual(len(re.findall(r"'(?:[^'\\]|\\.)*'", row)), 5, row[:60])
-        self.assertLess(len(js), 30000)       # leve: sem ficheiros por idioma nem bibliotecas
+        self.assertLess(len(js), 40000)       # o motor continua pequeno e sem bibliotecas
+        for name, minimum in (('lang-en.js', 3000), ('lang-br.js', 300)):
+            self.assertLess(html.index(name), html.index('/assets/i18n.js'))
+            self.assertGreater((self.root / 'web' / name).read_text(encoding='utf-8').count('\n["'), minimum)
+        self.assertIn("return I18N_LANGS[def] ? def : 'en';", js)      # inglês por omissão
         self.assertIn('data-lang-select', (self.root / 'web' / 'pages-system.js').read_text(encoding='utf-8') + js)
 
     def test_tour_stays_above_dialogs_and_visits_subpages(self):

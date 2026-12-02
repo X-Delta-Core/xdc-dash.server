@@ -93,6 +93,7 @@ const highlight = (text, q) => { const safe = esc(text); if (!q) return safe; co
 
 /** Apply CSS custom properties from data attributes (CSP forbids inline style attributes). */
 function hydrate(root = document) {
+  const tabs = [...root.querySelectorAll('.tabs')]; if (tabs.length) requestAnimationFrame(() => tabs.forEach(TabFade.reveal));
   $$('[data-icon]', root).forEach(el => { el.innerHTML = icon(el.dataset.icon); el.removeAttribute('data-icon'); });
   $$('[data-left]', root).forEach(el => { el.style.setProperty('--left', Math.max(0, Math.min(100, Number(el.dataset.left) || 0)) + '%'); el.removeAttribute('data-left'); });
   $$('[data-top]', root).forEach(el => { el.style.setProperty('top', el.dataset.top + '%'); el.removeAttribute('data-top'); });
@@ -100,6 +101,14 @@ function hydrate(root = document) {
   $$('[data-p]', root).forEach(el => { el.style.setProperty('--p', Math.max(0, Math.min(100, Number(el.dataset.p) || 0))); el.removeAttribute('data-p'); });
   $$('[data-sw]', root).forEach(el => { if (/^#[0-9a-f]{6}$/i.test(el.dataset.sw)) el.style.setProperty('--sw', el.dataset.sw); el.removeAttribute('data-sw'); });
 }
+
+/* Separadores que não cabem: esbate a margem onde há mais e mantém o ativo à vista. */
+const TabFade = {
+  mark(el) { const more = el.scrollWidth - el.clientWidth; el.classList.toggle('fade-l', more > 2 && el.scrollLeft > 2); el.classList.toggle('fade-r', more > 2 && el.scrollLeft < more - 2); },
+  reveal(el) { const on = el.querySelector('.active'); if (on) { const a = on.getBoundingClientRect(), b = el.getBoundingClientRect(); if (a.left < b.left + 24 || a.right > b.right - 24) el.scrollLeft += a.left - b.left - (b.width - a.width) / 2; } TabFade.mark(el); },
+};
+document.addEventListener('scroll', e => { if (e.target.classList?.contains('tabs')) TabFade.mark(e.target); }, { capture: true, passive: true });
+addEventListener('resize', () => document.querySelectorAll('.tabs').forEach(TabFade.mark), { passive: true });
 
 /* ---------------- brand mark + animated SVG charts ---------------- */
 const XMARK = '<svg class="x-mark" viewBox="120 140 760 725" aria-hidden="true"><path d="M153 160H372L498 343L615 493L868 845H645L507 640L393 500Z"/><path d="M642 160H850L627 471L522 338Z"/><path d="M377 520L490 653L363 845H142Z"/></svg>';
@@ -152,14 +161,14 @@ const Chart = {
     return { m, html: `<svg class="${kind} ${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}${tip ? ` data-tip="${tip}"` : ''} data-spec="${esc(JSON.stringify(spec))}">${Chart.defs(clean.map(s => s.cls))}${gl}${body}${lim}</svg>` };
   },
   /** Gráfico de áreas/linhas suaves com eixos, grelha, brilho, tooltip e animação contínua. series: [{vals, cls, area, dash, name}] */
-  lines(series, { w = 600, h = 190, max, limit, cls = 'h-190', label = 'Gráfico', unit = '', times = null, format = 'num' } = {}) {
+  lines(series, { w = 600, h = 190, max, limit, cls = 'h-190', label = 'Gráfico', unit = '', times = null, format = 'num', axis = false } = {}) {
     const tip = esc(JSON.stringify({ s: series.map(s => ({ n: s.name || '', c: s.cls, v: s.vals.map(v => Number.isFinite(v) ? +v.toFixed(2) : null) })), u: unit, f: format, t: times }));
     const { m, html } = Chart.svg('chart', series, { w, h, max, limit, cls, label, tip });
     const fy = v => format === 'pct' ? `${Math.round(v)}%` : format === 'rate' ? fmt.rate(v * 1048576) : fmt.num(v, v < 10 ? 1 : 0) + (unit ? ' ' + unit : '');
     const tt = t => t ? new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
-    const xl = false && times && times.length > 1 ? `<span class="xl l">${esc(tt(times[0]))}</span><span class="xl r">${esc(tt(times.at(-1)))}</span>` : '';
+    const xl = axis && times && times.length > 1 ? `<div class="xaxis" aria-hidden="true">${[0, .25, .5, .75, 1].map(f => `<span>${esc(tt(times[Math.round(f * (times.length - 1))]))}</span>`).join('')}</div>` : '';
     const last = series[0]?.vals.at(-1), live = Number.isFinite(last) ? ((h - Math.min(1, Math.max(0, last / m)) * (h - 6) - 3) / h * 100).toFixed(1) : null;
-    return `<div class="cwrap">${html}${live != null ? `<i class="live-pt ${series[0].cls}" data-top="${live}"></i>` : ''}<span class="yl y1">${esc(fy(m * 0.75))}</span><span class="yl y2">${esc(fy(m * 0.5))}</span><span class="yl y3">${esc(fy(m * 0.25))}</span>${xl}</div>`;
+    return `<div class="cwrap">${html}${live != null ? `<i class="live-pt ${series[0].cls}" data-top="${live}"></i>` : ''}<span class="yl y1">${esc(fy(m * 0.75))}</span><span class="yl y2">${esc(fy(m * 0.5))}</span><span class="yl y3">${esc(fy(m * 0.25))}</span></div>${xl}`;
   },
   spark(vals, cls = 'k1', max, h = 50) {
     return Chart.svg('sp', [{ vals: vals.length > 1 ? vals : [0, 0], cls, area: true, thin: true }], { w: 200, h, max, cls: '', grid: false, range: true }).html;
@@ -175,7 +184,7 @@ const Chart = {
   /** Donut with segments [{v, cls}] */
   donut(segs, size = 120, stroke = 14) {
     const r = (size - stroke) / 2, c = 2 * Math.PI * r, total = Math.max(1e-9, segs.reduce((a, s) => a + s.v, 0)); let off = 0;
-    return `<svg class="donut" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="donut-bg" stroke-width="${stroke}"/>${segs.map(s => { const len = s.v / total * c; const el = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="donut-seg ${s.cls}" stroke-width="${stroke}" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>`; off += len; return el; }).join('')}</svg>`;
+    return `<svg class="donut d${size}" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="donut-bg" stroke-width="${stroke}"/>${segs.map(s => { const len = s.v / total * c; const el = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="donut-seg ${s.cls}" stroke-width="${stroke}" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>`; off += len; return el; }).join('')}</svg>`;
   },
 };
 /* Hover tooltip for every chart that carries data-tip (one delegated listener, no per-chart cost). */
@@ -225,7 +234,8 @@ function tweenText(node, value) {
 /** Gráficos ao vivo: nada é redesenhado do zero. Quando chega uma amostra nova a curva desliza para a esquerda e a ponta cresce
     (como um monitor em tempo real); se só mudam valores, interpola-os; se a janela muda, faz uma transição suave entre as duas curvas.
     Os elementos do SVG ficam sempre os mesmos, só o atributo `d` é animado — por isso não há cintilação. */
-const CHART_MS = { slide: 1100, morph: 750 };
+const CHART_MS = { slide: 600, morph: 420 };
+const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
 const lerp = (a, b, k) => a + (b - a) * k;
 const readSpec = el => { try { return JSON.parse(el.getAttribute('data-spec')); } catch { return null; } };
 function resample(vals, n) { if (vals.length === n) return vals; if (vals.length < 2) return Array(n).fill(vals[0] || 0); return Array.from({ length: n }, (_, i) => { const x = i * (vals.length - 1) / (n - 1), a = Math.floor(x), b = Math.min(vals.length - 1, a + 1); return lerp(vals[a], vals[b], x - a); }); }
@@ -249,14 +259,17 @@ function chartSwap(from, to) {
   for (const { name, value } of [...to.attributes]) if (from.getAttribute(name) !== value) from.setAttribute(name, value);
   const finish = () => { cancelAnimationFrame(from._raf); from.replaceChildren(...to.childNodes); from._spec = spec; };
   const same = spec && old && spec.s.length === old.s.length && spec.w === old.w && spec.h === old.h && spec.s.every((s, i) => s.c === old.s[i].c && s.a === old.s[i].a);
-  if (!same || reduceMotion() || document.hidden || !from.isConnected) { finish(); return; }
+  if (!same || reduceMotion() || document.hidden || !from.isConnected || document.documentElement.classList.contains('lite') || !onScreen(from)) { finish(); return; }
   if (from._raf) { cancelAnimationFrame(from._raf); chartPaint(from, from._spec, 'morph', 1, from._spec); }
   const n = spec.s[0].v.length, tol = Math.max(1e-3, spec.m * 0.004);
   const slide = n > 2 && old.s[0].v.length === n && spec.s.every((s, i) => old.s[i].v.slice(1).every((v, j) => Math.abs(v - s.v[j]) <= tol));
   const mode = slide ? 'slide' : 'morph', ms = CHART_MS[mode], start = performance.now(), target = to, ref = old;
   from._spec = spec;
+  let painted = 0;
   const step = now => {
     const t = Math.min(1, (now - start) / ms), k = mode === 'slide' ? 1 - Math.pow(1 - t, 2) : ease(t);
+    if (t < 1 && now - painted < 30) { from._raf = requestAnimationFrame(step); return; }
+    painted = now;
     if (t < 1) { chartPaint(from, spec, mode, k, ref); from._raf = requestAnimationFrame(step); return; }
     from._raf = 0;
     const nl = target.querySelectorAll('path.ln'), na = target.querySelectorAll('path.ar'), fl = from.querySelectorAll('path.ln'), fa = from.querySelectorAll('path.ar');
@@ -311,13 +324,20 @@ const H = {
 };
 
 /* ---------------- API client ---------------- */
-const Net = { csrf: '', cache: new Map(), inflight: new Map(), onUnauthorized: () => {} };
+const Net = {
+  csrf: '', cache: new Map(), inflight: new Map(), onUnauthorized: () => {}, instant: false, timer: 0,
+  /* Pede de novo em segundo plano; só redesenha a página se os dados mudaram. */
+  refresh(url, options, old) {
+    api(url, { ...options, force: true }).then(data => { if (JSON.stringify(data) !== JSON.stringify(old)) { clearTimeout(Net.timer); Net.timer = setTimeout(() => App.patch(), 120); } }).catch(() => { });
+  },
+};
 async function api(url, options = {}) {
   const method = options.method || 'GET', read = method === 'GET';
   const cacheable = read && !options.noCache && !url.startsWith('/auth/') && !['/live', '/overview', '/jobs', '/audit', '/system'].includes(url) && !url.startsWith('/processes/');
   const ttl = url.startsWith('/metrics') ? 20000 : url.startsWith('/sites') ? 5000 : 15000;
   const cached = Net.cache.get(url);
   if (cacheable && !options.force && cached && Date.now() - cached.time < ttl) return cached.data;
+  if (cacheable && !options.force && cached && Net.instant && Date.now() - cached.time < 600000) { Net.refresh(url, options, cached.data); return cached.data; }
   if (read && Net.inflight.has(url)) return Net.inflight.get(url);
   const promise = (async () => {
     let response;
@@ -330,7 +350,7 @@ async function api(url, options = {}) {
     try { data = await response.json(); } catch { data = {}; }
     if (!response.ok) {
       if (response.status === 401 && !url.startsWith('/auth/')) Net.onUnauthorized();
-      const detail = typeof data?.detail === 'string' ? data.detail : Array.isArray(data?.detail) ? data.detail.map(d => `${(d.loc || []).slice(-1)[0] || 'campo'}: ${d.msg}`).join(' · ') : 'Verifica os campos da operação.';
+      const detail = typeof data?.detail === 'string' ? data.detail : Array.isArray(data?.detail) ? data.detail.map(d => `${(d.loc || []).slice(-1)[0] || 'campo'}: ${d.msg}`).join(' · ') : response.status >= 500 ? `O servidor encontrou um erro (${response.status}). Vê os detalhes em Definições → Logs do sistema → xdc-panel.` : 'Verifica os campos da operação.';
       const err = Error(detail); err.status = response.status; err.data = data; throw err;
     }
     if (cacheable) Net.cache.set(url, { time: Date.now(), data });

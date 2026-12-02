@@ -13,21 +13,35 @@ const Theme = {
   accent() { return localStorage.getItem('xdc-accent') || '#ff4fa3'; },
   recent() { try { return JSON.parse(localStorage.getItem('xdc-recent-colors') || '[]').filter(c => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 8); } catch { return []; } },
   set(theme, accent) {
-    const root = document.documentElement;
-    root.classList.remove(...[...root.classList].filter(c => c.startsWith('t-')));
-    root.classList.add('t-' + theme);
     if (theme === 'custom') {
       accent = (accent || Theme.accent()).toLowerCase(); localStorage.setItem('xdc-accent', accent);
       localStorage.setItem('xdc-recent-colors', JSON.stringify([accent, ...Theme.recent().filter(c => c !== accent)].slice(0, 8)));
-      const n = parseInt(accent.slice(1), 16), light = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255 > 0.6;
-      root.style.setProperty('--acc', accent); root.style.setProperty('--acc-ink', light ? '#0b0c0f' : '#ffffff');
-    } else { root.style.removeProperty('--acc'); root.style.removeProperty('--acc-ink'); }
+    }
     localStorage.setItem('xdc-theme', theme);
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'claro' ? '#f2f4f7' : '#0b0c0f');
+    XdcTheme.apply(theme, accent || Theme.accent());
     App.renderThemeDots?.();
     $$('[data-action="theme"]').forEach(b => b.classList.toggle('on', b.dataset.theme === theme));
     $$('.hex').forEach(b => b.classList.toggle('on', theme === 'custom' && b.dataset.hex === Theme.accent()));
+    $$('.theme-card[data-action="theme-custom"]').forEach(card => { card.classList.toggle('on', theme === 'custom'); $('.prev', card)?.style.setProperty('--sw', Theme.accent()); });
   },
+  /* Nas definições a janela da cor fica suspensa junto ao cartão «Personalizado»: por baixo se couber, senão por cima. */
+  float(pop) {
+    const card = $('.theme-card[data-action="theme-custom"]');
+    if (!card) { pop.remove(); return; }
+    if (innerWidth <= 640) { pop.style.removeProperty('left'); pop.style.removeProperty('top'); pop.style.removeProperty('max-height'); return; }
+    const r = card.getBoundingClientRect(), gap = 10, edge = 12, width = pop.offsetWidth;
+    const below = innerHeight - r.bottom - gap - edge, above = r.top - gap - edge, wanted = pop.scrollHeight;
+    const down = below >= wanted || below >= above, room = Math.max(220, Math.min(wanted, down ? below : above));
+    const beside = Math.max(below, above) < wanted;   // não cabe em cima nem em baixo: fica ao lado, com a altura do ecrã
+    const left = beside ? (r.right + gap + width <= innerWidth - edge ? r.right + gap : Math.max(edge, r.left - gap - width)) : Math.min(Math.max(edge, r.left + r.width / 2 - width / 2), innerWidth - width - edge);
+    const height = beside ? Math.min(wanted, innerHeight - 2 * edge) : room;
+    const top = beside ? Math.min(Math.max(edge, r.top + r.height / 2 - height / 2), innerHeight - height - edge) : down ? r.bottom + gap : r.top - gap - height;
+    pop.style.setProperty('left', left + 'px'); pop.style.setProperty('top', top + 'px'); pop.style.setProperty('max-height', height + 'px');
+    pop.dataset.side = beside ? 'side' : down ? 'down' : 'up';
+  },
+  /** Fundo do tema personalizado: escuro, claro ou como o sistema. */
+  setMode(mode) { localStorage.setItem('xdc-mode', mode); Theme.set('custom', Theme.accent()); $$('[data-mode]').forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); }); },
+  modeSwitch() { return `<div class="mode-switch" role="group" aria-label="Fundo do tema">${[['dark', 'moon', 'Escuro'], ['light', 'sun', 'Claro'], ['auto', 'monitor', 'Automático']].map(([m, i, l]) => `<button type="button" data-mode="${m}" class="${XdcTheme.mode() === m ? 'active' : ''}" aria-pressed="${XdcTheme.mode() === m}">${icon(i)}<span>${l}</span></button>`).join('')}</div>`; },
   picker(anchor) {
     if ($('#theme-pop')) { $('#theme-pop').remove(); return; }
     const pop = document.createElement('div'); pop.className = 'popover color-pop'; pop.id = 'theme-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Cor personalizada');
@@ -35,21 +49,36 @@ const Theme = {
     const render = tab => {
       const recent = Theme.recent();
       pop.innerHTML = `<div class="popover-head"><span class="hud-label">Cor personalizada</span><span class="swatch-preview" data-sw="${esc(Theme.accent())}"></span></div>`
+        + Theme.modeSwitch() + `<small class="muted">A cor escolhida pinta ícones, seleção e botões.</small>`
         + `<div class="seg-tabs" role="tablist"><button type="button" class="${tab === 'paleta' ? 'active' : ''}" data-ptab="paleta">Paleta</button><button type="button" class="${tab === 'espectro' ? 'active' : ''}" data-ptab="espectro">Espectro</button></div>`
         + (tab === 'paleta'
           ? `<div class="hex-grid">${HEX_ROWS.map(row => `<div class="hex-row">${row.map(c => `<button type="button" class="hex ${c === cur ? 'on' : ''}" data-sw="${c}" data-hex="${c}" aria-label="Cor ${c}" title="${c}"></button>`).join('')}</div>`).join('')}</div>`
           : `<div class="spectrum"><label class="field">Tom<input type="range" min="0" max="359" value="${Math.round(Theme.hue(Theme.accent()))}" data-hue class="hue-range"></label><div class="tone-row">${[[90, 70], [85, 62], [80, 55], [75, 48], [70, 40]].map(([s, l]) => `<button type="button" class="tone" data-tone="${s},${l}" aria-label="Variação"></button>`).join('')}</div><label class="field">Seletor do sistema<input type="color" value="${esc(Theme.accent())}" data-native></label></div>`)
         + (recent.length ? `<div class="recent"><span class="hud-label">Recentes</span><div class="row">${recent.map(c => `<button type="button" class="tdot sm" data-sw="${c}" data-hex="${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>` : '')
-        + `<label class="hex-input">Hex<input id="hex-input" class="mono" maxlength="7" value="${esc((cur || Theme.accent()).toUpperCase())}" aria-label="Código hexadecimal"></label><div class="row end"><button type="button" class="button sm primary" data-pdone>Concluído</button></div>`;
+        + `<label class="hex-input">Hex<input id="hex-input" class="mono" maxlength="7" value="${esc((cur || Theme.accent()).toUpperCase())}" aria-label="Código hexadecimal"></label><div class="row end"><button type="button" class="button sm primary" data-pdone>Concluir</button></div>`;
       hydrate(pop);
       if (tab === 'espectro') paintTones();
     };
     const paintTones = () => { const hue = Number($('[data-hue]', pop)?.value || 0); $$('[data-tone]', pop).forEach(b => { const [s, l] = b.dataset.tone.split(',').map(Number); const c = hslHex(hue, s, l); b.dataset.hex = c; b.style.setProperty('--sw', c); }); };
     const pick = c => { Theme.set('custom', c); const i = $('#hex-input', pop); if (i) i.value = c.toUpperCase(); const p = $('.swatch-preview', pop); if (p) p.style.setProperty('--sw', c); $$('.hex', pop).forEach(x => x.classList.toggle('on', x.dataset.hex === c)); };
     render('paleta');
-    (anchor.closest('.top-actions') || anchor.closest('.panel') || document.body).append(pop);
+    const top = anchor.closest('.top-actions');
+    if (top) top.append(pop);
+    else {
+      pop.classList.add('floating'); document.body.append(pop);
+      let frame = 0;
+      const follow = e => {
+        if (!pop.isConnected) { removeEventListener('scroll', follow, true); removeEventListener('resize', follow); removeEventListener('hashchange', leave); return; }
+        if (e?.target instanceof Node && pop.contains(e.target)) return;
+        cancelAnimationFrame(frame); frame = requestAnimationFrame(() => Theme.float(pop));
+      };
+      const leave = () => { pop.remove(); follow(); };
+      addEventListener('scroll', follow, true); addEventListener('resize', follow); addEventListener('hashchange', leave);
+      requestAnimationFrame(() => Theme.float(pop));
+    }
     pop.addEventListener('click', e => {
-      const t = e.target.closest('[data-ptab]'); if (t) { render(t.dataset.ptab); return; }
+      const m = e.target.closest('[data-mode]'); if (m) { Theme.setMode(m.dataset.mode); return; }
+      const t = e.target.closest('[data-ptab]'); if (t) { render(t.dataset.ptab); if (pop.classList.contains('floating')) { pop.style.removeProperty('max-height'); Theme.float(pop); } return; }
       const b = e.target.closest('[data-hex]'); if (b) { pick(b.dataset.hex); return; }
       if (e.target.closest('[data-pdone]')) pop.remove();
     });
@@ -80,6 +109,22 @@ const Brand = {
 
 /* ---------------- settings ---------------- */
 const SETTINGS = [['geral', 'Geral', 'settings'], ['aparencia', 'Aparência e marca', 'palette'], ['atualizacoes', 'Atualizações do painel', 'download'], ['copias', 'Cópias do painel', 'archive'], ['github', 'GitHub', 'github'], ['seguranca', 'Segurança e sessões', 'lock'], ['logs', 'Logs do sistema', 'terminal'], ['auditoria', 'Auditoria', 'shield'], ['tarefas', 'Tarefas e operações', 'clock'], ['instalacao', 'Instalação', 'server']];
+const SETTINGS_GROUPS = [['Painel', ['geral', 'aparencia', 'atualizacoes', 'copias']], ['Acesso e segurança', ['utilizadores', 'seguranca', 'github']], ['Proteção e avisos', ['backups', 'alertas']], ['Sistema', ['logs', 'auditoria', 'tarefas', 'instalacao']]];
+const SETTINGS_ABOUT = {
+  geral: ['Idioma, sessão, certificados e monitorização.', 'slate'], aparencia: ['Tema de cor, marca do painel e movimento.', 'purple'],
+  atualizacoes: ['Versão instalada, novidades e canal de atualização.', 'blue'], copias: ['Instantâneos das contas, definições e projetos do painel.', 'teal'],
+  utilizadores: ['Contas, funções e verificação em dois passos.', 'indigo'], seguranca: ['Sessões abertas e proteção do acesso.', 'red'], github: ['Contas ligadas para repositórios privados e atualizações.', 'slate'],
+  backups: ['Cópias do servidor para outro disco e para a nuvem.', 'green'], alertas: ['Quando e para onde o painel avisa.', 'orange'],
+  logs: ['Registos dos serviços do servidor.', 'slate'], auditoria: ['Quem fez o quê e quando.', 'teal'], tarefas: ['Tarefas agendadas e operações do painel.', 'blue'], instalacao: ['Onde o painel está instalado e como o manter.', 'indigo'],
+};
+const setNav = sec => SETTINGS_GROUPS.map(([group, ids]) => {
+  const items = ids.map(id => SETTINGS.find(s => s[0] === id)).filter(Boolean);
+  return `<div class="set-group"><p class="set-group-title">${group}</p>${items.map(([id, l, i]) => `<a class="vtab ${id === sec ? 'active' : ''}" href="#settings/${id}" ${id === sec ? 'aria-current="page"' : ''}><span class="set-ico ${SETTINGS_ABOUT[id]?.[1] || 'slate'}">${icon(i)}</span><span>${l}</span>${id === 'atualizacoes' && Notify.panelUpdate ? '<span class="nav-count info">1</span>' : ''}</a>`).join('')}</div>`;
+}).join('');
+const setHero = sec => { const [, title, ico] = SETTINGS.find(s => s[0] === sec), [about, tone] = SETTINGS_ABOUT[sec] || ['', 'slate']; return `<header class="set-hero"><span class="set-ico lg ${tone}">${icon(ico)}</span><div><h2>${title}</h2><p>${about}</p></div></header>`; };
+/* lista agrupada ao estilo das definições do sistema: rótulo à esquerda, controlo à direita */
+const setCard = (title, rows, footer = '', note = '') => `<section class="set-section">${title ? `<h3>${title}</h3>` : ''}<div class="panel set-card">${rows.join('')}${footer ? `<div class="set-foot">${footer}</div>` : ''}</div>${note ? `<p class="set-note">${note}</p>` : ''}</section>`;
+const setRow = (label, help, control, cls = '') => `<div class="set-row ${cls}"><div class="set-label"><strong>${label}</strong>${help ? `<small>${help}</small>` : ''}</div><div class="set-control">${control}</div></div>`;
 const LOG_SERVICES = ['nginx', 'postgresql', 'mariadb', 'redis-server', 'docker', 'ssh', 'fail2ban', 'cron', 'xdc-panel'];
 Pages.settings = {
   title: 'Definições',
@@ -89,32 +134,59 @@ Pages.settings = {
     let body;
     try { body = await SettingsTabs[sec](ctx); } catch (e) { body = H.notice(esc(e.message), 'danger'); }
     return `<div class="page-head"><div><h1>Definições</h1><p>Preferências, marca, atualizações do painel, contas GitHub, segurança, registos e instalação.</p></div></div>`
-      + `<div class="settings-layout"><nav class="panel vlist settings-nav" aria-label="Secções">${SETTINGS.map(([id, l, i]) => `<a class="vtab ${id === sec ? 'active' : ''}" href="#settings/${id}">${icon(i)}<span>${l}</span>${id === 'atualizacoes' && Notify.panelUpdate ? '<span class="nav-count info">1</span>' : ''}</a>`).join('')}</nav><div class="stack settings-body" id="settings-body">${body}</div></div>`;
+      + `<div class="settings-layout"><nav class="panel vlist settings-nav" aria-label="Secções"><label class="set-search">${icon('search')}<input type="search" id="set-search" placeholder="Procurar definição" aria-label="Procurar definição"></label>${setNav(sec)}</nav><div class="stack settings-body" id="settings-body">${setHero(sec)}${body}</div></div>`;
   },
-  mount(ctx) { SettingsTabs[ctx.state.sec + 'Mount']?.(ctx); },
+  mount(ctx) {
+    const search = $('#set-search');
+    if (search) search.oninput = () => {
+      const q = search.value.trim().toLocaleLowerCase();
+      $$('.settings-nav .set-group').forEach(group => {
+        let shown = 0;
+        $$('.vtab', group).forEach(a => { const id = a.getAttribute('href').split('/')[1]; const hit = !q || (a.textContent + ' ' + (I18n.t(SETTINGS_ABOUT[id]?.[0] || ''))).toLocaleLowerCase().includes(q); a.hidden = !hit; shown += hit; });
+        group.hidden = !shown;
+      });
+    };
+    const nav = $('.settings-nav'), active = $('.settings-nav .vtab.active');
+    if (nav && active && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = active.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
+    SettingsTabs[ctx.state.sec + 'Mount']?.(ctx);
+  },
 };
 const kvRows = rows => `<div class="kv-list">${rows.filter(Boolean).map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div>`;
 const SettingsTabs = {
   async geral() {
     const g = await api('/settings/general', { force: true });
-    return `<section class="panel pad stack"><div><h2>Preferências gerais</h2><p class="muted">Aplicam-se a todo o painel.</p></div><form class="form-grid" id="general-form">`
-      + I18n.field()
-      + `<label class="field">Email para certificados HTTPS<input name="acme_email" type="email" value="${esc(g.acme_email)}" placeholder="admin@xdeltacore.com"><span class="help">Usado pelo Let’s Encrypt em subdomínios, APIs e domínios ligados.</span></label>`
-      + `<label class="field">Duração da sessão<select name="session_hours">${[2, 4, 8, 12, 24].map(h => `<option value="${h}" ${g.session_hours === h ? 'selected' : ''}>${h} horas</option>`).join('')}</select><span class="help">Aplica-se a novos inícios de sessão.</span></label>`
-      + `<div class="wide row end">${H.btn('Guardar', 'general-save', 'check', 'primary')}</div></form></section>`
-      + `<section class="panel pad stack"><h2>Monitorização</h2>${kvRows([['Atualização em direto (5 s)', switchBtn(!App.paused, 'pause-live')], ['Período padrão dos gráficos', seg(PERIODS, App.hours, 'period', 'hours')], ['Retenção de métricas', '7 dias · SQLite com amostragem que preserva picos'], ['Recolha', 'métricas 5 s · processos 15 s · Git 1 min (em segundo plano)']])}</section>`;
+    return `<form id="general-form" class="stack">`
+      + setCard('Preferências', [
+        setRow('Idioma · Language', 'Muda os textos do painel. A escolha fica guardada neste navegador.', I18n.picker()),
+        setRow('Duração da sessão', 'Aplica-se a novos inícios de sessão.', `<select name="session_hours" aria-label="Duração da sessão">${[2, 4, 8, 12, 24].map(h => `<option value="${h}" ${g.session_hours === h ? 'selected' : ''}>${h} horas</option>`).join('')}</select>`),
+        setRow('Email para certificados HTTPS', 'Usado pelo Let’s Encrypt em subdomínios, APIs e domínios ligados.', `<input name="acme_email" type="email" aria-label="Email para certificados HTTPS" value="${esc(g.acme_email)}" placeholder="admin@xdeltacore.com">`),
+      ], H.btn('Guardar', 'general-save', 'check', 'primary'))
+      + `</form>`
+      + setCard('Monitorização', [
+        setRow('Atualização em direto (5 s)', 'Métricas e estados atualizam sozinhos.', switchBtn(!App.paused, 'pause-live', 'aria-label="Atualização em direto (5 s)"')),
+        setRow('Período padrão dos gráficos', '', seg(PERIODS, App.hours, 'period', 'hours')),
+        setRow('Retenção de métricas', '', '<span class="set-value">7 dias · SQLite com amostragem que preserva picos</span>'),
+        setRow('Recolha', '', '<span class="set-value">métricas 5 s · processos 15 s · Git 1 min (em segundo plano)</span>'),
+      ]);
   },
   aparencia() {
-    const cur = Theme.current(), b = Brand.data;
-    return `<section class="panel pad stack"><div><h2>Tema de cor</h2><p class="muted">Base grafite partilhada; o tema muda o acento e os gráficos. Também disponível nos círculos do topo.</p></div><div class="theme-grid">${THEMES.map(([id, l, c]) => `<button class="theme-card ${id === cur ? 'on' : ''}" data-action="theme" data-theme="${id}"><span class="prev ${id === 'claro' ? 'light' : ''}" data-sw="${c}"><i></i><b></b></span>${l}</button>`).join('')}<button class="theme-card ${cur === 'custom' ? 'on' : ''}" data-action="theme-custom"><span class="prev" data-sw="${esc(Theme.accent())}"><i></i><b></b></span>Personalizado…</button></div></section>`
-      + `<section class="panel pad stack"><div><h2>Marca do painel</h2><p class="muted">O nome e o logótipo aparecem na barra lateral, no ecrã de entrada e no título da página. O subtítulo X DELTA CORE é fixo.</p></div>`
-      + `<div class="brand-editor"><div class="brand-preview"><span class="brand-x ${b.logo ? 'has-img' : ''}">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : XMARK}</span><span class="brand-name"><b>${Brand.markup(b.name)}</b><small>${esc(b.subtitle || '')}</small></span></div>`
-      + `<form class="form-grid grow2" id="brand-form"><label class="field">Nome (barra lateral)<input name="name" maxlength="28" required value="${esc(b.name)}"><span class="help">A primeira palavra fica a negrito, o resto na cor de acento.</span></label>`
-      + `<div class="field wide"><span class="field-label"><span>Logótipo</span></span><div class="row wrap"><label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo-file" hidden></label>${b.logo ? H.btn('Repor o símbolo original', 'logo-remove', 'refresh') : ''}<small class="muted">PNG, SVG, WebP ou JPEG até 256 KB · quadrado, fundo transparente.</small></div></div>`
-      + `<div class="wide row end">${H.btn('Repor predefinições', 'brand-reset', 'refresh')}${H.btn('Guardar marca', 'brand-save', 'check', 'primary')}</div></form></div></section>`
-      + `<section class="panel pad stack"><h2>Movimento</h2>${kvRows([['Animações de gráficos e transições', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Reduzidas (definição do sistema)' : 'Ativas'], ['Gráficos', 'entrada animada · atualização suave em tempo real · tooltip ao passar o rato']])}</section>`;
+    const cur = Theme.current(), b = Brand.data, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return setCard('Tema de cor', [
+      `<div class="set-block"><div class="theme-grid">${THEMES.map(([id, l, c]) => `<button class="theme-card ${id === cur ? 'on' : ''}" data-action="theme" data-theme="${id}"><span class="prev ${id === 'claro' ? 'light' : ''}" data-sw="${c}"><i></i><b></b></span>${l}</button>`).join('')}<button class="theme-card ${cur === 'custom' ? 'on' : ''}" data-action="theme-custom"><span class="prev" data-sw="${esc(Theme.accent())}"><i></i><b></b></span>Personalizado…</button></div></div>`,
+      setRow('Fundo da cor personalizada', 'Escolhe se a tua cor assenta num painel escuro, claro ou conforme o sistema.', Theme.modeSwitch()),
+    ], '', 'O tema muda o acento e os gráficos. Também está disponível nos círculos do topo.')
+      + setCard('Movimento e desempenho', [
+        setRow('Efeitos visuais', 'Em «Leve» o painel desliga animações e desfoques: ideal para computadores antigos ou acesso remoto lento.', seg([['auto', 'Automático'], ['full', 'Completos'], ['lite', 'Leve']], XdcTheme.effects(), 'fx', 'v')),
+        setRow('Animações de gráficos e transições', '', `<span class="set-value">${reduced ? 'Reduzidas (definição do sistema)' : 'Segue os efeitos visuais'}</span>`),
+      ])
+      + setCard('Marca do painel', [
+        `<div class="set-block brand-editor"><div class="brand-preview"><span class="brand-x ${b.logo ? 'has-img' : ''}">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : XMARK}</span><span class="brand-name"><b>${Brand.markup(b.name)}</b><small>${esc(b.subtitle || '')}</small></span></div></div>`,
+        setRow('Nome (barra lateral)', 'A primeira palavra fica a negrito, o resto na cor de acento.', `<form id="brand-form"><input name="name" maxlength="28" required aria-label="Nome (barra lateral)" value="${esc(b.name)}"></form>`),
+        setRow('Logótipo', 'PNG, SVG, WebP ou JPEG até 256 KB · quadrado, fundo transparente.', `<label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo-file" hidden></label>${b.logo ? H.btn('Repor o símbolo original', 'logo-remove', 'refresh') : ''}`),
+      ], H.btn('Repor predefinições', 'brand-reset', 'refresh') + H.btn('Guardar marca', 'brand-save', 'check', 'primary'), 'O nome e o logótipo aparecem na barra lateral, no ecrã de entrada e no título da página. O subtítulo X DELTA CORE é fixo.');
   },
   aparenciaMount() {
+    $$('#settings-body [data-mode]').forEach(b => b.onclick = () => { Theme.setMode(b.dataset.mode); App.rerender(); });
     $('#logo-file')?.addEventListener('change', async e => {
       const file = e.target.files[0]; if (!file) return;
       if (file.size > 256 * 1024) { UI.toast('O logótipo deve ter no máximo 256 KB.', { type: 'warning' }); return; }
@@ -145,7 +217,7 @@ const SettingsTabs = {
       + `<section class="panel pad stack"><h2>Como criar o token</h2><div class="plan-list">${[['GitHub → Settings → Developer settings → Fine-grained tokens', 'Gera um token novo com validade definida.'], ['Repository access', 'Escolhe apenas os repositórios que o painel deve ler.'], ['Permissions', '<code>Contents: Read-only</code> e <code>Metadata: Read-only</code>.'], ['Cola o token aqui', 'O painel valida-o no GitHub e guarda-o cifrado pelo sistema de ficheiros (pasta de dados 0700).']].map(([t, d], i) => `<div class="plan-step done"><b>${i + 1}</b><div><strong>${t}</strong><small>${d}</small></div></div>`).join('')}</div></section>`;
   },
   logs(ctx) {
-    const service = ctx.params.get('service') || 'nginx';
+    const service = ctx.params.get('service') || 'xdc-panel';
     const sites = App.sites.filter(s => s.runtime === 'node').map(s => 'xdc-site-' + s.id);
     return `<section class="panel"><div class="panel-head wrap"><div class="row wrap"><select id="log-service" aria-label="Serviço">${[...LOG_SERVICES, ...sites].map(s => `<option ${s === service ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select><div class="search">${icon('search')}<input type="search" id="log-filter" placeholder="Filtrar linhas…" aria-label="Filtrar linhas"></div><div class="chips"><button class="chip" data-level="error">Erros</button><button class="chip" data-level="warn">Avisos</button></div></div><div class="row"><label class="check"><span class="switch"><input type="checkbox" id="log-auto"><span></span></span><small>Auto 10 s</small></label><button class="icon-button" data-action="load-logs" aria-label="Atualizar">${icon('refresh')}</button><button class="icon-button" data-action="copy-log" aria-label="Copiar">${icon('copy')}</button><button class="icon-button" data-action="download-log" aria-label="Descarregar">${icon('download')}</button></div></div><div class="log-wrap"><pre class="log" id="system-log">A carregar…</pre><small class="faint" id="log-meta"></small></div></section>`;
   },
@@ -178,8 +250,8 @@ const SettingsTabs = {
     const [timers, jobs] = await Promise.all([api('/timers').catch(() => []), api('/jobs')]);
     return `<section class="panel"><div class="panel-head"><div><h2>Tarefas agendadas</h2><p>Timers systemd: backups, renovação de certificados, limpezas.</p></div></div>${UI.table({ id: 'timers', rows: timers, footer: false, columns: [
       { key: 'name', label: 'Timer', render: (t, q) => `<strong class="mono">${highlight(t.name, q)}</strong><small>${esc(t.description || '')}</small>` },
-      { key: 'next', label: 'Próxima execução', render: t => esc(t.next || '—') },
-      { key: 'last', label: 'Última', render: t => esc(t.last || '—') },
+      { key: 'next', label: 'Próxima execução', render: t => t.next ? `<span class="nowrap">${esc(fmt.date(t.next))}</span>` : '—' },
+      { key: 'last', label: 'Última', render: t => t.last ? `<span class="nowrap">${esc(fmt.date(t.last))}</span><small>${fmt.ago(t.last)}</small>` : '—' },
       { key: 'active', label: 'Estado', render: t => badge(t.active ? 'ok' : 'mute', t.active ? 'Ativo' : 'Inativo') },
       { label: '', sort: false, align: 'right', render: t => switchBtn(t.active, 'timer-toggle', `data-name="${esc(t.name)}" aria-label="Ativar ${esc(t.name)}"`) },
     ], empty: H.empty('Sem timers', 'Os timers systemd aparecem num servidor Linux.', 'clock') })}</section>`
@@ -300,8 +372,9 @@ Object.assign(ACTIONS, {
     });
   },
   'session-end': el => operation({ title: 'Terminar sessão', danger: true, confirmLabel: 'Terminar', icon: 'logout', message: 'Esse dispositivo terá de iniciar sessão novamente.', request: () => api('/sessions/' + el.dataset.id, { method: 'DELETE' }), success: 'Sessão terminada.' }),
-  'general-save': async () => { const f = $('#general-form'); await post('/settings/general', { acme_email: f.acme_email.value.trim(), session_hours: Number(f.session_hours.value) }); UI.toast('Preferências guardadas.', { type: 'success' }); },
-  'brand-save': async () => { const f = $('#brand-form'); if (!f.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.name.value.trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
+  fx: el => { XdcTheme.setEffects(el.dataset.v); App.rerender(); },
+  'general-save': async () => { const f = $('#general-form').elements; await post('/settings/general', { acme_email: f.acme_email.value.trim(), session_hours: Number(f.session_hours.value) }); UI.toast('Preferências guardadas.', { type: 'success' }); },
+  'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
   'brand-reset': async () => { Brand.data = await post('/branding', { name: 'XDC Control' }); Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); App.rerender(); },
   'logo-remove': async () => { Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo reposto.', { type: 'success' }); App.rerender(); },
   'password-save': async () => {

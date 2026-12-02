@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "xdc-sim",
+      "runtimeExecutable": "C:/Users/fleon/AppData/Local/Temp/claude/96bcf2ebe26127ab/d08b51dd-de64-4005-bb96-4978666b488a/scratchpad/venv/Scripts/python.exe",
+      "runtimeArgs": ["C:/Users/fleon/AppData/Local/Temp/claude/96bcf2ebe26127ab/d08b51dd-de64-4005-bb96-4978666b488a/scratchpad/sim.py"],
+      "port": 8765
+    }
+  ]
+}

@@ -40,23 +40,6 @@ Object.assign(SettingsTabs, {
       + `<div class="row end">${H.btn('Guardar alertas', 'alerts-save', 'check', 'primary')}</div>`
       + `<section class="panel"><div class="panel-head"><div><h2>Últimos envios</h2></div></div>${a.history.length ? UI.table({ id: 'alert-history', rows: a.history, search: false, footer: false, columns: [{ key: 'time', label: 'Quando', render: h => fmt.ago(h.time) }, { key: 'count', label: 'Alertas', render: h => `${h.count}<small>${esc((h.titles || []).join(' · '))}</small>` }, { key: 'results', label: 'Resultado', render: h => Object.entries(h.results || {}).map(([k, v]) => badge(v ? 'bad' : 'ok', `${k}${v ? ': falhou' : ''}`)).join(' ') || '—' }] }) : `<div class="panel-body">${H.empty('Ainda sem envios', 'Quando um alerta for enviado aparece aqui.', 'bell')}</div>`}</section>`;
   },
-
-  async backups() {
-    const [b, dbs] = await Promise.all([api('/backup/schedule', { force: true }), api('/databases').catch(() => ({ databases: [] }))]);
-    App.dbList = dbs.databases;
-    const r = b.remote;
-    const opts = dbs.databases.filter(d => d.name).map(d => `${d.engine}:${d.name}`);
-    const field = (label, control, help = '', cls = '') => `<label class="field ${cls}">${label}${control}${help ? `<span class="help">${help}</span>` : ''}</label>`;
-    return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Backups agendados</h2><p class="muted">Dumps SQL de PostgreSQL e MariaDB, com retenção automática. ${b.last ? `Último: <strong>${fmt.ago(b.last.time)}</strong>${b.last.count ? ` · ${b.last.count} base(s)` : ''}.` : 'Ainda sem execuções.'}</p></div>${switchBtn(b.enabled, 'backup-master', 'aria-label="Backups agendados"')}<button class="button" data-action="backup-run">${icon('play')}Executar agora</button></div>`
-      + `<form class="form-grid" id="backup-form">${field('Repetir a cada (horas)', `<input name="every_hours" type="number" min="1" max="168" value="${b.every_hours}">`)}${field('Hora do dia (para intervalos de 24 h ou mais)', `<input name="at" type="time" value="${esc(b.at)}">`)}${field('Manter os últimos', `<input name="keep" type="number" min="1" max="90" value="${b.keep}">`, 'Por base de dados. Os backups «pre-restore» nunca são apagados.')}${field('Bases de dados', `<select name="databases" multiple size="${Math.min(6, Math.max(2, opts.length))}" ${opts.length ? '' : 'disabled'}>${opts.map(o => `<option value="${esc(o)}" ${b.databases.includes(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`, 'Nenhuma selecionada = todas.')}</form></section>`
-      + `<section class="panel pad stack"><div><h2>Cópia para fora do servidor</h2><p class="muted">Um backup no mesmo disco não protege contra falha do servidor. Cada backup novo é enviado também para o destino abaixo.</p></div><div class="row wrap">${Guide.button('backup-sftp', 'Guia SFTP')}${Guide.button('rclone', 'Guia rclone')}</div><form class="form-grid" id="backup-remote">${field('Destino', `<select name="kind">${[['none', 'Desligado'], ['sftp', 'SFTP / SSH (scp)'], ['rclone', 'rclone (S3, Backblaze, Google Drive…)']].map(([v, l]) => `<option value="${v}" ${r.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`, b.tools.rclone ? '' : 'rclone não instalado neste servidor.', 'wide')}${field('Caminho', `<input name="target" value="${esc(r.target)}" class="mono" placeholder="utilizador@servidor:/backups  ou  remoto:pasta">`, 'SFTP: utilizador@servidor:/pasta · rclone: remoto:pasta (configurado com rclone config).', 'wide')}${field('Porta SSH', `<input name="port" type="number" min="1" max="65535" value="${r.port}">`)}${field('Chave privada SSH', `<input name="key" value="${esc(r.key)}" class="mono" placeholder="/root/.ssh/id_ed25519">`, 'Caminho absoluto no servidor. O servidor remoto tem de estar em known_hosts.')}</form><div class="row end">${H.btn('Guardar backups', 'backup-save', 'check', 'primary')}</div></section>`
-      + `<section class="panel"><div class="panel-head"><div><h2>Ficheiros de backup</h2><p>Guardados em <code>data/backups</code> com permissões 0600.</p></div></div>${b.files.length ? UI.table({ id: 'backup-files', rows: b.files, footer: false, columns: [
-        { key: 'name', label: 'Ficheiro', render: (f, q) => `<span class="table-name">${H.tile('database', 'info', 'sm')}<strong class="mono">${highlight(f.name, q)}</strong></span>` },
-        { key: 'size', label: 'Tamanho', align: 'right', render: f => fmt.bytes(f.size) },
-        { key: 'created', label: 'Criado', render: f => `${fmt.ago(f.created)}<small>${fmt.date(f.created)}</small>` },
-        { label: '', sort: false, align: 'right', render: f => `<div class="row-actions"><a class="icon-button" href="/api/backups/${encodeURIComponent(f.name)}" aria-label="Descarregar ${esc(f.name)}">${icon('download')}</a>${r.kind !== 'none' ? `<button class="icon-button" data-action="backup-upload" data-name="${esc(f.name)}" aria-label="Enviar ${esc(f.name)} para o destino externo" title="Enviar para o destino externo">${icon('upload')}</button>` : ''}<button class="button tiny" data-action="backup-restore" data-name="${esc(f.name)}">${icon('refresh')}Restaurar</button><button class="icon-button danger" data-action="backup-delete" data-name="${esc(f.name)}" aria-label="Apagar ${esc(f.name)}">${icon('trash')}</button></div>` },
-      ] }) : `<div class="panel-body">${H.empty('Sem backups', 'Cria um backup nas Bases de dados ou ativa a agenda acima.', 'database')}</div>`}</section>`;
-  },
 });
 
 /* ---------------- actions: users and 2FA ---------------- */
@@ -111,14 +94,6 @@ Object.assign(ACTIONS, {
   },
 
   /* ---------- backups ---------- */
-  'backup-master': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
-  'backup-save': async () => {
-    const f = $('#backup-form'), r = $('#backup-remote');
-    await post('/backup/schedule', { enabled: $('[data-action="backup-master"]').classList.contains('on'), every_hours: Number(f.every_hours.value) || 24, at: f.at.value || '03:00', keep: Number(f.keep.value) || 7, databases: [...f.databases.selectedOptions].map(o => o.value), remote: { kind: r.kind.value, target: r.target.value.trim(), port: Number(r.port.value) || 22, key: r.key.value.trim() } });
-    UI.toast('Backups guardados.', { type: 'success' }); App.rerender();
-  },
-  'backup-run': () => operation({ title: 'Executar backups agora', icon: 'database', confirmLabel: 'Executar', message: 'Cria já um dump de cada base de dados configurada, envia para o destino externo (se ativo) e aplica a retenção.', request: () => post('/backup/run') }),
-  'backup-upload': el => operation({ title: 'Enviar para o destino externo', icon: 'upload', confirmLabel: 'Enviar', message: `<code>${esc(el.dataset.name)}</code> é copiado para o destino configurado.`, request: () => post(`/backup/files/${encodeURIComponent(el.dataset.name)}/upload`) }),
   'backup-delete': el => operation({ title: 'Apagar backup', danger: true, icon: 'trash', confirmLabel: 'Apagar', message: `<code>${esc(el.dataset.name)}</code> é apagado do servidor.`, request: () => api(`/backup/files/${encodeURIComponent(el.dataset.name)}`, { method: 'DELETE' }), success: 'Backup apagado.' }),
   'backup-restore': el => {
     const dbs = (App.dbList || []).filter(d => d.name), guess = dbs.find(d => el.dataset.name.startsWith(d.name + '-')) || dbs[0];

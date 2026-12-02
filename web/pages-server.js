@@ -17,6 +17,15 @@ ServerLoad.temperatura = () => api('/temperatures', { force: true });
 ServerLoad.hardware = force => api('/hardware' + (force ? '?force=true' : ''), { force: true });
 ServerLoad.ajustes = () => api('/tuning', { force: true });
 
+const READY_ICON = { ok: 'check', info: 'info', warn: 'warning', bad: 'warning' };
+function readinessPanel(rows) {
+  if (!rows || !rows.length) return '';
+  const pending = rows.filter(r => r.tone === 'warn' || r.tone === 'bad').length;
+  const extra = r => (r.command ? (r.command.startsWith('https://') ? ` <a class="section-link" href="${esc(r.command)}" target="_blank" rel="noopener noreferrer">${esc(r.command.slice(8))}</a>` : ` <code translate="no">${esc(r.command)}</code>`) : '');
+  return `<section class="panel"><div class="panel-head"><div><h2>Adaptação a este servidor</h2><p>O que o painel reconheceu neste computador e o que falta para tudo funcionar</p></div>${pending ? badge('warn', `${pending} por resolver`) : badge('ok', 'Tudo pronto')}</div>`
+    + `<div class="health-list">${rows.map(r => `<div class="health ${r.tone}"><span class="tile sm ${r.tone === 'info' ? 'info' : r.tone}">${icon(READY_ICON[r.tone])}</span><span class="grow2"><strong>${esc(r.title)}</strong><small>${esc(r.detail)}${extra(r)}</small></span>${r.link ? `<a class="button tiny" href="${esc(r.link)}">${esc(r.action)}</a>` : ''}</div>`).join('')}</div></section>`;
+}
+
 Object.assign(ServerTabs, {
   temperatura(sys, procs, st) {
     const t = st.extra;
@@ -53,7 +62,7 @@ Object.assign(ServerTabs, {
     const total = m.slots.reduce((a, x) => a + (x.size || 0), 0), filled = m.slots.filter(x => x.size).length;
     const usage = Object.fromEntries((sys.host.disks || []).map(d => [d.mount, d]));
     const head = `<div class="row"><p class="muted grow2">Inventário lido do sistema ${fmt.ago(h.collected)}. ${platformNote(h)}</p>${H.btn('Atualizar', 'hw-refresh', 'refresh', 'sm')}${H.btn('Exportar JSON', 'hw-export', 'download', 'sm')}</div>`;
-    return head + `<div class="g-auto-l">`
+    return head + readinessPanel(h.readiness) + `<div class="g-auto-l">`
       + specPanel('Sistema', s.vendor ? esc(s.vendor) : '', kvTable([['Modelo', esc(s.product || '—')], ['Versão', esc(s.version)], ['Placa-mãe', esc(s.board)], ['Chassis', esc(s.chassis)], ['BIOS', s.bios?.vendor ? `${esc(s.bios.vendor)} ${esc(s.bios.version || '')}${s.bios.date ? ' · ' + esc(s.bios.date) : ''}` : null], ['Virtualização', esc(s.virtualization || 'Físico (bare metal)')]]))
       + specPanel('Sistema operativo', esc(o.id || ''), kvTable([['Distribuição', esc(o.name)], ['Kernel', esc(o.kernel)], ['Arquitetura', esc(o.arch)], ['Hostname', esc(o.hostname)], ['Init', esc(o.init)], ['Fuso horário', esc(o.timezone)], ['Idioma', esc(o.locale)], ['Ligado há', fmt.duration(h.uptime)]]))
       + specPanel('Processador', esc(c.vendor || ''), kvTable([['Modelo', esc(c.model)], ['Arquitetura', esc(c.architecture)], ['Sockets', esc(c.sockets)], ['Núcleos por socket', esc(c.cores_per_socket)], ['Threads por núcleo', esc(c.threads_per_core)], ['Frequência máxima', c.mhz_max ? `${fmt.num(parseFloat(c.mhz_max), 0)} MHz` : null], ['Cache L2 / L3', c.cache_l2 || c.cache_l3 ? `${esc(c.cache_l2 || '—')} / ${esc(c.cache_l3 || '—')}` : null], ['Virtualização', esc(c.virtualization)]]) + (c.flags.length ? `<div class="chips mt">${c.flags.map(f => `<span class="chip mono">${esc(f)}</span>`).join('')}</div>` : ''))
@@ -138,7 +147,7 @@ Object.assign(ACTIONS, {
     operation({ title: `Aplicar ${ids.length} ${ids.length === 1 ? 'ajuste' : 'ajustes'}`, icon: 'settings', confirmLabel: 'Aplicar', message: 'Os ajustes do kernel são guardados num ficheiro gerido pelo painel e aplicados de imediato, sem reiniciar. Podes reverter cada um depois.', details: plan.map(p => `${esc(p.title)}: <code>${esc(p.current ?? '—')}</code> → <code>${esc(values[p.id] ?? p.recommended)}</code>${values[p.id] ? ' (personalizado)' : ''}`), request: () => post('/tuning/apply', { ids, values }) });
   },
   'tuning-refresh': async () => { App.ctx.state.extra = await api('/tuning', { force: true }); App.rerender(); UI.toast('Ajustes atualizados.', { type: 'success', duration: 1800 }); },
-  'tuning-revert': () => operation({ title: 'Reverter ajustes', danger: true, icon: 'refresh', confirmLabel: 'Reverter', message: 'Remove o ficheiro de ajustes do painel e repõe os valores que o sistema tinha antes. Swap, NTP, journald e TRIM mantêm-se.', request: () => post('/tuning/revert') }),
+  'tuning-revert': () => operation({ title: 'Reverter ajustes', danger: true, icon: 'refresh', confirmLabel: 'Reverter', message: 'Remove o ficheiro de ajustes do painel e repõe os valores que o sistema tinha antes. Swap, NTP, journald, TRIM e o bloqueio da suspensão mantêm-se.', request: () => post('/tuning/revert') }),
   'tuning-revert-one': el => operation({ title: 'Reverter ajuste', danger: true, icon: 'refresh', confirmLabel: 'Reverter', message: 'O valor anterior é reposto agora e removido do ficheiro gerido pelo painel.', request: () => post('/tuning/revert', { ids: [el.dataset.id] }) }),
   'tune-profile': el => {
     const pressed = el.getAttribute('aria-pressed') !== 'true';
