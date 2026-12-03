@@ -244,11 +244,12 @@ def _body(d):
         sock = site.get('php_socket')
     else:
         root, php, sock = d['path'], d.get('php'), _php_socket()
+        site = {}
     out = check + f'    root {root};\n    index index.html index.htm{" index.php" if php else ""};\n    client_max_body_size 64m;\n    location ~ /\\.(?!well-known) {{ deny all; }}\n'
     if php and sock:
         out += f'    location / {{ try_files $uri $uri/ /index.php?$query_string; }}\n    location ~ \\.php$ {{\n        try_files $uri =404;\n        include fastcgi_params;\n        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;\n        fastcgi_pass unix:{sock};\n    }}'
     else:
-        out += '    location / { try_files $uri $uri/ =404; }'
+        out += f'    location / {{ try_files $uri $uri/ {deploy.static_fallback(site)}; }}'
     return out
 
 

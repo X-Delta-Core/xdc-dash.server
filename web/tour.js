@@ -33,7 +33,7 @@ const TOURS = {
   overview: {
     title: 'Visão geral', steps: [
       { sel: '.page-head', title: 'Visão geral do servidor', text: 'O resumo de tudo: estado de saúde, consumo de recursos e projetos. Mostra alertas que precisam da tua atenção logo no topo.' },
-      { sel: '#content .kpi', side: 'bottom', title: 'Indicadores ao vivo', text: 'CPU, memória, disco, rede, swap e projetos publicados. O número e a curva animam a cada atualização; passa o rato para ver valores exatos e a hora.' },
+      { sel: '#content .kpi', side: 'bottom', title: 'Indicadores ao vivo', text: 'CPU, memória, disco, rede, swap e projetos publicados. Clica num cartão para abrir a página de detalhe, com as aplicações e processos que mais consomem.' },
       { sel: '[data-action="period"]', side: 'bottom', title: 'Período dos gráficos', text: 'Escolhe 1 hora, 6 horas, 24 horas ou 7 dias. O histórico fica guardado no próprio servidor.' },
       { sel: '[data-action="pause-live"]', side: 'bottom', title: 'Pausar o direto', text: 'Congela os gráficos para analisares com calma. Volta a clicar para retomar.' },
       { sel: '#content svg.chart', side: 'top', title: 'Gráficos suaves', text: 'Curvas com grelha e eixos. Passa o rato por cima para ver o valor e a hora de cada ponto. A linha tracejada amarela indica o limite recomendado.' },

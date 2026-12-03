@@ -124,7 +124,7 @@ def _psutil_sensors():
     for chip, entries in (data or {}).items():
         name = next((v for k, v in group.items() if chip.startswith(k)), 'Outros sensores')
         for e in entries:
-            if e.current:
+            if e.current and system.plausible_temperature(e.current):
                 out.append({'group': name, 'label': e.label or chip, 'current': float(e.current), 'high': e.high, 'critical': e.critical, 'source': chip})
     return out
 

@@ -6,6 +6,22 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.4 · 2026-12-03
+
+> **Depois de atualizar, volta a publicar os sites estáticos com rotas internas (React, Vue, Angular…)** para o Nginx passar a devolver o `index.html` nesses endereços.
+
+**Criação de aplicações e portas na firewall**
+- **Abrir portas funciona:** o painel enviava a porta sem número. Agora abre a porta do projeto (ou 80 e 443 num domínio), confirma que ficou aberta, avisa na página do projeto quando está bloqueada e retira as regras que abriu quando o acesso muda ou o projeto é removido.
+- **Deteção do stack:** repositórios só com Dockerfile (o Compose é criado pelo painel), Next.js com exportação estática, pasta de saída do Vite, projetos numa subpasta, backends Python em subpastas e comando de arranque Python deduzido do código.
+- **Publicação:** rotas internas de aplicações de página única, pasta do build encontrada automaticamente, Node sem script «start», versão de Node pedida pelo projeto (instalada ao lado, sem trocar a dos outros), dependências Python por `requirements.txt` ou `pyproject.toml`, socket PHP existente no servidor e verificação da resposta no fim.
+- A configuração Nginx de um projeto passa a ser atualizada nas publicações seguintes.
+
+**Painel**
+- A visão geral deixou de ter as listas de processos; estão nas páginas de detalhe de cada métrica (CPU, memória, disco, rede).
+- Botão «Instalar Docker» quando o Docker não existe.
+- Sem conta GitHub ligada, as atualizações são verificadas de 5 em 5 minutos (os 30 s esgotavam o limite da API); com conta continuam de 30 em 30 s.
+- Sensores sem leitura (-127 °C) deixam de aparecer e as percentagens do apt deixam de encher os registos.
+
 ## 0.8.3 · 2026-12-03
 
 **Atualizações rápidas e ecrã do monitor mais leve**

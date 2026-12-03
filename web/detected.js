@@ -139,7 +139,7 @@ const Detected = {
       }).join('')}</div>`;
   },
   containerCatalog(data) {
-    if (!data.docker) return `<section class="panel">${H.empty('Docker não detetado', 'Instala o Docker em Serviços → Catálogo para usar este catálogo.', 'box')}</section>`;
+    if (!data.docker) return `<section class="panel">${H.empty('Docker não detetado', 'Instala o Docker para usar este catálogo.', 'box', H.btn('Instalar Docker', 'install', 'download', 'primary', 'data-name="docker"'))}</section>`;
     const groups = [...new Set(data.items.map(i => i.category))];
     return groups.map(group => `<h2>${esc(group)}</h2><div class="g-auto-l">${data.items.filter(i => i.category === group).map(i => {
       const running = i.containers.filter(c => c.state === 'running').length;

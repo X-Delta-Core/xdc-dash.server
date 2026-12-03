@@ -107,6 +107,90 @@ def level(rules, port, proto, active, incoming, networks):
     return 'all' if incoming == 'allow' else 'none'
 
 
+# ---------------------------------------------------------------- portas de um projeto (acesso por IP:porta ou por domínio)
+def required_ports(site):
+    """Portas que têm de estar abertas para o projeto responder de fora: a do IP:porta, ou 80 e 443 num domínio."""
+    if site.get('access') == 'ip':
+        return [f"{int(site['ip_port'])}/tcp"] if site.get('ip_port') else []
+    return ['80/tcp', '443/tcp'] if site.get('domain') else []
+
+
+def port_blocked(fw, port):
+    """Com a firewall ativa, esta porta (`8100/tcp`) não deixa entrar ninguém de fora."""
+    if not fw.get('engine') or not fw.get('active'):
+        return False
+    number, proto = port.split('/')
+    return level(fw['rules'], int(number), proto, True, fw['defaults'].get('incoming', 'deny'), []) == 'none'
+
+
+def site_firewall(site, fw=None):
+    fw = fw or _features().firewall_view()
+    return {'engine': fw.get('engine'), 'active': bool(fw.get('active')),
+            'ports': [{'port': p, 'blocked': port_blocked(fw, p)} for p in required_ports(site)]}
+
+
+def open_site_ports(site_id, log):
+    """Abre o que falta para o projeto e confirma, relendo a firewall, que a porta ficou mesmo aberta."""
+    features = _features()
+    site = store.site(site_id)
+    if not site:
+        raise RuntimeError('Site não encontrado.')
+    fw = features.firewall()
+    if not fw.get('engine') or not fw.get('active'):
+        log('A firewall não está ativa: não há portas para abrir.')
+        return
+    missing = [p for p in required_ports(site) if port_blocked(fw, p)]
+    if not missing:
+        log('As portas deste projeto já estão abertas.')
+        return
+    for port in missing:
+        log(f'A abrir a porta {port} na firewall…')
+        log(features.fw_apply_rule({'action': 'allow', 'port': port, 'source': 'any'}, f'XDC site {site_id}'))
+    still = [p for p in missing if port_blocked(features.firewall(), p)]
+    if still:
+        raise RuntimeError('A firewall continua a bloquear ' + ', '.join(still) + '. Há uma regra a negar esta porta: revê-a em Rede e firewall.')
+    site = store.site(site_id) or site
+    site['fw_opened'] = sorted({*site.get('fw_opened', []), *missing})
+    store.save_site(site)
+    log('Portas abertas e confirmadas: ' + ', '.join(missing))
+
+
+def close_site_ports(site, log, keep=()):
+    """Retira as regras que o painel abriu para este projeto e que já ninguém usa. As portas web (80/443) ficam sempre."""
+    features = _features()
+    engine = features.fw_engine() if system.LINUX else None
+    if not engine:
+        return list(site.get('fw_opened') or [])
+    shared = {p for other in store.sites() if other['id'] != site['id'] for p in required_ports(other)}
+    left = []
+    for port in site.get('fw_opened') or []:
+        if port in keep or port in shared or port in ('80/tcp', '443/tcp'):
+            left.append(port)
+            continue
+        number, proto = port.split('/')
+        try:
+            if engine == 'firewalld':
+                firewalld.remove_rule('port:' + port)
+            else:
+                system.run(['ufw', '--force', 'delete', 'allow', 'from', 'any', 'to', 'any', 'port', number, 'proto', proto])
+            log(f'Porta {port} fechada na firewall.')
+        except (RuntimeError, ValueError) as exc:
+            left.append(port)
+            log(f'Aviso: não consegui retirar a regra da porta {port} ({exc}).')
+    return left
+
+
+@router.post('/firewall/site/{site_id}')
+def open_for_site(site_id: str):
+    """Abre as portas de um projeto (só administradores: o caminho começa por /api/firewall)."""
+    system.require_linux()
+    if not _features().fw_engine():
+        raise HTTPException(409, 'Nenhuma firewall gerida (UFW ou firewalld) está instalada.')
+    if not store.site(site_id):
+        raise HTTPException(404, 'Site não encontrado.')
+    return _core().enqueue(f'firewall.site.{site_id}', lambda log: open_site_ports(site_id, log), unique=True)
+
+
 @router.get('/firewall/services')
 def services(request: Request):
     features = _features()

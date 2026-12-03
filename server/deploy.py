@@ -151,32 +151,109 @@ def prepare_release(cfg, base, user, log, private=False):
     shutil.rmtree(release / '.git', ignore_errors=True)
     runtime, build = cfg.get('runtime'), cfg.get('build', 'none')
     env_file = base / 'shared' / '.env'
+    if runtime == 'docker':
+        generate_compose(cfg, release, env_file, log)
     if runtime == 'app':
         stack.build(cfg, release, user, log, as_user)
         if env_file.exists() and not (release / '.env').exists():
             (release / '.env').symlink_to(env_file)
         return release, info
-    if runtime == 'node' or build == 'npm':
-        try:
-            spec = (json.loads((release / 'package.json').read_text()).get('engines') or {}).get('node')
-        except (OSError, ValueError):
-            spec = None
-        runtimes.ensure_node(log, spec)
-    if runtime == 'python':
-        runtimes.ensure_python_venv(log)
     if runtime == 'php' and (release / 'composer.json').exists():
         runtimes.ensure_php(log, composer=True)
     if build == 'npm' or (runtime == 'node' and (release / 'package.json').exists()):
         stack.build_node(release, user, log, as_user, build == 'npm', needs_start=runtime == 'node')
-    if runtime == 'python' and (release / 'requirements.txt').exists():
-        log('A criar ambiente Python e instalar requirements.txt…')
-        log(as_user(user, ['python3', '-m', 'venv', '.venv'], cwd=release, timeout=300))
-        log(as_user(user, ['.venv/bin/pip', 'install', '-q', '-r', 'requirements.txt'], cwd=release, timeout=1800))
+    if runtime == 'python':
+        stack.install_python(release, user, log, as_user, cfg.get('start_command'))
     if runtime == 'php' and (release / 'composer.json').exists() and shutil.which('composer'):
         log(as_user(user, ['composer', 'install', '--no-dev', '--no-interaction', '--optimize-autoloader'], cwd=release, timeout=1200))
     if env_file.exists() and not (release / '.env').exists():
         (release / '.env').symlink_to(env_file)
     return release, info
+
+
+def generate_compose(cfg, release, env_file, log):
+    """Repositório com Dockerfile mas sem Compose: escreve um na release e passa a usá-lo."""
+    wanted = cfg.get('compose_file') or 'docker-compose.yml'
+    if wanted != stack.GENERATED_COMPOSE and any((release / name).is_file() for name in (wanted, *stack.COMPOSE_FILES)):
+        return
+    dockerfile = release / 'Dockerfile'
+    if not dockerfile.is_file() or dockerfile.is_symlink():
+        return
+    inner = stack.docker_expose(dockerfile.read_text(errors='replace')) or int(cfg.get('port') or 3000)
+    target = release / stack.GENERATED_COMPOSE
+    target.unlink(missing_ok=True)   # nunca escrever através de uma ligação que venha do repositório
+    target.write_text(stack.compose_for_dockerfile(inner, env_file.as_posix() if env_file.is_file() else None), encoding='utf-8')
+    cfg['compose_file'] = stack.GENERATED_COMPOSE
+    log(f'Sem ficheiro Compose: criei um a partir do Dockerfile (porta {inner} do container, publicada só em 127.0.0.1).')
+
+
+def find_build_output(release, wanted):
+    """Pasta onde o build deixou o index.html quando não é a configurada (Angular, Next exportado, SvelteKit estático…)."""
+    patterns = [wanted, f'{wanted}/browser', f'{wanted}/*/browser', f'{wanted}/*', 'dist', 'dist/browser', 'dist/*/browser', 'build', 'build/client', 'out', '.output/public']
+    for pattern in patterns:
+        for folder in ([release / pattern] if '*' not in pattern else sorted(release.glob(pattern))):
+            if (folder / 'index.html').is_file() and folder.resolve().is_relative_to(release.resolve()):
+                relative = folder.relative_to(release).as_posix()
+                if re.fullmatch(r'[A-Za-z0-9_./-]{1,120}', relative):
+                    return relative
+    return None
+
+
+def adapt_static(site, release, log):
+    """Depois do build: confirma a pasta publicada e se é uma aplicação de página única."""
+    if site.get('build') == 'npm':
+        wanted = site.get('public_dir') or '.'
+        if wanted != '.' and not (release / wanted / 'index.html').is_file():
+            found = find_build_output(release, wanted)
+            if found and found != wanted:
+                log(f'O build não deixou um index.html em «{wanted}»; está em «{found}», que passa a ser a pasta pública.')
+                site['public_dir'] = found
+    package = stack.package_json(release) or {}
+    site['spa_detected'] = site.get('build') == 'npm' and stack.is_spa({**(package.get('dependencies') or {}), **(package.get('devDependencies') or {})})
+    if site['spa_detected']:
+        log('Aplicação de página única detetada: os endereços internos devolvem o index.html.')
+
+
+def static_fallback(site):
+    """O que o Nginx devolve quando o ficheiro pedido não existe num site estático."""
+    return '/index.html' if site.get('spa_detected') else '=404'
+
+
+def adapt_php(site, log):
+    """A versão do PHP depende da distribuição: usa o socket que existe mesmo."""
+    if site.get('runtime') != 'php' or Path(site.get('php_socket') or '').exists():
+        return
+    found = runtimes.php_sockets()
+    if found:
+        log(f"O socket {site.get('php_socket')} não existe neste servidor: uso {found[-1]}.")
+        site['php_socket'] = found[-1]
+
+
+def verify_published(site, log):
+    """Pede a página ao próprio Nginx e diz o que respondeu; avisa se a firewall ainda bloquear o acesso de fora."""
+    import http.client
+    port = int(site['ip_port']) if site.get('access') == 'ip' else 80
+    try:
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=8)
+        try:
+            connection.request('GET', '/', headers={'Host': site.get('domain') or 'localhost'})
+            status = connection.getresponse().status
+        finally:
+            connection.close()
+        hint = {403: 'a pasta publicada não tem index.html ou não tem permissões de leitura', 404: 'a pasta publicada não tem a página inicial', 500: 'a aplicação devolveu um erro; vê os Logs', 502: 'a aplicação não está a responder'}.get(status)
+        if status < 400:
+            log(f'✓ Verificado: o projeto responde HTTP {status} na porta {port}.')
+        else:
+            log(f'Aviso: o projeto responde HTTP {status} na porta {port}' + (f' ({hint}).' if hint else '.'))
+    except (OSError, http.client.HTTPException) as exc:
+        log(f'Aviso: não consegui confirmar a resposta na porta {port} ({exc}).')
+    try:
+        from . import features, fwaccess
+        blocked = [p['port'] for p in fwaccess.site_firewall(site, features.firewall())['ports'] if p['blocked']]
+        if blocked:
+            log(f"Aviso: a firewall bloqueia {', '.join(blocked)}. Na página do projeto usa «Abrir na firewall» para aceder de fora.")
+    except (OSError, RuntimeError, KeyError, ValueError) as exc:
+        log(f'Aviso: não consegui ler a firewall ({exc}).')
 
 
 def units(site):
@@ -278,7 +355,7 @@ def nginx_text(site):
         fastcgi_pass unix:{site['php_socket']};
     }}'''
     else:
-        location = 'location / { try_files $uri $uri/ =404; }'
+        location = f'location / {{ try_files $uri $uri/ {static_fallback(site)}; }}'
     return f'''# Managed by XDC Server. Site: {site['id']}
 server {{
     {_listen(site)}
@@ -296,9 +373,19 @@ server {{
 def publish_nginx(site):
     path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf"
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Preserve Certbot-managed TLS configuration on subsequent releases.
     if path.exists():
-        system.run(['nginx', '-t'])
+        current = path.read_text()
+        # A configuração com TLS do Certbot é preservada: só se acerta o fallback das aplicações de página única.
+        if 'managed by Certbot' not in current:
+            updated = nginx_text(site)
+        elif site.get('runtime') == 'static':
+            updated = current.replace('try_files $uri $uri/ =404;', f'try_files $uri $uri/ {static_fallback(site)};')
+        else:
+            updated = current
+        if updated == current:
+            system.run(['nginx', '-t'])
+        else:
+            _replace_vhost(path, updated)
         return
     path.write_text(nginx_text(site))
     try:
@@ -313,14 +400,17 @@ def _exec_start(site):
     if site['runtime'] == 'python':
         from .apis import _systemd_quote
         return '/bin/sh -c ' + _systemd_quote('exec ' + site['start_command'])
-    return f"{shutil.which('npm') or '/usr/bin/npm'} start"
+    return stack.node_launch(site_path(site) / 'current')[0]
 
 
 def rewrite_nginx(site):
     """Reescreve o vhost (usado ao mudar o modo de acesso). Repõe o ficheiro anterior se o Nginx recusar."""
-    path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf"
+    _replace_vhost(Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf", nginx_text(site))
+
+
+def _replace_vhost(path, text):
     previous = path.read_text() if path.exists() else None
-    path.write_text(nginx_text(site))
+    path.write_text(text)
     try:
         system.run(['nginx', '-t'])
         system.run(['systemctl', 'reload', 'nginx'])
@@ -343,15 +433,20 @@ def deploy_manual(site, log):
         (www / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>' + site['name'].replace('<', '') + '</title><p>Site pronto. Envia os teus ficheiros em Sites → Ficheiros.</p>')
     system.run(['chown', '-R', f'{user}:{user}', str(base / 'shared')])
     switch(base / 'current', www)
+    adapt_php(site, log)
     publish_nginx(site)
+    socket = site.get('php_socket')
     site = store.site(site['id']) or site
-    site.update(status='deployed', deployed_at=time.time(), commit=None, commit_info=None)
+    site.update(status='deployed', deployed_at=time.time(), commit=None, commit_info=None, php_socket=socket)
     store.save_site(site)
+    verify_published(site, log)
     log(f'Pasta pública pronta: {www}. Envia os ficheiros em Sites → Ficheiros.')
 
 
 def node_service(site):
     user = user_for(site)
+    launch_path = stack.node_launch(site_path(site) / 'current')[1] if site['runtime'] == 'node' else None
+    extra = f'Environment=PATH={launch_path}\n' if launch_path else ''
     text = f'''[Unit]
 Description=XDC site {site['id']}
 After=network.target
@@ -364,7 +459,7 @@ Environment=NODE_ENV=production
 Environment=PORT={site['port']}
 Environment=HOST=127.0.0.1
 Environment=HOME={user_home(user) or '/nonexistent'}
-EnvironmentFile=-{site_path(site)}/shared/.env
+{extra}EnvironmentFile=-{site_path(site)}/shared/.env
 ExecStart={_exec_start(site)}
 Restart=on-failure
 RestartSec=5
@@ -431,9 +526,12 @@ def deploy(site_id, log):
         return deploy_manual(site, log)
     release, info = prepare_release(site, base, user_for(site), log)
     commit = info['sha']
+    if site['runtime'] == 'static':
+        adapt_static(site, release, log)
+    adapt_php(site, log)
     public = release / site['public_dir']
     if not public.is_dir() or not public.resolve().is_relative_to(release.resolve()):
-        raise RuntimeError('O diretório público não existe ou sai da release.')
+        raise RuntimeError(f"O diretório público «{site['public_dir']}» não existe ou sai da release. Confirma a pasta gerada pelo build.")
     previous = (base / 'current').resolve() if (base / 'current').exists() else None
     try:
         switch(base / 'current', release)
@@ -463,11 +561,14 @@ def deploy(site_id, log):
                 system.run(['docker', 'compose', '-p', 'xdc-' + site['id'], 'down'], check=False)
         raise
     old_commit = site.get('commit')
+    learned = {k: site[k] for k in ('public_dir', 'compose_file', 'php_socket', 'spa_detected') if k in site}
     site = store.site(site_id) or site
+    site.update(learned)
     site.update(commit=commit, commit_info=info, previous_commit=old_commit, deployed_at=time.time(), previous=str(previous) if previous else None, status='deployed')
     store.save_site(site)
     store.execute('DELETE FROM settings WHERE key=?', (f'git:status:site:{site_id}',))
     prune_releases(base)
+    verify_published(site, log)
     log(f"Release publicada: {commit[:12]} · {info.get('message', '')}")
 
 
@@ -542,6 +643,9 @@ def remove(site_id, files, log):
                 log(f'Serviço {unit} removido.')
         if removed_units:
             system.run(['systemctl', 'daemon-reload'])
+        if site.get('fw_opened'):
+            from . import fwaccess
+            fwaccess.close_site_ports(site, log)
         if site.get('runtime') == 'docker' and shutil.which('docker'):
             log(system.run(['docker', 'compose', '-p', 'xdc-' + site_id, 'down', '--remove-orphans', *(['--volumes'] if files else [])], check=False, timeout=300))
         configs = Path('/etc/nginx/conf.d')
