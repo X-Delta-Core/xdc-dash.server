@@ -629,3 +629,17 @@ svg.bars rect { animation-duration: .35s; }
 
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: .8rem; }
 .crumbs .slash { color: var(--muted); opacity: .6; }
+
+/* tarefas de cópia automáticas */
+.task-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 12px; }
+.task-card { display: grid; gap: 10px; min-width: 0; padding: 16px; border-radius: 16px; background: color-mix(in srgb, var(--surface-3) 55%, transparent); box-shadow: 0 0 0 .5px var(--hairline); }
+.task-card.paused { opacity: .7; }
+.task-card header { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.task-card header > div { display: grid; min-width: 0; } .task-card header small { color: var(--muted); }
+.task-card header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-card p { margin: 0; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.task-card footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip-row .chip svg { width: 13px; height: 13px; margin-right: 4px; }
+.cat-grid { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+.tone-bad { color: var(--danger); }

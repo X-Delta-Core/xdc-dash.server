@@ -41,15 +41,46 @@ def _core():
     return app
 
 
+_refreshing = set()
+
+
+def _refresh(key, fn):
+    try:
+        value = fn()
+        with _cache_lock:
+            _cache[key] = (time.monotonic(), value)
+    except Exception:       # a leitura em segundo plano falhou: o valor antigo continua a servir até expirar de vez
+        pass
+    finally:
+        with _cache_lock:
+            _refreshing.discard(key)
+
+
 def cached(key, ttl, fn):
+    """Cache com «servir o antigo e renovar atrás»: passado o prazo devolve já o último valor e renova-o em segundo plano
+    (uma só vez por chave), em vez de fazer quem pede esperar pelo comando lento. Só espera quando ainda não há valor ou ele é muito antigo."""
+    now = time.monotonic()
     with _cache_lock:
         hit = _cache.get(key)
-        if hit and time.monotonic() - hit[0] < ttl:
-            return hit[1]
+        if hit:
+            age = now - hit[0]
+            if age < ttl:
+                return hit[1]
+            if age < max(ttl * 4, 30):
+                if key not in _refreshing:
+                    _refreshing.add(key)
+                    threading.Thread(target=_refresh, args=(key, fn), daemon=True, name='xdc-cache').start()
+                return hit[1]
     value = fn()
     with _cache_lock:
         _cache[key] = (time.monotonic(), value)
     return value
+
+
+def invalidate():
+    """Depois de uma operação (firewall, serviços, pacotes…) o que estava em cache pode já não ser verdade."""
+    with _cache_lock:
+        _cache.clear()
 
 
 def linux_tools(*tools):
@@ -296,7 +327,6 @@ def ports():
     return sorted(rows.values(), key=lambda r: (r['exposure'] == 'local', r['port']))[:200]
 
 
-@router.get('/firewall')
 def firewall():
     result = {'engine': None, 'active': False, 'rules': [], 'jails': [], 'defaults': {}, 'logging': None,
               'installable': system.LINUX and not shutil.which('ufw') and not shutil.which('firewall-cmd'), 'ssh_port': ssh_port()}
@@ -329,6 +359,12 @@ def firewall():
             result['jails'].append({'jail': jail, 'banned': int(banned[1]) if banned else 0, 'total': int(total[1]) if total else 0,
                                     'ips': (ips[1].split() if ips else [])[:200]})
     return result
+
+
+@router.get('/firewall')
+def firewall_view():
+    """Leitura para o painel: `ufw status` demora ~0,4 s, por isso fica 6 s em cache (as operações limpam-no ao terminar)."""
+    return cached('firewall', 6, firewall)
 
 
 def fw_engine():
@@ -839,7 +875,7 @@ def _covered(rules, port, proto='tcp'):
 
 @router.get('/firewall/recommendations')
 def firewall_recommendations(request: Request):
-    fw = firewall()
+    fw = cached('firewall', 6, firewall)
     rules, recs = fw['rules'], []
     sp = ssh_port()
     add = lambda **r: recs.append({'applied': False, **r})

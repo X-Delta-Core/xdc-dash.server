@@ -118,7 +118,8 @@ const App = {
   },
   async enter() {
     $('#auth').hidden = true; $('#shell').hidden = false;
-    try { await Promise.all([api('/live').then(d => App.setLive(d)), api('/metrics?hours=1').then(h => { App.history = h; })].map(p => p.catch(() => { }))); } catch { }
+    // Já não se espera por estes pedidos para desenhar: a página pede os mesmos (em voo, sem repetir) e desenha assim que tem o essencial.
+    Promise.all([api('/live').then(d => App.setLive(d)), api('/metrics?hours=1').then(h => { App.history = h; })].map(p => p.catch(() => { })));
     await App.navigate(); App.startLive(); Tour.offer();
     clearInterval(App.clock); App.clock = setInterval(App.updateFreshness, 1000);
     clearInterval(App.jobTimer); App.jobTimer = setInterval(Jobs.poll, 5000); Jobs.poll();
@@ -426,8 +427,23 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) App.s
 window.addEventListener('online', () => { if (!$('#shell').hidden) App.startLive(); });
 window.addEventListener('offline', () => { App.connected = false; App.updateFreshness(); });
 
+/* Arranque em paralelo: os pedidos da Visão geral saem já, ao mesmo tempo que a verificação da sessão, em vez de um depois do outro.
+   Ficam «em voo» em Net.inflight e a página, quando os pedir, recebe os mesmos. Sem sessão a resposta é 401 e é ignorada. */
+const Warm = {
+  start() {
+    for (const url of ['/live', '/metrics?hours=' + App.hours, '/notifications', '/services/detail', '/sites']) {
+      if (Net.inflight.has(url)) continue;
+      const p = fetch('/api' + url, { signal: AbortSignal.timeout(25000) }).then(r => r.ok ? r.json() : Promise.reject(Error(String(r.status))));
+      p.catch(() => { });
+      Net.inflight.set(url, p);
+      p.then(() => Net.inflight.delete(url), () => Net.inflight.delete(url));
+    }
+  },
+};
+
 (async function bootstrap() {
   App.renderNav(); App.renderThemeDots(); hydrate();
+  Warm.start();
   Brand.load();
   try {
     const auth = await api('/auth/status');

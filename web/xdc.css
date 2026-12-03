@@ -931,3 +931,13 @@ table.db-data tbody tr.clickable:hover td { background:rgba(127,127,127,.13); }
   .db-layout { grid-template-columns:1fr; }
   .db-side { position:static; max-height:300px; }
 }
+
+/* O que mais pesa: lista por aplicação com barra proporcional */
+.cons-list { display: flex; flex-direction: column; padding: 4px 20px 16px; }
+.cons-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; row-gap: 6px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.cons-row:last-child { border-bottom: 0; }
+.cons-row .cons-name { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.cons-row .cons-name strong { font-size: 13.5px; font-weight: 600; }
+.cons-row .cons-name small { font-size: 11.5px; }
+.cons-row .num { font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cons-row .bar { grid-column: 1 / -1; height: 5px; }

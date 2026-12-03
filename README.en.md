@@ -6,7 +6,7 @@
 
 ![Panel overview](docs/screenshots/01-visao-geral.jpg)
 
-> **Status: version 0.8.0 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.en.md).
+> **Status: version 0.8.1 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.en.md).
 
 ## Install (one command)
 
@@ -146,7 +146,7 @@ If the server has no public IP on a network card (behind a router), the panel fi
 
 ## Status screen on the server's monitor
 
-With a monitor plugged straight into the server, a full screen appears on every boot, with no sign-in, showing performance graphs, system health, disks, processes, sites and monitors, services, warnings and backups. Without a desktop it takes tty1 (`Alt+F2` opens a login prompt); with a desktop it uses tty11 (`Ctrl+Alt+F1` or `F2` returns to the desktop). `sudo xdc-screen enable`, `disable` or `status`; `enable window` opens a window after sign-in instead; install without it using `XDC_SCREEN=0`.
+With a monitor plugged straight into the server, a full-screen graphical page appears on every boot, with no sign-in, in the same look as the panel: **the logo and name you set in the panel**, clock, CPU, memory, disk and network with graphs, system health, disks, processes, sites and monitors, services, warnings, backups and how to reach the panel. It is a static, read-only page that refreshes every 2 seconds and scales to any resolution (1366×768 to 4K). It runs in a kiosk-mode Chromium (the `cage` compositor), both installed by the installer; if the distribution has no Chromium it falls back to the text console. The page is served on `127.0.0.1:8096` only, never on the network. Without a desktop it takes tty1 (`Alt+F2` opens a login prompt); with a desktop it uses tty11 (`Ctrl+Alt+F1` or `F2` returns to the desktop). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` or `status`; `enable window` opens a window after sign-in instead; `enable text` forces the text console; install without it using `XDC_SCREEN=0`. `sudo xdc-screen fit` fits the connected monitor (it runs by itself when you plug in or swap a monitor). Options in `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` and `XDC_KIOSK_FLAGS`.
 
 ## Panel backups
 

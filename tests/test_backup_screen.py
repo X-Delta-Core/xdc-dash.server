@@ -16,7 +16,7 @@ except ImportError:
     from tests.test_panel import shared_session  # noqa: F401
 from server import backupconnect, backupsets, compat, hardware, screen, store, system
 
-SETTINGS = ('backup:plan', 'backup:destinations', 'backup:state', 'backup:key')
+SETTINGS = ('backup:plan', 'backup:tasks', 'backup:destinations', 'backup:state', 'backup:key')
 
 
 class Clean(unittest.TestCase):
@@ -51,10 +51,40 @@ class ScheduleTests(Clean):
         self.assertFalse(backupsets.due({**plan, 'enabled': False}, {}, now))
 
     def test_status_reports_overdue_and_failure(self):
-        store.set_setting('backup:plan', {'enabled': True})
-        store.set_setting('backup:state', {'ok': False, 'last_ok': time.time() - 5 * 86400})
+        store.set_setting('backup:tasks', [{'id': 'aaaaaaaa', 'name': 'Tudo', 'enabled': True, 'destinations': ['bbbbbbbb']}])
+        store.set_setting('backup:state', {'tasks': {'aaaaaaaa': {'ok': False, 'last_ok': time.time() - 5 * 86400}}})
         status = backupsets.status()
         self.assertTrue(status['failed'] and status['overdue'] and status['next'])
+
+    def test_every_few_hours_and_monthly_slots(self):
+        base = {**backupsets.DEFAULT, 'enabled': True, 'at': '04:30'}
+        previous, following = backupsets.slots({**base, 'every': 'hours', 'hours': 6}, self.at(2026, 3, 10, 13, 20, 0))
+        self.assertEqual((time.localtime(previous).tm_hour, time.localtime(following).tm_hour), (12, 18))
+        previous, following = backupsets.slots({**base, 'every': 'monthly', 'day': 15}, self.at(2026, 3, 10, 12, 0, 0))
+        self.assertEqual(time.localtime(previous)[1:5], (2, 15, 4, 30))
+        self.assertEqual(time.localtime(following)[1:5], (3, 15, 4, 30))
+        previous, following = backupsets.slots({**base, 'every': 'monthly', 'day': 15}, self.at(2026, 12, 20, 12, 0, 0))
+        self.assertEqual((time.localtime(previous)[:3], time.localtime(following)[:3]), ((2026, 12, 15), (2027, 1, 15)))
+
+    def test_old_single_schedule_becomes_a_task_with_the_same_history(self):
+        store.set_setting('backup:destinations', [{'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'enabled': True, 'path': '/mnt/b'}])
+        store.set_setting('backup:plan', {'enabled': True, 'every': 'weekly', 'at': '02:00', 'weekday': 2})
+        store.set_setting('backup:state', {'last_ok': 1000.0, 'ok': True})
+        rows = backupsets.tasks()
+        self.assertEqual((rows[0]['id'], rows[0]['tag'], rows[0]['every'], rows[0]['destinations']), ('main', 'xdc', 'weekly', ['aaaaaaaa']))
+        self.assertEqual(backupsets.state()['tasks']['main']['last_ok'], 1000.0)
+        self.assertEqual(backupsets.tasks()[0]['id'], 'main')            # migra uma só vez
+
+    def test_scheduler_queues_each_due_task_once(self):
+        store.set_setting('backup:tasks', [{'id': 'aaaaaaaa', 'name': 'Bases', 'enabled': True, 'every': 'hourly', 'destinations': ['bbbbbbbb']},
+                                           {'id': 'cccccccc', 'name': 'Sites', 'enabled': False, 'destinations': ['bbbbbbbb']}])
+        store.set_setting('backup:state', {'tasks': {'aaaaaaaa': {'armed': time.time() - 7200}}})
+        queued = []
+        core = type('Core', (), {'enqueue': staticmethod(lambda kind, fn, unique=False: queued.append(kind) or {'job_id': 'x'})})
+        with patch.object(backupsets, '_core', lambda: core), patch.object(system, 'LINUX', True):
+            self.assertTrue(backupsets.tick())
+            self.assertFalse(backupsets.tick())                          # já foi pedida: não repete no minuto seguinte
+        self.assertEqual(queued, ['backup.task.aaaaaaaa'])
 
 
 class DestinationTests(Clean):
@@ -62,8 +92,35 @@ class DestinationTests(Clean):
         self.assertTrue(backupsets.hidden_from_service('/home/ana/fotos'))
         self.assertTrue(backupsets.hidden_from_service('/root'))
         self.assertFalse(backupsets.hidden_from_service('/srv/homepage'))
+        store.set_setting('backup:destinations', [{'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'enabled': True, 'path': '/mnt/b'}])
         with self.assertRaises(HTTPException):
-            backupsets.plan_save(backupsets.PlanIn(include=backupsets.IncludeIn(paths=['/home/ana'])))
+            backupsets.task_save(backupsets.TaskIn(name='x', destinations=['aaaaaaaa'], include=backupsets.IncludeIn(paths=['/home/ana'])))
+
+    def test_a_task_needs_something_to_copy_and_a_destination(self):
+        store.set_setting('backup:destinations', [{'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'enabled': True, 'path': '/mnt/b'}])
+        nothing = backupsets.IncludeIn(databases=False, panel=False, sites=False, web=False)
+        for body in (dict(name='a', destinations=['aaaaaaaa'], include=nothing), dict(name='b', destinations=[]), dict(name='c', destinations=['ffffffff'])):
+            with self.assertRaises(HTTPException):
+                backupsets.task_save(backupsets.TaskIn(**body))
+        saved = backupsets.task_save(backupsets.TaskIn(name='Bases', every='hours', hours=4, destinations=['aaaaaaaa'],
+                                                       include=backupsets.IncludeIn(sites=False, web=False, panel=False)))
+        mine = next(t for t in saved['tasks'] if t['id'] == saved['saved'])
+        self.assertEqual((mine['tag'], mine['every'], mine['hours']), ('xdc-' + saved['saved'], 'hours', 4))
+        self.assertEqual(backupsets.status()['active_tasks'], 1)
+
+    def test_removing_a_destination_pauses_the_tasks_that_only_used_it(self):
+        store.set_setting('backup:destinations', [{'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'enabled': True, 'path': '/mnt/b'},
+                                                  {'id': 'bbbbbbbb', 'name': 'Nuvem', 'kind': 'drive', 'enabled': True, 'folder': 'x'}])
+        store.set_setting('backup:tasks', [{'id': 'cccccccc', 'name': 'Só disco', 'enabled': True, 'destinations': ['aaaaaaaa']},
+                                           {'id': 'dddddddd', 'name': 'Os dois', 'enabled': True, 'destinations': ['aaaaaaaa', 'bbbbbbbb']}])
+        with patch.object(backupsets, 'write_remote', lambda *a: None):
+            backupsets.destination_delete('aaaaaaaa')
+        rows = {t['id']: t for t in backupsets.tasks()}
+        self.assertFalse(rows['cccccccc']['enabled'])
+        self.assertEqual((rows['dddddddd']['enabled'], rows['dddddddd']['destinations']), (True, ['bbbbbbbb']))
+
+    def test_categories(self):
+        self.assertEqual([backupsets.category(k) for k in ('local', 'sftp', 'webdav', 'drive', 's3', 'mega')], ['local', 'remote', 'remote', 'cloud', 'cloud', 'cloud'])
 
     def test_cloud_token_must_be_complete(self):
         with self.assertRaises(HTTPException):
@@ -83,34 +140,120 @@ class DestinationTests(Clean):
 
 
 class RunTests(Clean):
+    def setup_two(self, folder, include=None):
+        rows = [{'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'enabled': True, 'path': folder},
+                {'id': 'bbbbbbbb', 'name': 'Nuvem', 'kind': 'drive', 'enabled': True, 'folder': 'xdc'}]
+        store.set_setting('backup:destinations', rows)
+        store.set_setting('backup:tasks', [{'id': 'cccccccc', 'name': 'Painel', 'enabled': True, 'destinations': ['aaaaaaaa', 'bbbbbbbb'],
+                                            'include': include or {'databases': False, 'panel': True, 'sites': False, 'web': False}}])
+
+    def fake_factory(self, calls, cloud_fails=True):
+        lock = threading.Lock()
+
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            with lock:
+                calls.append(args)
+            if args[1:2] == ['version']:
+                return 0, 'restic 0.16.4 compiled with go1.21', ''
+            if 'backup' in args and env['RESTIC_REPOSITORY'].startswith('rclone:') and cloud_fails:
+                return 1, '', 'connection reset by peer'
+            if 'backup' in args:
+                return 0, '{"message_type":"summary","snapshot_id":"0123456789ab","total_files_processed":3,"total_bytes_processed":10,"data_added":5}', ''
+            return 0, '', ''
+        return fake
+
     def test_each_destination_keeps_its_own_result_and_dumps_are_removed(self):
         with tempfile.TemporaryDirectory() as folder:
-            rows = [{'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'enabled': True, 'path': folder},
-                    {'id': 'bbbbbbbb', 'name': 'Nuvem', 'kind': 'drive', 'enabled': True, 'folder': 'xdc'}]
-            store.set_setting('backup:destinations', rows)
-            store.set_setting('backup:plan', {'include': {'databases': False, 'panel': True, 'sites': False, 'web': False}})
-            calls = []
-
-            def fake(args, env=None, timeout=0, stdin=None):
-                calls.append(args)
-                if args[1] == 'backup' and env['RESTIC_REPOSITORY'].startswith('rclone:'):
-                    return 1, '', 'sem rede'
-                if args[1] == 'backup':
-                    return 0, '{"message_type":"summary","snapshot_id":"0123456789ab","total_files_processed":3,"total_bytes_processed":10,"data_added":5}', ''
-                return 0, '', ''
-
-            log = []
-            with patch.object(backupsets, 'execute', fake), patch.object(backupsets, 'tools', lambda: {'restic': True, 'rclone': True}):
+            self.setup_two(folder)
+            calls, log = [], []
+            with patch.object(backupsets, 'execute', self.fake_factory(calls)), patch.object(backupsets, 'tools', lambda: {'restic': True, 'rclone': True}), \
+                    patch.object(backupsets.time, 'sleep', lambda s: None), patch.object(backupsets, '_core', lambda: None):
                 with self.assertRaises(RuntimeError):
                     backupsets.run(log.append)
-            state = backupsets.state()
-            self.assertTrue(state['destinations']['aaaaaaaa']['ok'])
-            self.assertFalse(state['destinations']['bbbbbbbb']['ok'])
-            self.assertFalse(state['ok'])
-            self.assertFalse(backupsets.staging().exists())
-            self.assertTrue(any(a[1] == 'forget' and '--prune' in a for a in calls))
+            current = backupsets.state()
+            self.assertTrue(current['destinations']['aaaaaaaa']['ok'])
+            self.assertFalse(current['destinations']['bbbbbbbb']['ok'])
+            self.assertIn('rede', current['destinations']['bbbbbbbb']['error'].lower())      # o erro vem explicado em português
+            self.assertFalse(current['tasks']['cccccccc']['ok'])
+            self.assertFalse(backupsets.staging('cccccccc').exists())
             self.assertFalse(any(backupsets.key() in ' '.join(a) for a in calls))
+            self.assertEqual(sum(1 for a in calls if 'backup' in a and 'rclone' not in ' '.join(a)), 1)
+            self.assertTrue(any('connection' in line or 'Nova tentativa' in line for line in log))     # a rede foi repetida
 
+    def test_forget_never_prunes_every_time_and_prune_runs_weekly(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store.set_setting('backup:destinations', [{'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'enabled': True, 'path': folder}])
+            store.set_setting('backup:tasks', [{'id': 'cccccccc', 'name': 'Painel', 'enabled': True, 'destinations': ['aaaaaaaa'], 'include': {'databases': False, 'panel': True, 'sites': False, 'web': False}}])
+            first, second = [], []
+            with patch.object(backupsets, 'tools', lambda: {'restic': True, 'rclone': False}), patch.object(backupsets, '_core', lambda: None):
+                with patch.object(backupsets, 'execute', self.fake_factory(first, False)):
+                    backupsets.run(lambda m: None)
+                with patch.object(backupsets, 'execute', self.fake_factory(second, False)):
+                    backupsets.run(lambda m: None)
+            self.assertTrue(any('forget' in a and '--prune' not in a for a in first))
+            self.assertTrue(any('prune' in a for a in first))                                    # a primeira vez limpa
+            self.assertFalse(any('prune' in a for a in second))                                  # a segunda, no mesmo dia, não
+
+    def test_local_destination_is_checked_before_copying(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dest = {'id': 'aaaaaaaa', 'name': 'Disco', 'kind': 'local', 'path': str(Path(folder) / 'novo' / 'xdc')}
+            backupsets.prepare_local(dest, lambda m: None)
+            self.assertTrue(Path(dest['path']).is_dir())                                         # cria a pasta que faltava
+            self.assertFalse((Path(dest['path']) / '.xdc-write-test').exists())
+            blocked = {**dest, 'path': str(Path(folder) / 'ficheiro')}
+            Path(blocked['path']).write_text('x')                                                # um ficheiro no lugar da pasta
+            with self.assertRaises(RuntimeError) as caught:
+                backupsets.prepare_local(blocked, lambda m: None)
+            self.assertIn(blocked['path'], str(caught.exception))
+            with patch.object(backupsets.shutil, 'disk_usage', lambda p: type('U', (), {'free': 1024})()):
+                with self.assertRaises(RuntimeError) as caught:
+                    backupsets.prepare_local(dest, lambda m: None)
+            self.assertIn('livres', str(caught.exception))
+
+    def test_speed_options_fall_back_when_the_restic_is_old(self):
+        calls = []
+
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            calls.append(args)
+            if '--pack-size' in args:
+                return 1, '', 'Fatal: unknown flag: --pack-size'
+            return 0, 'ok', ''
+        dest = {'id': 'aaaaaaaa', 'name': 'x', 'kind': 'local', 'path': '/mnt/x'}
+        with patch.object(backupsets, 'execute', fake), patch.object(backupsets, 'restic_version', lambda: (0, 16)):
+            self.assertEqual(backupsets.restic(dest, 'backup', fast=True), 'ok')
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn('--pack-size', calls[1])
+
+    def test_restic_runs_in_its_own_scope_and_falls_back_without_systemd(self):
+        calls = []
+
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            calls.append(args)
+            if args[0] == 'systemd-run':
+                return 1, '', 'Failed to start transient scope unit: Access denied'
+            return 0, 'fine', ''
+        dest = {'id': 'aaaaaaaa', 'name': 'x', 'kind': 'local', 'path': '/mnt/x'}
+        with patch.object(backupsets, 'execute', fake), patch.object(system, 'LINUX', True), patch.object(backupsets.shutil, 'which', lambda n: '/usr/bin/' + n), \
+                patch.object(backupsets.os, 'geteuid', lambda: 0, create=True), patch.dict(backupsets._scope, {'ok': True}):
+            self.assertEqual(backupsets.restic(dest, 'snapshots'), 'fine')
+            self.assertFalse(backupsets._scope['ok'])
+        self.assertEqual((calls[0][0], calls[1][0]), ('systemd-run', 'restic'))
+        self.assertIn('MemoryHigh=640M', calls[0])
+
+    def test_friendly_errors_explain_what_went_wrong(self):
+        self.assertIn('espaço', backupsets.friendly('write: no space left on device'))
+        self.assertIn('só de leitura', backupsets.friendly('mkdir: read-only file system'))
+        self.assertIn('expirou', backupsets.friendly('oauth2: invalid_grant'))
+
+    def test_snapshots_show_which_task_made_them(self):
+        store.set_setting('backup:tasks', [{'id': 'main', 'name': 'Cópia completa'}, {'id': 'cccccccc', 'name': 'Bases'}])
+        rows = json.dumps([{'short_id': 'aa11bb22', 'time': '2026-01-01T03:00:00Z', 'tags': ['xdc'], 'hostname': 'h'},
+                           {'short_id': 'cc33dd44', 'time': '2026-01-02T03:00:00Z', 'tags': ['xdc-cccccccc'], 'hostname': 'h'},
+                           {'short_id': 'ee55ff66', 'time': '2026-01-02T04:00:00Z', 'tags': ['outro'], 'hostname': 'h'}])
+        dest = {'id': 'aaaaaaaa', 'name': 'x', 'kind': 'local', 'path': '/mnt/x'}
+        with patch.object(backupsets, 'restic', lambda *a, **k: rows):
+            found = backupsets.snapshots(dest)
+        self.assertEqual([(s['id'], s['task']) for s in found], [('cc33dd44', 'Bases'), ('aa11bb22', 'Cópia completa')])
 
 class ConnectTests(Clean):
     def test_token_is_read_from_both_rclone_formats(self):
@@ -281,6 +424,101 @@ class ScreenTests(unittest.TestCase):
             path = Path(folder) / 'status.json'
             screen.publish(self.data(), empty, path)
             self.assertEqual(screen.load(path)[0]['hostname'], 'srv')
+
+
+class KioskTests(unittest.TestCase):
+    """Ecrã gráfico do monitor: página estática servida só ao navegador da própria máquina."""
+
+    class Fake:
+        def view(self):
+            return {'lang': 'pt', 'hostname': 'srv', 'metric': {'cpu': 1.0}}, {'cpu': list(range(300)), 'mem': [], 'rx': [], 'tx': []}
+
+    def serve(self):
+        from http.server import ThreadingHTTPServer
+        server = ThreadingHTTPServer(('127.0.0.1', 0), None)
+        port = server.server_address[1]
+        server.RequestHandlerClass = screen.make_handler(self.Fake(), port)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return port
+
+    def get(self, port, path, host=None):
+        import http.client
+        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+        conn.putrequest('GET', path, skip_host=True)
+        conn.putheader('Host', host or f'127.0.0.1:{port}')
+        conn.endheaders()
+        response = conn.getresponse()
+        return response.status, dict(response.getheaders()), response.read()
+
+    def test_payload_carries_the_brand_and_a_bounded_history(self):
+        with patch.object(screen, 'current_brand', lambda: {'name': 'Acme', 'subtitle': 'X', 'logo': None}):
+            payload = screen.kiosk_payload(self.Fake(), 120)
+        self.assertEqual(payload['data']['brand']['name'], 'Acme')
+        self.assertEqual(len(payload['history']['cpu']), 120)
+        self.assertIn(payload['theme'], screen.KIOSK_THEMES)
+
+    def test_serves_the_page_assets_and_status(self):
+        port = self.serve()
+        with patch.object(screen, 'current_brand', lambda: {'name': 'Acme', 'subtitle': 'X', 'logo': None}):
+            for path, kind in (('/', 'text/html'), ('/screen.css', 'text/css'), ('/screen.js', 'text/javascript'), ('/status.json', 'application/json')):
+                status, headers, body = self.get(port, path)
+                self.assertEqual(status, 200, path)
+                self.assertTrue(headers['Content-Type'].startswith(kind), path)
+                self.assertIn("default-src 'none'", headers['Content-Security-Policy'])
+            self.assertEqual(json.loads(body)['data']['brand']['name'], 'Acme')
+        self.assertEqual(self.get(port, '/inexistente')[0], 404)
+        self.assertEqual(self.get(port, '/../server/store.py')[0], 404)  # só os ficheiros da lista branca
+
+    def test_refuses_foreign_host_names(self):
+        port = self.serve()
+        for host in ('evil.example', f'evil.example:{port}', 'localhost', f'127.0.0.1:{port + 1}'):
+            self.assertEqual(self.get(port, '/status.json', host)[0], 403, host)
+
+    def test_logo_is_served_only_when_the_user_set_one(self):
+        port = self.serve()
+        with patch.object(screen, 'brand_logo', lambda: None):
+            self.assertEqual(self.get(port, '/logo')[0], 404)
+        with patch.object(screen, 'brand_logo', lambda: (b'<svg/>', 'image/svg+xml')):
+            status, headers, body = self.get(port, '/logo')
+        self.assertEqual((status, headers['Content-Type'], body), (200, 'image/svg+xml', b'<svg/>'))
+
+    def test_heartbeat_tells_the_watchdog_when_the_browser_last_asked(self):
+        port = self.serve()
+        self.assertEqual(self.get(port, '/heartbeat')[2], b'-1')                 # ainda ninguém pediu dados
+        import http.client
+        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+        conn.request('GET', '/status.json', headers={'Host': f'127.0.0.1:{port}', 'X-XDC-Preview': '1'})
+        conn.getresponse().read()
+        self.assertEqual(self.get(port, '/heartbeat')[2], b'-1')                 # a pré-visualização do painel não prova que o monitor está vivo
+        self.get(port, '/status.json')
+        self.assertLess(int(self.get(port, '/heartbeat')[2]), 5)
+
+    def test_config_is_clamped_and_themes_cannot_be_forged(self):
+        c = screen.clean_config({'theme': 'neon', 'lang': 'xx', 'views': ['nope'], 'rotate': 9999, 'page': 'abc', 'margin': -3, 'dim_from': '99:99', 'dim_level': 1})
+        self.assertEqual((c['theme'], c['lang'], c['views'], c['rotate'], c['page'], c['margin'], c['dim_from'], c['dim_level']), ('azul', '', ['overview'], 300, 8, 0, '22:00', 20))
+        self.assertEqual(screen.clean_config(None), screen.DEFAULT_CONFIG)
+        self.assertEqual(screen.clean_config({'views': ['security', 'overview']})['views'], ['overview', 'security'])    # sempre pela ordem das vistas
+
+    def test_each_part_refreshes_on_its_own_and_a_failure_only_ages_it(self):
+        collector = screen.Collector()
+        collector._boom = lambda: (_ for _ in ()).throw(RuntimeError('offline'))
+        collector._fine = lambda: {'value': 1}
+        collector.refresh('_boom')
+        self.assertNotIn('boom', collector.view()[0].get('ages', {}))
+        collector.refresh('_fine')
+        data = collector.view()[0]
+        self.assertEqual(data['value'], 1)
+        self.assertIn('fine', data['ages'])
+        self.assertEqual({name for name, _ in screen.Collector.PARTS} >= {'_security', '_certs', '_docker', '_apps', '_network', '_system'}, True)
+
+    def test_page_never_uses_inline_handlers_or_innerhtml(self):
+        for name in ('index.html', 'screen.js', 'screen.css'):
+            text = (screen.KIOSK_WEB / 'screen' / name).read_text(encoding='utf-8')
+            self.assertNotIn('innerHTML', text, name)
+            self.assertNotRegex(text, r'\son\w+\s*=' if name.endswith('.html') else r'setAttribute\(\s*[\'"]on', name)
+            self.assertNotIn('style="', text, name)
 
 
 if __name__ == '__main__':

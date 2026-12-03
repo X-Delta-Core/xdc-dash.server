@@ -6,6 +6,36 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.1 · 2026-12-02
+
+> **After updating, run the install command again:** it installs Chromium and `cage`, updates the monitor-screen services and the watchdog that restarts the browser.
+
+**Monitor screen, now graphical and complete**
+- The monitor plugged into the server shows a full-screen graphical page in the same look as the panel, with **the logo and name** you set in it. It runs in a kiosk-mode Chromium; without Chromium it falls back to the previous text console.
+- **4 views that rotate by themselves** (no keyboard or mouse): overview, apps & containers, security (fail2ban, SSH sessions, external connections, certificates, open ports) and system (per-core CPU, network, disk, clock, inodes, maintenance).
+- **No scroll bars in any format:** long lists turn page by page and the layout adapts to 4:3, 16:9, ultra-wide and portrait screens, from 1024×768 to 4K.
+- A red banner on every view when something fails (site down, expiring certificate, nearly full disk, critical temperature, no internet).
+- Screen protection: the picture shifts to avoid marking OLED/plasma, dims at night, safe margin for TVs and partly hidden IPs.
+- Robustness: each reading runs on its own thread (an unresponsive site no longer delays the rest), outdated blocks are dimmed, the page reloads itself when the panel is updated and a watchdog restarts the browser if it stops responding.
+- **Settings → Server screen:** theme, language, views, timings, margin, night dimming and a live preview.
+- **Same identity as the panel** (Liquid Glass): glass header, calm-material cards, ambient background, capsules and the same colour themes.
+- **Fits the monitor by itself:** `sudo xdc-screen fit` reads the monitor's mode, restarts the screen so it fills it and runs on its own (udev rule) when you plug in or swap a monitor.
+- Light browser to stay within 1 GB: a single page process, no extensions or disk cache and memory limits on the services.
+- Fixed: a custom logo never reached the monitor screen.
+
+**Backups, rebuilt**
+- **Several automatic tasks**, each with its own schedule (every X hours, daily, weekly or monthly), what to copy and where to: for example databases every day and sites once a week. Ready-made templates and manual run of each task.
+- **Two or more destinations at the same time** (disk and cloud) with parallel upload: the disk no longer waits for the cloud. Destinations by category: Local, Remote server and Cloud.
+- **Much faster:** `restic` runs outside the panel's memory limit (which was throttling it), the slow clean-up becomes weekly, database dumps run in parallel and there are more efficient upload options.
+- **Fewer errors:** the destination folder is created and tested before copying (write, free space, mounted disk), network failures are retried and errors come explained. Progress in the log while uploading and an integrity check per destination.
+- Anyone coming from the previous version keeps a «Full backup» task with the same history.
+
+**Panel performance**
+- **What weighs the most:** the Overview and the CPU, Memory, Disk and Network pages list the applications using each resource the most (summing processes with the same name), system services, containers and who has the most connections.
+- The Overview draws right away with the metrics; alerts, services and apps fill in next. Start-up requests leave in parallel with the session check.
+- Slow reads (services, alerts, firewall, fail2ban, updates) serve the last value and refresh in the background, and a warm-up keeps them ready: the Network page no longer takes several seconds.
+- Per-process CPU is now measured for every process, not only the 50 with the most memory.
+
 ## 0.8.0 · 2026-12-02
 
 > **After updating, run the install command again:** it installs restic and rclone, enables the monitor screen and applies the new service limits, which the panel update does not change.

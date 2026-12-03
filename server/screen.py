@@ -1,8 +1,9 @@
 # XDC Control - (c) 2026 X Delta Core - XDC-SIG:403fecdf052efb96 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
-"""Ecrã de estado para o monitor ligado ao servidor (consola de texto, sem interface gráfica).
+"""Ecrã de estado para o monitor ligado ao servidor.
 
-É só de leitura: não aceita comandos e não mostra segredos. Três modos:
-  python -m server.screen            recolhe e desenha (serviço xdc-screen no tty1, como root)
+É só de leitura: não aceita comandos e não mostra segredos. Modos:
+  python -m server.screen --serve    ecrã gráfico: serve web/screen em 127.0.0.1:8096 para o navegador em modo quiosque (xdc-screen-data)
+  python -m server.screen            recolhe e desenha na consola de texto (alternativa sem navegador, tty1, como root)
   python -m server.screen --publish  recolhe e grava um instantâneo em /run/xdc-screen (servidores com ambiente gráfico)
   python -m server.screen --view     desenha a partir do instantâneo (qualquer utilizador, numa janela de terminal)
   python -m server.screen --once     desenha uma vez e termina
@@ -10,6 +11,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -281,7 +283,12 @@ class Collector:
 
     def seed(self):
         from . import store
-        for row in store.query('SELECT cpu, memory, rx, tx FROM metric_points WHERE time>? ORDER BY time', (time.time() - 1800,))[-400:]:
+        try:
+            rows = store.query('SELECT cpu, memory, rx, tx FROM metric_points WHERE time>? ORDER BY time', (time.time() - 1800,))[-400:]
+        except Exception as exc:     # base de dados ainda sem tabelas (painel nunca arrancou): o gráfico começa vazio
+            print(f'xdc-screen: seed: {exc}', file=sys.stderr)
+            return
+        for row in rows:
             for key, column in (('cpu', 'cpu'), ('mem', 'memory'), ('rx', 'rx'), ('tx', 'tx')):
                 self.history[key].append(row[column] or 0)
 
@@ -293,15 +300,36 @@ class Collector:
             for key, value in (('cpu', m['cpu']), ('mem', m['memory']['percent']), ('rx', m['network']['rx']), ('tx', m['network']['tx'])):
                 self.history[key].append(value or 0)
 
+    # (parte, segundos entre leituras): cada uma corre no seu próprio fio, por isso um site que não responde
+    # ou um `docker` lento nunca atrasa as outras.
+    PARTS = (('_identity', 30), ('_health', 30), ('_processes', 10), ('_sites', 60), ('_services', 20), ('_backup', 60), ('_alerts', 30),
+             ('_security', 60), ('_certs', 600), ('_docker', 15), ('_apps', 30), ('_activity', 30), ('_network', 45), ('_system', 60))
+
+    def refresh(self, name):
+        part = getattr(self, name)
+        try:
+            result = part()
+        except Exception as exc:   # uma verificação que falha não apaga o ecrã: fica o último valor, que envelhece em `ages`
+            print(f'xdc-screen: {name}: {exc}', file=sys.stderr)
+            return
+        with self.lock:
+            self.data.update(result)
+            self.data['ages'] = {**self.data.get('ages', {}), name.lstrip('_'): time.time()}   # novo dicionário: quem está a serializar o antigo não é afetado
+
     def slow(self):
-        for part in (self._identity, self._health, self._processes, self._sites, self._services, self._backup, self._alerts):
-            try:
-                result = part()
-            except Exception as exc:   # uma verificação que falha não apaga o ecrã
-                print(f'xdc-screen: {part.__name__}: {exc}', file=sys.stderr)
-                continue
-            with self.lock:
-                self.data.update(result)
+        for name, _ in self.PARTS:
+            self.refresh(name)
+
+    def start(self):
+        """Arranca um fio por parte, desfasados para não pedirem tudo no mesmo segundo."""
+        for index, (name, every) in enumerate(self.PARTS):
+            threading.Thread(target=self._loop, args=(name, every, index * 0.4), daemon=True, name=f'xdc-screen{name}').start()
+
+    def _loop(self, name, every, delay):
+        time.sleep(delay)
+        while True:
+            self.refresh(name)
+            time.sleep(every)
 
     def _identity(self):
         from . import app, system
@@ -329,7 +357,7 @@ class Collector:
                 rows = features.list_updates()
                 self.updates = (time.time(), len(rows), sum(r['security'] for r in rows))
             health.update(updates=self.updates[1], security=self.updates[2])
-            fw = features.firewall()
+            fw = features.firewall_view()
             if fw['engine']:
                 health['firewall'] = fw['active']
         return {'health': health}
@@ -386,13 +414,291 @@ class Collector:
 
     def _alerts(self):
         from . import features
-        rows = [n for n in features.notifications() if n['level'] in ('danger', 'warning')]
+        found = features.notifications()
+        rows = [n for n in found if n['level'] in ('danger', 'warning')]
         rows.sort(key=lambda n: n['level'] != 'danger')
-        return {'alerts': [{'level': n['level'], 'title': n['title']} for n in rows]}
+        update = next((n for n in found if n.get('kind') == 'panel-update'), None)
+        return {'alerts': [{'level': n['level'], 'title': n['title'], 'kind': n.get('kind', '')} for n in rows],
+                'panel_update': {'title': update['title'], 'detail': update['detail']} if update else None}
+
+    def _security(self):
+        """Quem tenta entrar e quem está lá dentro: fail2ban, sessões SSH, ligações externas e portas abertas a toda a rede."""
+        import psutil
+        from . import features, netsec
+        out = {'f2b': False, 'jails': [], 'banned': 0, 'failed': 0, 'logins': [], 'external': 0, 'connections': 0, 'remotes': [], 'exposed': []}
+        try:
+            f2b = netsec.fail2ban()
+            out['f2b'] = f2b['installed']
+            out['jails'] = [{'jail': j['jail'], 'banned': j['banned'], 'failed': j['failed'], 'total': j['total']} for j in f2b['jails']][:8]
+            out['banned'] = sum(j['banned'] for j in f2b['jails'])
+            out['failed'] = sum(j['failed'] for j in f2b['jails'])
+        except Exception as exc:
+            print(f'xdc-screen: fail2ban: {exc}', file=sys.stderr)
+        try:
+            out['logins'] = [{'user': u.name, 'host': u.host or 'local', 'since': u.started} for u in psutil.users()][:8]
+        except Exception:
+            pass
+        try:
+            conn = netsec.connections()
+            out.update(external=conn['external'], connections=conn['total'], remotes=conn['top_remotes'][:6])
+        except Exception as exc:
+            print(f'xdc-screen: connections: {exc}', file=sys.stderr)
+        try:
+            seen = {}
+            for c in psutil.net_connections(kind='inet'):
+                if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.ip in ('0.0.0.0', '::') and c.laddr.port in features.DANGEROUS:
+                    seen[c.laddr.port] = features.DANGEROUS[c.laddr.port]
+            out['exposed'] = [{'port': p, 'name': n} for p, n in sorted(seen.items())]
+        except (psutil.Error, OSError):
+            pass
+        return {'security': out}
+
+    def _certs(self):
+        from . import features
+        rows = [{'name': c['name'], 'days': c['days']} for c in features.certificates() if c.get('days') is not None]
+        rows.sort(key=lambda c: c['days'])
+        return {'certs': rows[:30]}
+
+    def _docker(self):
+        if not shutil.which('docker'):
+            return {'docker': None}
+        from . import features, system
+        stats = {}
+        try:
+            stats = {s.get('Name'): s for s in features.docker_stats()}
+        except Exception:
+            pass
+        items = []
+        for c in system.containers()[:80]:
+            s = stats.get(c.get('Names'), {})
+            try:
+                cpu = float(str(s.get('CPUPerc', '')).rstrip('%'))
+            except ValueError:
+                cpu = None
+            items.append({'name': c.get('Names', '?'), 'state': c.get('State', ''), 'status': c.get('Status', ''), 'cpu': cpu, 'mem': str(s.get('MemUsage', '')).split('/')[0].strip()})
+        items.sort(key=lambda c: (c['state'] == 'running', c['name']))
+        return {'docker': {'containers': items}}
+
+    def _apps(self):
+        """O que o painel publica: sites e APIs com domínio e estado."""
+        from . import apis, store
+        rows = []
+        for kind, found in (('site', store.sites()), ('api', apis.all_apis())):
+            for item in found:
+                rows.append({'name': item.get('name') or item.get('id', '?'), 'kind': kind, 'domain': item.get('domain') or '', 'status': str(item.get('status') or '')})
+        return {'apps': rows[:60]}
+
+    def _activity(self):
+        """Operações do painel (em curso e recentes) e as últimas ações no registo. Só se mostra o tipo de ação, nunca o detalhe."""
+        from . import store
+        jobs = store.query('SELECT kind, status, created, finished FROM jobs ORDER BY created DESC LIMIT 8')
+        audit = store.query('SELECT time, action FROM audit ORDER BY id DESC LIMIT 8')
+        return {'jobs': [{'kind': j['kind'], 'status': j['status'], 'time': j['finished'] or j['created']} for j in jobs],
+                'audit': [{'time': a['time'], 'action': a['action']} for a in audit]}
+
+    def _network(self):
+        import psutil
+        from . import system
+        out = {'internet': None, 'latency': None, 'ifaces': []}
+        if os.environ.get('XDC_NO_PUBLIC_LOOKUP') != '1':     # a mesma opção que desliga a pergunta do IP público
+            started = time.time()
+            try:
+                with socket.create_connection(('1.1.1.1', 53), timeout=3):
+                    out.update(internet=True, latency=int((time.time() - started) * 1000))
+            except OSError:
+                out['internet'] = False
+        try:
+            for name, st in psutil.net_if_stats().items():
+                if not system.is_virtual_nic(name):
+                    out['ifaces'].append({'name': name, 'up': st.isup, 'speed': st.speed or None})
+        except Exception:
+            pass
+        return {'network': out}
+
+    def _system(self):
+        """Relógio sincronizado, fuso horário e inodes: o que falha em silêncio."""
+        out = {'tz': time.strftime('%Z') or '', 'ntp': None, 'inodes': None,
+               'display': [{'connector': m['connector'], 'mode': m['preferred']} for m in drm_monitors() if m['connected']][:3]}
+        if hasattr(os, 'statvfs'):
+            try:
+                st = os.statvfs('/')
+                out['inodes'] = round(100 * (st.f_files - st.f_ffree) / st.f_files, 1) if st.f_files else None
+            except OSError:
+                pass
+        if shutil.which('timedatectl'):
+            from . import system
+            raw = system.run(['timedatectl', 'show', '-p', 'Timezone', '-p', 'NTPSynchronized'], check=False)
+            for line in raw.splitlines():
+                key, _, value = line.partition('=')
+                if key == 'NTPSynchronized':
+                    out['ntp'] = value.strip() == 'yes'
+                elif key == 'Timezone' and value.strip():
+                    out['tz'] = value.strip()
+        return {'clock': out}
 
     def view(self):
         with self.lock:
             return dict(self.data), {k: list(v) for k, v in self.history.items()}
+
+
+# ---------------------------------------------------------------- ecrã gráfico (navegador em modo quiosque)
+KIOSK_PORT = int(os.environ.get('XDC_SCREEN_PORT', '8096'))
+KIOSK_WEB = Path(__file__).resolve().parent.parent / 'web'
+KIOSK_ROUTES = {'/': ('screen/index.html', 'text/html; charset=utf-8'), '/screen.css': ('screen/screen.css', 'text/css; charset=utf-8'),
+                '/screen.js': ('screen/screen.js', 'text/javascript; charset=utf-8'), '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
+KIOSK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+KIOSK_THEMES = ('azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro')
+
+
+def current_brand():
+    """Nome e logótipo que o utilizador definiu no painel (Definições → Aparência); o ecrã usa exatamente os mesmos."""
+    from . import panel
+    b = panel.branding()
+    logo = b.get('logo')      # o painel dá /api/branding/logo?v=…; o ecrã serve o mesmo ficheiro em /logo
+    return {'name': b.get('name') or 'XDC Control', 'subtitle': b.get('subtitle') or 'X DELTA CORE', 'logo': '/logo?' + logo.split('?', 1)[1] if logo and '?' in logo else None}
+
+
+def brand_logo():
+    from . import panel
+    logo = panel._logo_path()
+    if not logo:
+        return None
+    return logo.read_bytes(), next(k for k, v in panel.LOGO_TYPES.items() if v == logo.suffix[1:])
+
+
+KIOSK_VIEWS = ('overview', 'apps', 'security', 'system')
+KIOSK_LANGS = ('', 'pt', 'pt-br', 'en', 'es', 'fr', 'de')
+DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_VIEWS), 'rotate': 20, 'page': 8, 'margin': 0, 'shift': True, 'mask_ips': True,
+                  'dim_enabled': True, 'dim_from': '22:00', 'dim_to': '07:00', 'dim_level': 55}
+
+
+def _clock(value, fallback):
+    text = str(value or '')
+    if len(text) == 5 and text[2] == ':' and text[:2].isdigit() and text[3:].isdigit() and int(text[:2]) < 24 and int(text[3:]) < 60:
+        return text
+    return fallback
+
+
+def clean_config(raw):
+    """Valida e completa as opções do ecrã; o que vier fora dos limites volta ao valor por omissão."""
+    raw = raw if isinstance(raw, dict) else {}
+    d = DEFAULT_CONFIG
+
+    def number(key, low, high):
+        try:
+            return max(low, min(high, int(raw.get(key, d[key]))))
+        except (TypeError, ValueError):
+            return d[key]
+    theme = os.environ.get('XDC_SCREEN_THEME') or raw.get('theme') or d['theme']
+    views = [v for v in KIOSK_VIEWS if v in (raw.get('views') if isinstance(raw.get('views'), list) else d['views'])] or ['overview']
+    flag = lambda key: bool(raw.get(key, d[key]))
+    return {'theme': theme if theme in KIOSK_THEMES else d['theme'], 'lang': raw.get('lang') if raw.get('lang') in KIOSK_LANGS else '', 'views': views,
+            'rotate': number('rotate', 8, 300), 'page': number('page', 4, 60), 'margin': number('margin', 0, 8), 'shift': flag('shift'), 'mask_ips': flag('mask_ips'),
+            'dim_enabled': flag('dim_enabled'), 'dim_from': _clock(raw.get('dim_from'), d['dim_from']), 'dim_to': _clock(raw.get('dim_to'), d['dim_to']), 'dim_level': number('dim_level', 20, 100)}
+
+
+def screen_config():
+    from . import store
+    try:
+        return clean_config(store.setting('screen', {}) or {})
+    except Exception:     # base de dados ainda sem tabelas: valores por omissão
+        return clean_config({})
+
+
+def build_id():
+    """Muda quando muda um ficheiro da página: o ecrã aberto recarrega-se sozinho depois de uma atualização do painel."""
+    stamp = max((p.stat().st_mtime_ns for p in (KIOSK_WEB / 'screen').glob('*') if p.is_file()), default=0)
+    return f'{stamp % 0xffffffffff:x}'
+
+
+def kiosk_payload(collector, points=120):
+    data, history = collector.view()
+    try:
+        data['brand'] = current_brand()
+    except Exception as exc:    # sem marca o ecrã usa a predefinida; nunca deixa de desenhar
+        print(f'xdc-screen: brand: {exc}', file=sys.stderr)
+    config = screen_config()
+    if config['lang']:
+        data['lang'] = config['lang']
+    return {'data': data, 'history': {k: v[-points:] for k, v in history.items()}, 'now': time.time(), 'theme': config['theme'], 'config': config, 'build': build_id()}
+
+
+def make_handler(collector, port=KIOSK_PORT):
+    from http.server import BaseHTTPRequestHandler
+    hosts = {f'127.0.0.1:{port}', f'localhost:{port}', f'[::1]:{port}'}
+    seen = {'at': 0.0}       # última vez que o navegador do monitor pediu dados: o vigia do quiosque usa-o para reiniciar um navegador bloqueado
+
+    class Kiosk(BaseHTTPRequestHandler):
+        server_version = 'xdc-screen'
+        sys_version = ''
+
+        def reply(self, status, body, kind, cache='no-store'):
+            self.send_response(status)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', cache)
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Security-Policy', KIOSK_CSP)
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(body)
+
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            # só o navegador desta máquina: um nome de anfitrião estranho (DNS rebinding) não passa
+            if (self.headers.get('Host') or '').lower() not in hosts:
+                return self.reply(403, b'forbidden', 'text/plain')
+            path = self.path.split('?', 1)[0]
+            if path == '/status.json':
+                if not self.headers.get('X-XDC-Preview'):      # a pré-visualização do painel não conta como «o monitor está vivo»
+                    seen['at'] = time.time()
+                return self.reply(200, json.dumps(kiosk_payload(collector)).encode(), 'application/json')
+            if path == '/heartbeat':
+                return self.reply(200, str(int(time.time() - seen['at']) if seen['at'] else -1).encode(), 'text/plain')
+            if path == '/logo':
+                try:
+                    found = brand_logo()
+                except Exception:
+                    found = None
+                if not found:
+                    return self.reply(404, b'', 'text/plain')
+                return self.reply(200, found[0], found[1], 'public, max-age=300')
+            route = KIOSK_ROUTES.get(path)
+            if not route:
+                return self.reply(404, b'not found', 'text/plain')
+            try:
+                return self.reply(200, (KIOSK_WEB / route[0]).read_bytes(), route[1])
+            except OSError:
+                return self.reply(404, b'not found', 'text/plain')
+
+        def log_message(self, *args):
+            pass
+
+    return Kiosk
+
+
+def serve(every=2.0, port=KIOSK_PORT):
+    """Recolhe os dados e serve a página do monitor em 127.0.0.1 (nunca na rede)."""
+    from http.server import ThreadingHTTPServer
+    collector = Collector()
+    collector.seed()
+    collector.fast()
+    collector.start()
+    server = ThreadingHTTPServer(('127.0.0.1', port), make_handler(collector, port))
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        while True:
+            time.sleep(every)
+            try:
+                collector.fast()
+            except Exception as exc:
+                print(f'xdc-screen: fast: {exc}', file=sys.stderr)
+    except KeyboardInterrupt:
+        server.shutdown()
+        return 0
 
 
 def publish(data, history, path=SNAPSHOT):
@@ -438,6 +744,37 @@ def monitor_width(root=Path('/sys/class/drm')):
     return 0
 
 
+def drm_monitors(root=Path('/sys/class/drm')):
+    """Monitores vistos pelo núcleo: ligação, estado e modos (o primeiro é o preferido do próprio monitor, lido do EDID)."""
+    found = []
+    for status in sorted(root.glob('card*-*/status')):
+        try:
+            connected = status.read_text().strip() == 'connected'
+            modes = (status.parent / 'modes').read_text().split() if connected else []
+        except OSError:
+            continue
+        try:
+            enabled = (status.parent / 'enabled').read_text().strip() == 'enabled'
+        except OSError:
+            enabled = False
+        size_match = re.match(r'(\d+)x(\d+)', modes[0]) if modes else None
+        width, height = (int(size_match[1]), int(size_match[2])) if size_match else (0, 0)
+        found.append({'connector': status.parent.name.split('-', 1)[1], 'connected': connected, 'enabled': enabled, 'preferred': modes[0] if modes else '', 'width': width, 'height': height, 'modes': modes[:8]})
+    return found
+
+
+def fit_report(monitors=None):
+    """Texto para `xdc-screen fit`: o que o servidor vê e o que vai usar."""
+    monitors = drm_monitors() if monitors is None else monitors
+    live = [m for m in monitors if m['connected']]
+    if not live:
+        return 'No monitor connected.'
+    lines = []
+    for m in live:
+        lines.append(f'{m["connector"]}: {m["preferred"] or "?"} (monitor preferred mode){"" if m["enabled"] else " - not enabled yet"}; also {", ".join(m["modes"][1:4]) or "no other modes"}')
+    return '\n'.join(lines)
+
+
 class Console:
     """Na consola do Linux escolhe uma letra grande em ecrãs grandes; volta a escolher quando o monitor muda."""
 
@@ -478,8 +815,15 @@ def main(argv=None):
     parser.add_argument('--publish', action='store_true')
     parser.add_argument('--view', action='store_true')
     parser.add_argument('--once', action='store_true')
+    parser.add_argument('--serve', action='store_true', help='serve the graphical status page on 127.0.0.1 for the kiosk browser')
+    parser.add_argument('--fit', action='store_true', help='print what the connected monitor reports (used by `xdc-screen fit`)')
     parser.add_argument('--every', type=float, default=3.0)
     args = parser.parse_args(argv)
+    if args.fit:
+        print(fit_report())
+        return 0
+    if args.serve:
+        return serve()
     collector = None
     if not args.view:
         collector = Collector()

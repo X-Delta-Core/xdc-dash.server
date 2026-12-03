@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.0'
+VERSION = '0.8.1'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -103,13 +103,30 @@ async def process_collector():
         await asyncio.sleep(15)
 
 
+warm_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='xdc-warm')
+
+
+async def warmer():
+    """Mantém quentes as leituras lentas que a Visão geral pede (serviços, alertas, firewall, atualizações):
+    quando abres o painel já estão prontas, em vez de esperares pelos comandos do sistema."""
+    from . import features
+    await asyncio.sleep(2)
+    while True:
+        for job in (features.services_with_detail, features.notifications_list, features.firewall_view, features.updates):
+            try:
+                await asyncio.get_running_loop().run_in_executor(warm_pool, job)
+            except Exception:
+                pass
+        await asyncio.sleep(25)
+
+
 @asynccontextmanager
 async def lifespan(app):
     store.init()
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
-    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance())]
+    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
     await asyncio.to_thread(system.host)
@@ -364,6 +381,11 @@ def enqueue(kind, callback, unique=False):
                     pass
             store.execute('UPDATE jobs SET status=?,finished=? WHERE id=?', (status, time.time(), job_id))
             store.audit(kind + '.' + status, job_id)
+            try:
+                from . import features
+                features.invalidate()      # a operação mudou o servidor: o que estava em cache pode já não ser verdade
+            except Exception:
+                pass
     pool.submit(worker)
     return {'job_id': job_id}
 
@@ -393,7 +415,8 @@ def revision():
 @app.get('/api/live')
 def live():
     data = overview()
-    data.update(processes=cached_processes[:10], processes_updated=processes_updated, sites=store.sites(), version=VERSION, rev=revision())
+    data.update(processes=cached_processes[:10], processes_updated=processes_updated, sites=store.sites(), version=VERSION, rev=revision(),
+                consumers={k: system.CONSUMERS[k][:5] for k in ('memory', 'cpu', 'io')})
     return data
 
 
@@ -442,6 +465,42 @@ def metrics(hours: int = 1):
 @app.get('/api/processes')
 def processes():
     return cached_processes
+
+
+@app.get('/api/consumers')
+def consumers():
+    """O que mais pesa no servidor, por aplicação: memória, CPU e disco (somando os processos com o mesmo nome),
+    mais os serviços do systemd (que somam os filhos), os containers e quem tem mais ligações de rede."""
+    from . import features, netsec
+    out = {'time': system.CONSUMERS['time'], 'memory': system.CONSUMERS['memory'], 'cpu': system.CONSUMERS['cpu'], 'io': system.CONSUMERS['io'],
+           'services': [], 'containers': [], 'network': []}
+    try:
+        rows = [s for s in features.cached('services', 5, features.services_detail) if s.get('memory')]
+        out['services'] = [{'name': s['name'].removesuffix('.service'), 'memory': s['memory'], 'active': s.get('active')} for s in sorted(rows, key=lambda s: s['memory'], reverse=True)[:8]]
+    except Exception:
+        pass
+    try:
+        stats = features.docker_stats()
+        def pct(value):
+            try:
+                return float(str(value).rstrip('%'))
+            except ValueError:
+                return 0.0
+        out['containers'] = [{'name': s.get('Name', '?'), 'cpu': pct(s.get('CPUPerc')), 'memory': s.get('MemUsage', '').split('/')[0].strip(), 'memory_percent': pct(s.get('MemPerc'))}
+                             for s in sorted(stats, key=lambda s: pct(s.get('MemPerc')), reverse=True)[:8]]
+    except Exception:
+        pass
+    try:
+        conns = netsec.connections()
+        counts = {}
+        for c in conns['connections']:
+            counts.setdefault(c['process'], [0, 0])
+            counts[c['process']][0] += 1
+            counts[c['process']][1] += 1 if c['external'] else 0
+        out['network'] = [{'name': k, 'connections': v[0], 'external': v[1]} for k, v in sorted(counts.items(), key=lambda kv: kv[1][0], reverse=True)[:8]]
+    except Exception:
+        pass
+    return out
 
 
 @app.get('/api/processes/{pid}')

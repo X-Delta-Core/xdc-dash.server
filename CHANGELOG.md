@@ -6,6 +6,36 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.1 · 2026-12-02
+
+> **Depois de atualizar corre outra vez o comando de instalação:** instala o Chromium e o `cage`, atualiza os serviços do ecrã do monitor e o vigia que reinicia o navegador.
+
+**Ecrã do monitor, agora gráfico e completo**
+- O monitor ligado ao servidor mostra uma página gráfica em ecrã inteiro, no mesmo visual do painel, com o **logótipo e o nome** que definiste nele. Corre num Chromium em modo quiosque; sem Chromium usa a consola de texto de antes.
+- **4 vistas que rodam sozinhas** (sem teclado nem rato): visão geral, aplicações e containers, segurança (fail2ban, sessões SSH, ligações externas, certificados, portas abertas) e sistema (CPU por núcleo, rede, disco, relógio, inodes, manutenção).
+- **Sem barras de deslocação em nenhum formato:** as listas compridas passam de página a página e o desenho adapta-se a 4:3, 16:9, ultra-wide e ecrã vertical, de 1024×768 a 4K.
+- Faixa vermelha em todas as vistas quando algo falha (site em baixo, certificado a expirar, disco quase cheio, temperatura crítica, sem internet).
+- Proteção do ecrã: desloca o desenho para não marcar OLED/plasma, escurece à noite, margem de segurança para televisores e IPs parcialmente escondidos.
+- Robustez: cada leitura corre no seu fio (um site que não responde já não atrasa o resto), os blocos desatualizados ficam apagados, a página recarrega-se quando o painel é atualizado e um vigia reinicia o navegador se ele deixar de responder.
+- **Definições → Ecrã do servidor:** tema, idioma, vistas, tempos, margem, escurecer à noite e pré-visualização com dados reais.
+- **Mesma identidade do painel** (Liquid Glass): cabeçalho em vidro, cartões em material calmo, fundo ambiente, cápsulas e o mesmo tema de cores.
+- **Enquadra o monitor sozinho:** `sudo xdc-screen fit` lê o modo do monitor, reinicia o ecrã para o ocupar todo e corre sozinho (regra udev) quando ligas ou trocas um monitor.
+- Navegador leve para caber no 1 GB: um só processo de página, sem extensões nem cache em disco e limites de memória nos serviços.
+- Corrigido: o logótipo personalizado não chegava ao ecrã do monitor.
+
+**Cópias de segurança, refeitas**
+- **Várias tarefas automáticas**, cada uma com o seu horário (de X em X horas, todos os dias, todas as semanas ou todos os meses), o que copiar e os destinos: por exemplo as bases de dados todos os dias e os sites uma vez por semana. Modelos prontos e execução manual de cada tarefa.
+- **Dois ou mais destinos ao mesmo tempo** (disco e nuvem) com envio em paralelo: o disco já não espera pela nuvem. Destinos por categoria: Local, Servidor remoto e Nuvem.
+- **Muito mais rápido:** o `restic` corre fora do limite de memória do painel (era o que o travava), a limpeza (a parte lenta) passa a semanal, os dumps das bases de dados correm em paralelo e há opções de envio mais eficientes.
+- **Menos erros:** a pasta do destino é criada e testada antes de copiar (escrita, espaço livre, disco montado), as falhas de rede repetem-se e os erros vêm explicados em português. Progresso no registo durante o envio e verificação de integridade por destino.
+- Quem vem da versão anterior fica com a tarefa «Cópia completa», com o mesmo histórico.
+
+**Desempenho do painel**
+- **«O que mais pesa»:** a Visão geral e as páginas de CPU, Memória, Disco e Rede listam as aplicações que mais usam cada recurso (somando os processos com o mesmo nome), os serviços do sistema, os containers e quem tem mais ligações.
+- A Visão geral desenha-se logo com as métricas; alertas, serviços e aplicações preenchem-se a seguir. Os pedidos de arranque saem em paralelo com a verificação da sessão.
+- Leituras lentas (serviços, alertas, firewall, fail2ban, atualizações) servem o último valor e renovam-se em segundo plano, e um aquecimento mantém-nas prontas: a página Rede deixou de demorar vários segundos.
+- O CPU por processo passa a ser medido em todos os processos, não só nos 50 com mais memória.
+
 ## 0.8.0 · 2026-12-02
 
 > **Depois de atualizar corre outra vez o comando de instalação:** instala o restic e o rclone, ativa o ecrã do monitor e aplica os novos limites do serviço, coisas que a atualização pelo painel não altera.

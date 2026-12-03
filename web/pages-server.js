@@ -14,6 +14,8 @@ const specPanel = (title, sub, body, cls = '') => `<section class="panel ${cls}"
 const scalePct = t => Math.max(0, Math.min(100, (t - 20) / 80 * 100));
 
 ServerLoad.temperatura = () => api('/temperatures', { force: true });
+/* quem mais pesa: CPU, memória, disco e rede mostram a lista por aplicação */
+for (const tab of ['cpu', 'memoria', 'armazenamento', 'rede']) ServerLoad[tab] = () => api('/consumers', { force: true });
 ServerLoad.hardware = force => api('/hardware' + (force ? '?force=true' : ''), { force: true });
 ServerLoad.ajustes = () => api('/tuning', { force: true });
 
