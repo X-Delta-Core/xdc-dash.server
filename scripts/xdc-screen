@@ -87,7 +87,7 @@ browser_flags() {  # $1 = navegador
         *)
             FLAGS=(--kiosk --incognito --no-first-run --no-default-browser-check --noerrdialogs --disable-infobars --disable-session-crashed-bubble
                    --disable-translate --disable-pinch --overscroll-history-navigation=0 --password-store=basic --disable-background-networking
-                   --disable-features=Translate,MediaRouter --check-for-update-interval=31536000 "--user-data-dir=$2"
+                   --disable-features=Translate,TranslateUI,MediaRouter,LanguageDetectionAPI --lang=${XDC_KIOSK_LANG:-pt-PT} --check-for-update-interval=31536000 "--user-data-dir=$2"
                    # pouca memória: um só processo de página, sem extensões, sem cache em disco e com o JavaScript limitado
                    --renderer-process-limit=1 --disable-extensions --disable-component-update --disable-sync --disable-breakpad
                    --disk-cache-size=1 --media-cache-size=1 --disable-dev-shm-usage --js-flags="--max-old-space-size=64 --optimize-for-size"
@@ -105,34 +105,55 @@ browser_flags() {  # $1 = navegador
 
 wait_for_page() { local _; for _ in $(seq 1 90); do curl -fsS -o /dev/null "$URL" 2>/dev/null && return 0; sleep 1; done; return 1; }
 
-# Corre dentro do serviço xdc-screen (como xdc-kiosk): espera pelo monitor e pela página e abre o navegador.
-kiosk_run() {
+# Rato invisível: o compositor desenha um cursor ao centro até um programa definir o seu; um tema de cursor transparente evita-o.
+blank_cursor() {
+    local base="${HOME:-$KIOSK_HOME}/.icons/xdc-blank" name
+    mkdir -p "$base/cursors"
+    printf '[Icon Theme]\nName=xdc-blank\n' > "$base/index.theme"
+    printf '\x58\x63\x75\x72\x10\x00\x00\x00\x00\x00\x01\x00\x01\x00\x00\x00\x02\x00\xfd\xff\x01\x00\x00\x00\x1c\x00\x00\x00\x24\x00\x00\x00\x02\x00\xfd\xff\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00' > "$base/cursors/left_ptr"
+    for name in default arrow pointer text xterm hand1 hand2 watch wait crosshair grab grabbing move; do ln -sf left_ptr "$base/cursors/$name"; done
+}
+
+# Reinicia só o navegador: o cage continua vivo e mostra um fundo preto, nunca a consola de texto.
+restart_browser() { pkill -TERM -u "$(id -u)" -f -- '--kiosk' 2>/dev/null || true; }
+
+# Corre dentro do cage: o navegador num ciclo, para que fechar ou reiniciar o navegador não feche o ecrã.
+browser_loop() {
     local browser; browser=$(real_browser) || { echo 'No Chromium found.' >&2; exit 1; }
-    wait_for_page || echo 'Status page not answering yet; opening anyway.' >&2
-    until monitor_connected; do sleep 3; done
     browser_flags "$browser" "${HOME:-$KIOSK_HOME}/browser"
     local page="$URL"
     compgen -G '/dev/dri/renderD*' >/dev/null || page="${URL}?lite=1"      # sem placa gráfica o desfoque de vidro pesaria no processador
-    export WLR_RENDERER_ALLOW_SOFTWARE=1 MOZ_ENABLE_WAYLAND=1 XCURSOR_SIZE=1
-    cage -s -- "$browser" "${FLAGS[@]}" "$page" &
-    local pid=$! age
+    while :; do
+        wait_for_page || true
+        "$browser" "${FLAGS[@]}" "$page" || true
+        sleep 1
+    done
+}
+
+# Corre dentro do serviço xdc-screen (como xdc-kiosk): espera pelo monitor e pela página e abre o ecrã.
+kiosk_run() {
+    real_browser >/dev/null || { echo 'No Chromium found.' >&2; exit 1; }
+    wait_for_page || echo 'Status page not answering yet; opening anyway.' >&2
+    until monitor_connected; do sleep 3; done
+    blank_cursor
+    export WLR_RENDERER_ALLOW_SOFTWARE=1 MOZ_ENABLE_WAYLAND=1 XCURSOR_SIZE=1 XCURSOR_THEME=xdc-blank "XCURSOR_PATH=${HOME:-$KIOSK_HOME}/.icons"
+    cage -s -- /usr/local/bin/xdc-screen browser-loop &
+    local pid=$! age used over=0 limit=${XDC_KIOSK_MAX_MB:-1200}
     trap 'kill "$pid" 2>/dev/null' TERM INT
-    # Vigia: a página pede dados de 2 em 2 s. Se deixar de pedir (navegador bloqueado ou fechado), o serviço reinicia-o.
+    # Vigia: a página pede dados de 2 em 2 s. Se deixar de pedir (navegador bloqueado), reinicia-se só o navegador.
     sleep 90
     while kill -0 "$pid" 2>/dev/null; do
-        # Memória real do navegador (PSS: sem contar duas vezes o que os processos partilham). Se passar do limite, reinicia-se limpo.
+        # Memória real do navegador (PSS: sem contar duas vezes o que os processos partilham). Só reinicia depois de DUAS medições seguidas acima do limite
+        # (o Chromium tem picos curtos); 0 desliga o limite.
         used=$(cat /proc/[0-9]*/smaps_rollup 2>/dev/null | awk '/^Pss:/ {s += $2} END {print int(s / 1024)}')
-        if [[ ${used:-0} -gt ${XDC_KIOSK_MAX_MB:-700} ]]; then
-            echo "The browser uses ${used} MB (limit ${XDC_KIOSK_MAX_MB:-700}): restarting it." >&2
-            kill "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
-            exit 1
+        if [[ $limit -gt 0 && ${used:-0} -gt $limit ]]; then over=$((over + 1)); else over=0; fi
+        if (( over >= 2 )); then
+            echo "The browser uses ${used} MB (limit ${limit}): restarting it." >&2
+            restart_browser; over=0; sleep 60; continue
         fi
         if age=$(curl -fsS --max-time 3 "${URL}heartbeat" 2>/dev/null) && [[ $age =~ ^-?[0-9]+$ ]] && (( age > 90 || age < 0 )); then
             echo "The screen stopped asking for data ($age s): restarting the browser." >&2
-            kill "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
-            exit 1
+            restart_browser; sleep 60; continue
         fi
         sleep 20
     done
@@ -185,7 +206,7 @@ write_kiosk_unit() {  # $1 = número do tty
         else
             echo "ExecStartPost=+/bin/sh -c \"sleep 15; chvt $1 || true\""
         fi
-        printf 'Restart=always\nRestartSec=5\nNice=10\nMemoryHigh=480M\nMemoryMax=640M\n\n[Install]\nWantedBy=multi-user.target\n'
+        printf 'Restart=always\nRestartSec=2\nNice=10\nMemoryHigh=900M\nMemoryMax=1300M\n\n[Install]\nWantedBy=multi-user.target\n'
     } > "$UNIT"
 }
 
@@ -330,6 +351,28 @@ DESKTOP
         systemctl daemon-reload
         systemctl enable --now getty@tty1.service >/dev/null 2>&1 || true
         echo 'Status screen disabled; tty1 shows the login prompt again.' ;;
+    browser-loop) browser_loop ;;
+    console)
+        # Botão «Consola» do ecrã: para quem liga um teclado ao servidor. Volta sozinho ao ecrã de estado ao fim de XDC_CONSOLE_MINUTES (15).
+        root_only
+        vt=$(sed -n 's#^TTYPath=/dev/tty##p' "$UNIT" 2>/dev/null | head -n1); vt=${vt:-1}
+        minutes=${XDC_CONSOLE_MINUTES:-15}
+        install -d -m 755 /run/issue.d
+        printf '\nXDC Control: local console. The status screen returns by itself in %s minutes, or run: sudo xdc-screen return\n\n' "$minutes" > /run/issue.d/xdc-screen.issue
+        systemctl stop xdc-screen-return.timer >/dev/null 2>&1 || true
+        systemd-run --quiet --collect --unit=xdc-screen-return --on-active="${minutes}m" /usr/local/bin/xdc-screen return >/dev/null 2>&1 || true
+        systemctl stop xdc-screen.service >/dev/null 2>&1 || true
+        systemctl start "getty@tty$vt.service" >/dev/null 2>&1 || true
+        chvt "$vt" >/dev/null 2>&1 || true
+        echo "Console on tty$vt for $minutes minutes." ;;
+    return)
+        root_only
+        vt=$(sed -n 's#^TTYPath=/dev/tty##p' "$UNIT" 2>/dev/null | head -n1); vt=${vt:-1}
+        systemctl stop xdc-screen-return.timer >/dev/null 2>&1 || true
+        rm -f /run/issue.d/xdc-screen.issue
+        systemctl stop "getty@tty$vt.service" >/dev/null 2>&1 || true
+        systemctl start xdc-screen.service
+        echo 'Status screen restored.' ;;
     status) systemctl status xdc-screen-data.service xdc-screen.service --no-pager || true ;;
     fit) root_only; fit "${2:-}" ;;
     url) echo "$URL" ;;

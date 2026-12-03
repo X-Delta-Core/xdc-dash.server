@@ -541,6 +541,7 @@ KIOSK_PORT = int(os.environ.get('XDC_SCREEN_PORT', '8096'))
 KIOSK_WEB = Path(__file__).resolve().parent.parent / 'web'
 KIOSK_ROUTES = {'/': ('screen/index.html', 'text/html; charset=utf-8'), '/screen.css': ('screen/screen.css', 'text/css; charset=utf-8'),
                 '/screen.js': ('screen/screen.js', 'text/javascript; charset=utf-8'), '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
+CONSOLE_COMMAND = '/usr/local/bin/xdc-screen'
 KIOSK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 KIOSK_THEMES = ('azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro')
 
@@ -667,6 +668,24 @@ def make_handler(collector, port=KIOSK_PORT):
                 return self.reply(200, (KIOSK_WEB / route[0]).read_bytes(), route[1])
             except OSError:
                 return self.reply(404, b'not found', 'text/plain')
+
+        def do_POST(self):
+            # «Ir para a consola»: só a partir deste computador e com o cabeçalho próprio da página (um site aberto noutro lado não o consegue enviar)
+            if (self.headers.get('Host') or '').lower() not in hosts or self.path.split('?', 1)[0] != '/console' or not self.headers.get('X-XDC-Console'):
+                return self.reply(403, b'forbidden', 'text/plain')
+            origin = self.headers.get('Origin')
+            if origin and origin.lower().removeprefix('http://') not in hosts:
+                return self.reply(403, b'forbidden', 'text/plain')
+            try:
+                subprocess.Popen([CONSOLE_COMMAND, 'console'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError as exc:
+                return self.reply(500, str(exc).encode(), 'text/plain')
+            try:
+                from . import store
+                store.audit('screen.console', 'consola local aberta a partir do ecrã do monitor')
+            except Exception:
+                pass
+            return self.reply(200, b'ok', 'text/plain')
 
         def log_message(self, *args):
             pass

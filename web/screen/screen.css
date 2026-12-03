@@ -45,7 +45,8 @@
 
 * { box-sizing: border-box; }
 html { font-family: var(--font); font-size: max(7px, min(calc(100vw / 120), calc(100vh / 67.5))); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; overflow: clip; }
-body { margin: 0; height: 100vh; overflow: clip; cursor: none; background: transparent; letter-spacing: -.006em; text-rendering: optimizeLegibility; }
+html, body, * { cursor: none !important; }
+body { margin: 0; height: 100vh; overflow: clip; background: transparent; letter-spacing: -.006em; text-rendering: optimizeLegibility; }
 /* fundo ambiente do painel: dá algo para o vidro desfocar */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .6; background: radial-gradient(83rem 52rem at 84% -10%, color-mix(in srgb, var(--acc) 30%, transparent), transparent 64%), radial-gradient(68rem 47rem at 4% 110%, color-mix(in srgb, var(--c4) 22%, transparent), transparent 62%), radial-gradient(53rem 37rem at 56% 52%, color-mix(in srgb, var(--c2) 9%, transparent), transparent 70%); }
 :root.t-claro body::before { opacity: 1; background: radial-gradient(75rem 47rem at 82% -8%, color-mix(in srgb, var(--acc) 14%, transparent), transparent 62%), radial-gradient(63rem 43rem at 6% 108%, color-mix(in srgb, var(--c4) 9%, transparent), transparent 60%); }
@@ -193,3 +194,10 @@ svg .k4 { stroke: var(--c4); } svg .ar.k4 { fill: var(--c4); }
 
 /* cartões com duas listas (rede e disco, sessões e fail2ban): cada lista ocupa só o que precisa, sem empurrar a outra para o fundo */
 #ifaces, #logins { flex: 0 1 auto; max-height: 58%; }
+/* Ponteiro e botão «Consola»: invisíveis até alguém mexer no rato ou no teclado; desaparecem ao fim de 5 s */
+.ptr { position: fixed; z-index: 90; left: 50%; top: 50%; width: 1rem; height: 1rem; margin: -.5rem 0 0 -.5rem; border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 0 0 .14rem rgba(0, 0, 0, .5); pointer-events: none; opacity: 0; transition: opacity .25s; }
+.console-btn { position: fixed; z-index: 89; right: calc(var(--mx, 0vw) + 1.6rem); bottom: calc(var(--my, 0vh) + 3.2rem); font: inherit; font-size: .95rem; font-weight: 600; color: #fff; padding: .6rem 1.1rem; border-radius: .8rem; border: 1px solid rgba(255, 255, 255, .22); background: rgba(30, 34, 46, .78); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; pointer-events: none; transform: translateY(.4rem); transition: opacity .25s, transform .25s; }
+.console-btn[data-armed="1"] { background: rgba(190, 60, 60, .85); }
+.awake .ptr { opacity: 1; }
+.awake .console-btn { opacity: 1; pointer-events: auto; transform: none; }
+.lite .console-btn { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(30, 34, 46, .95); }

@@ -226,7 +226,9 @@ const SiteWizard2 = {
           try { const r = await post(`/sites/${s.id}/environment`, { mode: 'merge', dotenv: s.dotenv }); if (r.skipped?.length) UI.toast(`Ignoradas por serem geridas pelo painel: ${r.skipped.join(', ')}`, { type: 'info', title: 'Variáveis' }); }
           catch (e) { ready = false; UI.toast(e.message, { type: 'warning', title: 'Variáveis' }); }
         }
-        if (s.access === 'sub') { try { const r = await post(`/zones/${encodeURIComponent(s.zone)}/records`, { name: domain }); if (r.message) UI.toast(r.message, { type: 'info', title: 'DNS' }); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'DNS' }); } }
+        // subdomínio de um domínio principal ligado (escolhido ou escrito à mão): o painel trata do DNS na Cloudflare sem mais passos
+        const zoneName = s.access === 'sub' ? s.zone : s.access === 'custom' ? (ZONES || []).find(z => domain.endsWith('.' + z.name))?.name : '';
+        if (zoneName) { try { const r = await post(`/zones/${encodeURIComponent(zoneName)}/records`, { name: domain }); if (r.message) UI.toast(r.message, { type: 'info', title: 'DNS' }); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'DNS' }); } }
         UI.toast(s.deploy_now ? 'A primeira publicação está em curso.' : 'Já podes fazer o primeiro deploy.', { type: 'success', title: 'Projeto criado' });
         if (s.open_fw && fw.engine && fw.active && SiteWizard2.blocked(fw, s).length) { try { const r = await post('/firewall/site/' + s.id); Jobs.track(r.job_id, 'Abrir portas na firewall'); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Firewall' }); } }
         App.go(`sites/${s.id}${s.source === 'manual' ? '?tab=ficheiros' : ready ? '' : '?tab=ambiente'}`);

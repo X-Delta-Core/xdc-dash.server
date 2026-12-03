@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.7'
+VERSION = '0.8.8'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -700,9 +700,9 @@ def site_detail(site_id: str):
     site = store.site(site_id)
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
-    from . import fwaccess
+    from . import fwaccess, zones
     from . import tunnel
-    return {'site': site, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site), 'firewall': fwaccess.site_firewall(site), 'addresses': tunnel.site_addresses(site),
+    return {'site': {**site, 'linked': zones.linked_hosts(site_id)}, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site), 'firewall': fwaccess.site_firewall(site), 'addresses': tunnel.site_addresses(site),
             'webhook_enabled': bool(store.setting('hook:' + site_id)), 'git': store.setting(f'git:status:site:{site_id}'),
             'jobs': store.query('SELECT * FROM jobs WHERE kind LIKE ? ORDER BY created DESC LIMIT 15', ('site.' + site_id + '.%',))}
 

@@ -6,7 +6,7 @@
 
 ![Panel overview](docs/screenshots/01-overview.jpg)
 
-> **Status: version 0.8.7 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.md).
+> **Status: version 0.8.8 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.md).
 
 ## Install (one command)
 
