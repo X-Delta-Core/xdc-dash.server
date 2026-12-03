@@ -6,7 +6,7 @@
 
 ![Panel overview](docs/screenshots/01-overview.jpg)
 
-> **Status: version 0.8.8 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.md).
+> **Status: version 0.8.9 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.md).
 
 ## Install (one command)
 
@@ -239,6 +239,12 @@ File `/etc/xdc-panel/panel.env` (then: `sudo systemctl restart xdc-panel`):
 | `XDC_DATA` | `/var/lib/xdc-panel` | Panel data (0700). |
 | `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Managed folders. |
 | `XDC_PUBLIC_IPS` | detected | Public IP, if behind NAT. |
+| `XDC_TRUSTED_PROXY` | — | `cloudflare` when the panel sits behind a Cloudflare Tunnel on this machine: uses `CF-Connecting-IP` as the visitor's address (only for requests that come from this machine). |
+| `XDC_CF_ACCESS_TEAM` / `XDC_CF_ACCESS_AUD` / `XDC_CF_ACCESS_USERS` | — | Sign in through **Cloudflare Access**: the panel verifies Cloudflare's signed token (signature, issuer, application and expiry) and opens the session of the panel user mapped to the e-mail (`email=user,*=user`). Off unless all three are set. |
+| `XDC_ORIGIN` | — | May list several origins separated by commas (for example the public address and `http://127.0.0.1:8095`). |
+| `XDC_SCREEN_SERVICES` | default list | Services on the monitor screen, grouped: `E-mail=postfix+dovecot,Tunnel=cloudflared`. Failed units always show. |
+| `XDC_SCREEN_DISK_LABELS` / `XDC_SCREEN_MAX_SITES` | — / 30 | Display names for mount points (`/srv/nas=NAS`) and how many domains the screen checks. |
+| `XDC_SCREEN_BACKUPS` / `XDC_SCREEN_TRAFFIC` | — | JSON files written by your own scripts: backups made outside the panel, and visits, security events, mail queue and disk health. With `XDC_SCREEN_TRAFFIC` the monitor gets a third page (visits, sensors, storage). |
 
 ## Security
 

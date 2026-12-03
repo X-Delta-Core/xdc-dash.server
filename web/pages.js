@@ -300,6 +300,74 @@ const seg = (items, active, action, attr = 'value') => `<div class="button-group
 const vtabs = (items, active, action) => `<div class="tabs" role="tablist">${items.map(([id, label, n]) => `<button type="button" role="tab" data-action="${action}" data-tab="${id}" class="${id === active ? 'active' : ''}" aria-selected="${id === active}">${esc(label)}${n != null ? `<span class="count">${n}</span>` : ''}</button>`).join('')}</div>`;
 const switchBtn = (on, action, extra = '') => `<button type="button" class="switch-btn ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}" data-action="${action}" ${extra}><span></span></button>`;
 
+/* ---------------- Internet: velocidade real, latência, ligação e quantos visitantes o servidor consegue servir ---------------- */
+const Internet = {
+  LEVELS: { excellent: ['ok', 'Excelente'], good: ['ok', 'Boa'], fair: ['warn', 'Razoável'], poor: ['bad', 'Fraca'], offline: ['bad', 'Sem ligação'] },
+  mbps: v => v == null ? '—' : `${v >= 100 ? Math.round(v) : Number(v).toFixed(1)} Mb/s`,
+  link(l) {
+    if (!l || !l.iface) return '—';
+    const parts = [l.kind === 'wifi' ? 'Wi-Fi' : 'Cabo'];
+    if (l.kind === 'wifi' && l.signal != null) parts.push(`${l.signal} dBm`);
+    if (l.speed) parts.push(l.speed >= 1000 ? `${l.speed / 1000} Gb/s` : `${Math.round(l.speed)} Mb/s`);
+    return parts.join(' · ');
+  },
+  strip(q) {
+    const s = q.speed, lat = q.latency, loss = lat?.loss;
+    return [['Descarga', Internet.mbps(s?.down)], ['Envio', Internet.mbps(s?.up)], ['Latência', lat?.avg != null ? `${Math.round(lat.avg)} ms` : '—'],
+            ['Variação', lat ? `${Math.round(lat.jitter || 0)} ms` : '—'], ['Perda', loss != null ? `${loss}%` : '—'], ['Ligação', esc(Internet.link(q.link))]]
+      .map(([k, v]) => `<div><small>${k}</small><strong>${v}</strong></div>`).join('');
+  },
+  advice(q) {
+    const cap = q.capacity, why = q.grade?.reasons || [];
+    return (cap ? `<p class="muted mt">Com esta ligação o servidor consegue servir cerca de <strong>${fmt.num(cap.visitors_per_min)}</strong> visitantes por minuto (páginas de ${Math.round(cap.page_kb / 1024)} MB), a ${Internet.mbps(cap.up)} de envio.</p>` : '<p class="muted mt">A velocidade ainda não foi medida: carrega em «Testar agora».</p>')
+      + why.map(w => H.notice(esc(w), 'warning')).join('');
+  },
+  /** Cartão da Visão geral. */
+  card(q) {
+    if (!q) return '';
+    const g = Internet.LEVELS[q.grade?.level] || ['mute', '—'], tested = q.speed?.at ? `Velocidade medida ${fmt.ago(q.speed.at)}` : 'Velocidade por medir';
+    if (q.disabled) return `<section class="panel inet-card">${H.notice('As medições à internet estão desligadas (XDC_NO_PUBLIC_LOOKUP=1).')}</section>`;
+    return `<section class="panel inet-card"><div class="panel-head"><div><h2>Qualidade da internet</h2><p>${tested} · latência de minuto a minuto</p></div><div class="row">${badge(g[0], g[1])}${H.btn(q.running ? 'A medir…' : 'Testar agora', 'net-test', 'refresh', 'sm', q.running ? 'disabled' : '')}<a class="section-link" href="#server/rede">Detalhes ${icon('chevron')}</a></div></div>`
+      + `<div class="stat-strip">${Internet.strip(q)}</div><div class="panel-body">${Internet.advice(q)}</div></section>`;
+  },
+  /** Página Servidor → Rede: tudo o que se mediu, com histórico. */
+  panel(q) {
+    if (!q) return '';
+    if (q.disabled) return H.notice('As medições à internet estão desligadas (XDC_NO_PUBLIC_LOOKUP=1).');
+    const g = Internet.LEVELS[q.grade?.level] || ['mute', '—'], lat = q.latency, hist = q.speed_history || [], sites = q.sites || [];
+    const chart = (vals, cls, empty) => vals.length > 1 ? Chart.spark(vals, cls) : `<div class="sp-empty" aria-hidden="true"></div><small class="muted">${empty}</small>`;
+    const speedRows = hist.slice(-8).reverse().map(x => `<tr><td>${fmt.date(x.t)}</td><td class="num">${Internet.mbps(x.down)}</td><td class="num">${Internet.mbps(x.up)}</td></tr>`).join('');
+    const siteRows = sites.map(s => `<tr><td>${esc(s.name)}</td><td>${badge(s.up === true ? 'ok' : s.up === false ? 'bad' : 'mute', s.up === true ? 'Online' : s.up === false ? 'Em baixo' : '—')}</td><td class="num">${s.latency != null ? Math.round(s.latency) + ' ms' : '—'}</td></tr>`).join('');
+    return `<section class="panel"><div class="panel-head"><div><h2>Qualidade da internet</h2><p>O que o servidor recebe e consegue entregar aos visitantes dos teus sites</p></div><div class="row">${badge(g[0], `${g[1]}${q.grade?.score != null ? ' · ' + q.grade.score : ''}`)}${H.btn(q.running ? 'A medir…' : 'Testar agora', 'net-test', 'refresh', 'primary sm', q.running ? 'disabled' : '')}</div></div>`
+      + `<div class="stat-strip">${Internet.strip(q)}</div><div class="panel-body">${Internet.advice(q)}${q.error ? H.notice(esc(q.error), 'danger') : ''}</div></section>`
+      + `<div class="g-auto-l"><section class="panel"><div class="panel-head"><div><h2>Latência até à internet</h2><p>${lat?.avg != null ? `Agora ${Math.round(lat.avg)} ms · mín. ${Math.round(lat.min)} · máx. ${Math.round(lat.max)} · de minuto a minuto` : 'De minuto a minuto'}</p></div></div><div class="chart-box">${chart(q.lat_history || [], 'k2', 'A recolher medições…')}</div></section>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Testes de velocidade</h2><p>Feitos de ${q.auto?.hours || 6} em ${q.auto?.hours || 6} horas${q.auto?.enabled === false ? ' (automático desligado)' : ''} · cerca de 25 MB cada</p></div><button type="button" class="button sm" data-action="net-auto">${q.auto?.enabled === false ? 'Ligar' : 'Desligar'} automático</button></div>${speedRows ? `<div class="table-wrap"><table><thead><tr><th>Quando</th><th class="num">Descarga</th><th class="num">Envio</th></tr></thead><tbody>${speedRows}</tbody></table></div>` : '<div class="panel-body"><p class="muted">Ainda sem testes.</p></div>'}</section>`
+      + `<section class="panel"><div class="panel-head"><div><h2>Resposta dos sites</h2><p>Medida a partir do servidor</p></div><a class="section-link" href="#server/uptime">Disponibilidade ${icon('chevron')}</a></div>${siteRows ? `<div class="table-wrap"><table><thead><tr><th>Site</th><th>Estado</th><th class="num">Resposta</th></tr></thead><tbody>${siteRows}</tbody></table></div>` : '<div class="panel-body"><p class="muted">Sem monitores. Cria-os em Servidor → Disponibilidade.</p></div>'}</section></div>`;
+  },
+  async poll() {
+    for (let i = 0; i < 25; i++) {
+      await new Promise(done => setTimeout(done, 3000));
+      let q; try { q = await api('/netquality', { force: true }); } catch { return; }
+      const st = App.ctx?.state;
+      if (st) { if (st.netq !== undefined) st.netq = q; if (st.extra?.netq) st.extra.netq = q; }
+      if (!q.running) { App.rerender(); if (q.error) UI.toast(q.error, { type: 'warning', title: 'Teste de velocidade' }); else if (q.speed) UI.toast(`↓ ${Internet.mbps(q.speed.down)} · ↑ ${Internet.mbps(q.speed.up)}`, { type: 'success', title: 'Teste de velocidade' }); return; }
+    }
+  },
+};
+Object.assign(ACTIONS, {
+  'net-test': async el => {
+    el.classList.add('is-busy');
+    try { await post('/netquality/test'); UI.toast('A medir a ligação… demora cerca de 30 segundos.', { type: 'info', title: 'Internet' }); Internet.poll(); }
+    catch (e) { UI.toast(e.message, { type: 'warning', title: 'Internet' }); }
+    finally { el.classList.remove('is-busy'); }
+  },
+  'net-auto': async el => {
+    const cur = App.ctx?.state?.extra?.netq || App.ctx?.state?.netq, on = cur?.auto?.enabled === false;
+    try { await post('/netquality/auto', { enabled: on, hours: cur?.auto?.hours || 6 }); UI.toast(on ? 'Testes automáticos ligados.' : 'Testes automáticos desligados.', { type: 'success', title: 'Internet' }); const q = await api('/netquality', { force: true }); if (App.ctx.state.extra?.netq) App.ctx.state.extra.netq = q; if (App.ctx.state.netq !== undefined) App.ctx.state.netq = q; App.rerender(); }
+    catch (e) { UI.toast(e.message, { type: 'warning', title: 'Internet' }); }
+  },
+});
+
 Pages.overview = {
   title: 'Visão geral',
   async render(ctx) {
@@ -310,10 +378,10 @@ Pages.overview = {
       const [data, hist] = await Promise.all([App.live ? Promise.resolve(App.live) : api('/live'), api('/metrics?hours=' + App.hours).catch(() => [])]);
       Object.assign(st, { data, hist: hist.length ? hist : [data.metrics], hours: App.hours });
       App.live = data;
-      const slow = Promise.all([api('/notifications').catch(() => st.notes || []), api('/services/detail').catch(() => st.svc || { services: [] }), api('/sites').catch(() => ({ detected: [] }))]);
+      const slow = Promise.all([api('/notifications').catch(() => st.notes || []), api('/services/detail').catch(() => st.svc || { services: [] }), api('/sites').catch(() => ({ detected: [] })), api('/netquality').catch(() => st.netq || null)]);
       if (st.notes && st.svc) st.pending = false; else st.pending = true;
-      slow.then(([notes, svc, found]) => {
-        Object.assign(st, { notes, svc, apps: (found.detected || []).filter(a => a.role === 'app'), pending: false });
+      slow.then(([notes, svc, found, netq]) => {
+        Object.assign(st, { notes, svc, netq, apps: (found.detected || []).filter(a => a.role === 'app'), pending: false });
         if (App.ctx !== ctx || UI.stack.length) return;
         patchInto($('#content'), Overview.html(ctx)); UI.mountTables($('#content'));
       });
@@ -328,7 +396,7 @@ Pages.overview = {
       if (UI.stack.length) return;
       patchInto($('#content'), Overview.html(ctx)); UI.mountTables($('#content'));
     });
-    ctx.every(60000, async () => { if (App.paused || UI.stack.length) return; try { [ctx.state.notes, ctx.state.svc] = await Promise.all([api('/notifications', { force: true }), api('/services/detail', { force: true })]); } catch { } });
+    ctx.every(60000, async () => { if (App.paused || UI.stack.length) return; try { [ctx.state.notes, ctx.state.svc, ctx.state.netq] = await Promise.all([api('/notifications', { force: true }), api('/services/detail', { force: true }), api('/netquality', { force: true }).catch(() => ctx.state.netq || null)]); } catch { } });
   },
 };
 const Overview = {
@@ -347,6 +415,7 @@ const Overview = {
     const big = (title, sub, series, limit, stats, legend) => `<section class="panel grow"><div class="panel-head"><div><h2>${title}</h2><p>${sub}</p></div><div class="legend">${legend}</div></div><div class="chart-box">${Chart.lines(series, { max: 100, limit, label: title, times, format: 'pct' })}<div class="axis">${xlabels(hours).map(x => `<span>${x}</span>`).join('')}</div></div><div class="stat-strip">${stats.map(([k, v]) => `<div><small>${k}</small><strong data-tween>${v}</strong></div>`).join('')}</div></section>`;
     return `<div class="page-head"><div><h1>${greeting()}, administrador</h1><p>${esc(h.hostname)} ${pending ? 'a verificar alertas…' : alerts.length ? `tem ${alerts.length} ${alerts.length === 1 ? 'alerta que precisa' : 'alertas que precisam'} da tua atenção.` : 'está saudável.'}${updates.length ? ` ${updates.length} ${updates.length === 1 ? 'atualização disponível' : 'atualizações disponíveis'}.` : ''}</p></div><div class="head-actions">${seg(PERIODS, hours, 'period', 'hours')}<button class="button" data-action="pause-live" aria-pressed="${App.paused}">${icon(App.paused ? 'play' : 'pause')}<span>${App.paused ? 'Retomar' : 'Pausar'}</span></button>${H.btn('Novo projeto', 'new-site', 'plus', 'primary')}</div></div>`
       + `<div class="kpi6">${kpi('CPU', fmt.num(m.cpu, 1), '%', `${h.cores} núcleos · ${fmt.num(m.process_count)} proc.`, cpu, 'k1', '#server/cpu', 100)}${kpi('Memória', fmt.num(m.memory.percent, 1), '%', `${fmt.bytes(m.memory.used)} de ${fmt.bytes(m.memory.total)}`, mem, 'k2', '#server/memoria', 100)}${kpi('Disco', fmt.num(m.disk.percent, 1), '%', `${fmt.bytes(m.disk.free)} livres`, hist.map(x => x.disk.percent), 'k3', '#server/armazenamento', 100)}${kpi('Rede', traffic[0], (traffic[1] || 'B') + '/s', `↓ ${fmt.rate(m.network.rx)} · ↑ ${fmt.rate(m.network.tx)}`, rx.map((v, i) => v + tx[i]), 'k4', '#server/rede')}${kpi('Swap', fmt.num(m.swap.percent, 1), '%', m.swap.total ? `${fmt.bytes(m.swap.used)} de ${fmt.bytes(m.swap.total)}` : 'sem swap', hist.map(() => m.swap.percent), 'k1', '#server/memoria', 100)}${kpi('Sites e aplicações', (data.sites || []).length + (ctx.state.apps || []).length, '', `${(data.sites || []).filter(s => s.status === 'deployed').length} publicados · ${(ctx.state.apps || []).filter(a => a.state === 'running').length} já no servidor, em execução`, [], 'k2', '#sites')}</div>`
+      + Internet.card(ctx.state.netq)
       + `<div class="row-wrap">${big('Processador', 'Utilização total do CPU', [{ vals: cpu, cls: 'k1', area: true, name: 'CPU' }], 85, [['Média', fmt.pct(avg(cpu))], ['Pico', fmt.pct(Math.max(0, ...cpu))], ['Agora', fmt.pct(m.cpu)]], `<span><i></i>CPU&nbsp;<strong class="num" data-tween>${fmt.num(m.cpu, 1)}</strong>%</span>`)}${big('Memória', 'Memória em uso pelas aplicações', [{ vals: mem, cls: 'k2', area: true, name: 'Memória' }], 90, [['Em uso', fmt.bytes(m.memory.used)], ['Disponível', fmt.bytes(m.memory.available)], ['Swap', m.swap.total ? fmt.bytes(m.swap.used) : '—']], `<span><i class="k2"></i>Memória&nbsp;<strong class="num" data-tween>${fmt.num(m.memory.percent, 1)}</strong>%</span>`)}</div>`
       + `<div class="g-auto-l"><section class="panel"><div class="panel-head"><div><h2>Tráfego de rede</h2><p>Entrada e saída · MB/s</p></div><span class="badge info">${fmt.rate((m.network.rx || 0) + (m.network.tx || 0))}</span></div><div class="chart-box">${Chart.lines([{ vals: rx, cls: 'k1', area: true, name: 'Entrada' }, { vals: tx, cls: 'k2', dash: true, name: 'Saída' }], { w: 400, h: 140, cls: 'h-140', label: 'Tráfego de rede', times, axis: true, format: 'rate' })}<div class="legend"><span><i></i>Entrada ${fmt.rate(m.network.rx)}</span><span><i class="k2"></i>Saída ${fmt.rate(m.network.tx)}</span></div></div></section>`
       + `<section class="panel"><div class="panel-head"><div><h2>Disco · leitura e escrita</h2><p>MB/s no intervalo</p></div></div><div class="chart-box">${Chart.bars(pairs.length ? pairs : [[0, 0]])}<div class="legend"><span><i></i>Leitura ${fmt.rate(m.io?.read)}</span><span><i class="k3"></i>Escrita ${fmt.rate(m.io?.write)}</span></div></div></section>`
@@ -450,7 +519,7 @@ const ServerTabs = {
   },
   rede(sys, procs, st = {}) {
     const x = sys.extra || {}, k = st.extra || {};
-    return `<div class="g-auto-l g-top">${sys.interfaces.map(n => { const addrs = sys.host.addresses.filter(a => a.interface === n.name).map(a => a.address).slice(0, 3).join(' · ') || '—'; return `<section class="panel"><div class="panel-head"><div class="row">${H.tile('network', n.up ? 'info' : 'mute', 'sm')}<div><h2 class="mono" title="${esc(n.name)}">${esc(n.name)}</h2><p class="mono" title="${esc(addrs)}">${esc(addrs)}</p></div></div>${badge(n.up ? 'active' : 'inactive', n.up ? (n.speed ? n.speed + ' Mb/s' : 'Ligada') : 'Desligada')}</div><div class="stat-strip">${[['↓ agora', fmt.rate(n.rx)], ['↑ agora', fmt.rate(n.tx)], ['Total', fmt.bytes(n.received + n.sent)]].map(([k, v]) => `<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>${n.errors || n.drops ? `<div class="panel-body">${H.notice(`${fmt.num(n.errors)} erros · ${fmt.num(n.drops)} pacotes descartados`, 'warning')}</div>` : ''}</section>`; }).join('')}</div>`
+    return Internet.panel(k.netq) + `<div class="g-auto-l g-top">${sys.interfaces.map(n => { const addrs = sys.host.addresses.filter(a => a.interface === n.name).map(a => a.address).slice(0, 3).join(' · ') || '—'; return `<section class="panel"><div class="panel-head"><div class="row">${H.tile('network', n.up ? 'info' : 'mute', 'sm')}<div><h2 class="mono" title="${esc(n.name)}">${esc(n.name)}</h2><p class="mono" title="${esc(addrs)}">${esc(addrs)}</p></div></div>${badge(n.up ? 'active' : 'inactive', n.up ? (n.speed ? n.speed + ' Mb/s' : 'Ligada') : 'Desligada')}</div><div class="stat-strip">${[['↓ agora', fmt.rate(n.rx)], ['↑ agora', fmt.rate(n.tx)], ['Total', fmt.bytes(n.received + n.sent)]].map(([k, v]) => `<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>${n.errors || n.drops ? `<div class="panel-body">${H.notice(`${fmt.num(n.errors)} erros · ${fmt.num(n.drops)} pacotes descartados`, 'warning')}</div>` : ''}</section>`; }).join('')}</div>`
       + `<section class="panel pad"><h2>Resolução de nomes e ligações</h2><div class="kv-list mt"><div><span>Servidores DNS</span><strong class="mono">${esc((x.dns || []).join(', ') || '—')}</strong></div><div><span>Ligações por estado</span><strong>${Object.entries(sys.connections).slice(0, 6).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') || '—'}</strong></div></div><a class="section-link mt" href="#network">Firewall e portas ${icon('chevron')}</a></section>`
       + `<div class="row-wrap">${Cons.panel('Quem tem mais ligações', 'Ligações estabelecidas por aplicação · as externas são de fora da rede local', (k.network || []).map(x => Cons.row(x.name, x.external ? `${x.external} externas` : '', `${x.connections}`, x.connections / Math.max(1, ...(k.network || []).map(y => y.connections)) * 100, 'violet')), 'Sem ligações estabelecidas.', ['#network', 'Ligações'])}</div>`;
   },

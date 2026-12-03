@@ -165,7 +165,7 @@ def health_line(data, t):
 
 def disk_lines(disks, t, width):
     bw = max(8, width - 40)
-    return [f'{fit(clean(d["mount"]), 14)} {bar(d["percent"], bw, tone(d["percent"], 80, 90))} {d["percent"]:3.0f}% {DIM}{size(d["free"])} {t["free"]}{RESET}' for d in disks]
+    return [f'{fit(clean(d.get("label") or d["mount"]), 14)} {bar(d["percent"], bw, tone(d["percent"], 80, 90))} {d["percent"]:3.0f}% {DIM}{size(d["free"])} {t["free"]}{RESET}' for d in disks]
 
 
 def process_lines(processes, width):
@@ -272,6 +272,150 @@ def render(data, history, cols=80, rows=25):
 
 
 # ---------------------------------------------------------------- recolha
+# ---------------------------------------------------------------- adaptação ao servidor (panel.env)
+# Servidores que já tinham serviços, discos e cópias próprias antes do painel: o ecrã mostra-os sem o painel os gerir.
+#   XDC_SCREEN_SERVICES="E-mail=postfix+dovecot,Túnel=cloudflared,redis-server"   grupos (rótulo=unidade+unidade) ou unidades soltas;
+#                                                                                   substitui a lista por omissão (as unidades com falha aparecem sempre)
+#   XDC_SCREEN_DISK_LABELS="/srv/nas=NAS"                                         nome a mostrar para um ponto de montagem
+#   XDC_SCREEN_BACKUPS=/caminho/estado.json                                       cópias feitas fora do painel: {"destinations": [{"name", "ok", "last", "present", "detail"}]}
+#   XDC_SCREEN_MAX_SITES=30                                                       quantos domínios encontrados são verificados
+def service_groups(raw=None):
+    """Lê XDC_SCREEN_SERVICES: [(rótulo, [unidades])]. Vazio = lista por omissão."""
+    raw = os.environ.get('XDC_SCREEN_SERVICES', '') if raw is None else raw
+    groups = []
+    for part in (p.strip() for p in raw.split(',')):
+        if not part:
+            continue
+        label, _, units = part.partition('=') if '=' in part else (part, '', part)
+        units = [u.strip().removesuffix('.service') for u in units.split('+') if re.fullmatch(r'[\w@.:-]+', u.strip())]
+        if units:
+            groups.append((label.strip()[:40] or units[0], units))
+    return groups
+
+
+def disk_labels(raw=None):
+    raw = os.environ.get('XDC_SCREEN_DISK_LABELS', '') if raw is None else raw
+    out = {}
+    for part in raw.split(','):
+        mount, _, label = part.partition('=')
+        if mount.strip().startswith('/') and label.strip():
+            out[mount.strip().rstrip('/') or '/'] = label.strip()[:30]
+    return out
+
+
+def external_backups(path=None):
+    """Destinos de cópia geridos fora do painel (lidos de um JSON escrito pelos scripts do servidor). None = não configurado."""
+    path = path or os.environ.get('XDC_SCREEN_BACKUPS', '')
+    if not path:
+        return None
+    try:
+        raw = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    rows = []
+    for d in (raw.get('destinations') if isinstance(raw, dict) else raw) or []:
+        if not isinstance(d, dict) or not d.get('name'):
+            continue
+        last = d.get('last')
+        rows.append({'name': str(d['name'])[:40], 'ok': bool(d.get('ok')), 'present': d.get('present', True) is not False,
+                     'last': float(last) if isinstance(last, (int, float)) else None, 'detail': str(d.get('detail') or '')[:60]})
+    return rows[:6]
+
+
+
+# Nomes legíveis dos sensores do SMC da Apple (Mac mini, MacBook…); os códigos que não estão aqui ficam de fora:
+# muitos repetem outros (TC0c = TC0C) ou dão valores sem sentido (-127 °C, 103 °C num CPU a 60 °C).
+APPLESMC_NAMES = {'TA0P': 'Ar de entrada', 'TA1P': 'Ar interior', 'TC0D': 'CPU (díodo)', 'TC0P': 'CPU (proximidade)', 'TCXC': 'CPU (PECI)',
+                  'TCSC': 'CPU (agente de sistema)', 'TCGC': 'Gráfica integrada', 'TM0P': 'Memória (proximidade)', 'TM0S': 'Memória (módulo)',
+                  'TP0P': 'Chipset (proximidade)', 'TPCD': 'Chipset (díodo)', 'TI0P': 'Thunderbolt 1', 'TI1P': 'Thunderbolt 2',
+                  'TW0P': 'Wi-Fi', 'Tp0C': 'Fonte de alimentação', 'Ts0S': 'Memória (superfície)', 'TH0P': 'Disco (proximidade)', 'TB0T': 'Bateria'}
+
+
+def sensor_rows(t):
+    """Todos os sensores de temperatura que fazem sentido, com nomes legíveis: processador primeiro, depois o resto, discos no fim."""
+    rows, seen = [], set()
+    for s in t.get('sensors') or []:
+        source, label = str(s.get('source') or ''), str(s.get('label') or '')
+        if source == 'applesmc':
+            name = APPLESMC_NAMES.get(label)
+        elif source in ('coretemp', 'k10temp', 'zenpower'):
+            name = 'CPU (pacote)' if label.startswith(('Package', 'Tctl', 'Tdie')) else re.sub(r'^Core (\d+)$', r'Núcleo \1', label)
+        elif source == 'smartctl':
+            name = 'Disco ' + label.rsplit('/', 1)[-1]
+        else:
+            name = label
+        if not name or name in seen or not isinstance(s.get('current'), (int, float)):
+            continue
+        seen.add(name)
+        rank = 0 if name == 'CPU (pacote)' else 1 if name.startswith('Núcleo') else 3 if s.get('group') == 'Discos' else 2
+        rows.append((rank, -s['current'] if rank == 2 else 0, len(rows), {'name': name[:32], 'value': round(float(s['current']), 1), 'level': s.get('level') or 'ok'}))
+    return [r[3] for r in sorted(rows)][:40]
+
+
+def fan_rows(base='/sys/class/hwmon', fallback=()):
+    """Ventoinhas: rotação atual e, quando o controlador os dá, os limites (para a barra)."""
+    names = {'exhaust': 'Ventoinha (exaustão)', 'master': 'Ventoinha', 'cpu': 'Ventoinha do CPU', 'odd': 'Ventoinha (unidade ótica)', 'hdd': 'Ventoinha do disco'}
+    out = []
+    for path in sorted([*Path(base).glob('hwmon*/fan*_input'), *Path(base).glob('hwmon*/device/fan*_input')]):   # applesmc põe-nos em device/
+        stem = path.name[:-len('_input')]
+        read = lambda suffix: (path.parent / f'{stem}_{suffix}').read_text().strip()
+        try:
+            rpm = int(read('input'))
+        except (OSError, ValueError):
+            continue
+        try:
+            label = read('label')
+        except OSError:
+            label = ''
+        limits = []
+        for suffix in ('min', 'max'):
+            try:
+                limits.append(int(read(suffix)))
+            except (OSError, ValueError):
+                limits.append(None)
+        out.append({'name': names.get(label.strip().lower(), label.strip() or f'Ventoinha {stem[3:]}')[:32], 'rpm': rpm, 'min': limits[0], 'max': limits[1]})
+    if not out:
+        out = [{'name': names.get(str(f.get('label') or '').strip().lower(), str(f.get('label') or 'Ventoinha'))[:32], 'rpm': int(f['rpm']), 'min': None, 'max': None} for f in fallback if isinstance(f.get('rpm'), (int, float))]
+    return out[:6]
+
+
+def traffic(path=None):
+    """Visitas, acessos e outros números que o servidor já recolhe (JSON escrito pelos scripts do servidor). None = não configurado."""
+    path = os.environ.get('XDC_SCREEN_TRAFFIC', '') if path is None else path
+    if not path:
+        return None
+    try:
+        raw = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    pick = lambda d, keys: {k: num(d.get(k)) for k in keys} if isinstance(d, dict) else {}
+    out = {'generated': num(raw.get('generated')), 'totals': pick(raw.get('totals'), ('visitors', 'pages', 'requests')),
+           'series': [pick(s, ('ts', 'pages', 'requests')) for s in (raw.get('series') or [])[-48:] if isinstance(s, dict)],
+           'top_sites': [{'host': str(s.get('host') or '')[:48], 'pages': num(s.get('pages')) or 0, 'visitors': num(s.get('visitors')) or 0}
+                         for s in (raw.get('top_sites') or [])[:8] if isinstance(s, dict) and s.get('host')],
+           'events': pick(raw.get('security_events'), ('firewall', 'bans')), 'banned_now': num((raw.get('security') or {}).get('banned_now')),
+           'mail_queue': num(raw.get('mail_queue'))}
+    if isinstance(raw.get('nas'), dict):
+        out['nas'] = {'mounted': bool(raw['nas'].get('mounted')), **pick(raw['nas'], ('total', 'used', 'percent'))}
+    if isinstance(raw.get('disk_health'), dict):
+        out['disk_health'] = {'passed': bool(raw['disk_health'].get('passed')), **pick(raw['disk_health'], ('pending', 'reallocated'))}
+    return out
+
+
+def unit_states(units):
+    """Estado de várias unidades systemd numa só chamada."""
+    if not units or not shutil.which('systemctl'):
+        return {}
+    try:
+        out = subprocess.run(['systemctl', 'is-active', '--', *units], capture_output=True, text=True, timeout=10).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return dict(zip(units, out)) if len(out) == len(units) else {}
+
+
 class Collector:
     """Lê o servidor em segundo plano: o desenho nunca fica à espera de uma verificação lenta."""
 
@@ -303,7 +447,7 @@ class Collector:
     # (parte, segundos entre leituras): cada uma corre no seu próprio fio, por isso um site que não responde
     # ou um `docker` lento nunca atrasa as outras.
     PARTS = (('_identity', 30), ('_health', 30), ('_processes', 10), ('_sites', 60), ('_services', 20), ('_backup', 60), ('_alerts', 30),
-             ('_security', 60), ('_certs', 600), ('_docker', 15), ('_apps', 30), ('_activity', 30), ('_network', 45), ('_system', 60))
+             ('_security', 60), ('_certs', 600), ('_docker', 15), ('_apps', 30), ('_activity', 30), ('_network', 45), ('_system', 60), ('_internet', 30), ('_traffic', 30))
 
     def refresh(self, name):
         part = getattr(self, name)
@@ -342,15 +486,18 @@ class Collector:
         except OSError:
             panel = False
         access = f'ssh -L {port}:127.0.0.1:{port} user@{ip or "SERVER"}  ->  http://127.0.0.1:{port}' if app.tunnel_only() else f'http://{ip or "SERVER"}:{port}'
-        disks = [{'mount': d['mount'], 'percent': d['percent'], 'free': d['free']} for d in host['disks']
-                 if not d['mount'].startswith(('/boot', '/snap', '/var/lib/docker', '/run'))]
-        return {'hostname': host['hostname'], 'os': host['os'], 'ip': ip, 'version': 'v' + app.VERSION, 'access': access, 'panel': panel, 'lang': app.default_language() or 'en', 'disks': disks[:6]}
+        labels = disk_labels()
+        disks = [{'mount': d['mount'], 'percent': d['percent'], 'free': d['free'], **({'label': labels[d['mount']]} if d['mount'] in labels else {})}
+                 for d in host['disks'] if not d['mount'].startswith(('/boot', '/snap', '/var/lib/docker', '/run'))]
+        return {'hostname': host['hostname'], 'os': host['os'], 'ip': ip, 'version': 'v' + app.VERSION, 'access': access, 'panel': panel, 'lang': app.default_language() or 'en', 'disks': disks[:6],
+                'kernel': host.get('kernel'), 'arch': host.get('arch'), 'cpu_model': system._cpu_model() if hasattr(system, '_cpu_model') else None}
 
     def _health(self):
         from . import features, hardware, system
         t = hardware.temperatures()
         cpu = [s['current'] for s in t['sensors'] if s['group'] == 'Processador'] or [s['current'] for s in t['sensors'][:1]]
-        health = {'temp': max(cpu) if cpu else None, 'fan': max((f['rpm'] for f in t['fans'] if f['rpm']), default=None),
+        fans = fan_rows(fallback=t['fans'])
+        health = {'temp': max(cpu) if cpu else None, 'fan': max((f['rpm'] for f in fans if f['rpm']), default=None), 'sensors': sensor_rows(t), 'fans': fans,
                   'reboot': bool(system.host_extra().get('reboot_required')), 'updates': None, 'security': 0, 'firewall': None}
         if system.LINUX:
             if time.time() - self.updates[0] > 3600:      # perguntar ao gestor de pacotes é lento: uma vez por hora chega
@@ -361,6 +508,9 @@ class Collector:
             if fw['engine']:
                 health['firewall'] = fw['active']
         return {'health': health}
+
+    def _traffic(self):
+        return {'traffic': traffic()}
 
     def _processes(self):
         """O que mais pesa, por aplicação (somando os processos com o mesmo nome): é o que o ecrã mostra, na mesma medição do painel."""
@@ -382,20 +532,45 @@ class Collector:
             domains += [(d['domain'], d['domain']) for d in discovery.snapshot()['domains'] if not d.get('managed')]
         except Exception:
             pass
-        for name, domain in domains[:30]:
+        try:
+            limit = max(1, min(200, int(os.environ.get('XDC_SCREEN_MAX_SITES', '30'))))
+        except ValueError:
+            limit = 30
+        # o mesmo domínio aparece uma vez por proxy (p.ex. cloudflared e nginx): o limite conta domínios distintos
+        todo = []
+        for name, domain in domains:
+            if len(todo) >= limit:
+                break
             if domain in seen or '*' in domain:
                 continue
             seen.add(domain)
-            up, ms, detail = ops.check_monitor({'kind': 'http', 'target': 'https://' + domain})
+            todo.append((name, domain))
+        # verificados em paralelo: dezenas de sites em série atrasavam a primeira leitura alguns minutos
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=6, thread_name_prefix='xdc-screen-site') as pool:
+            results = list(pool.map(lambda item: ops.check_monitor({'kind': 'http', 'target': 'https://' + item[1]}), todo))
+        for (name, _), (up, ms, detail) in zip(todo, results):
             found.append({'name': name, 'up': up, 'latency': ms, 'detail': detail if len(detail) < 20 else detail[:19]})
         return {'sites': found}
 
     def _services(self):
         from . import system
+        groups = service_groups()
         wanted = ('xdc-panel', 'nginx', 'apache2', 'docker', 'ssh', 'sshd', 'cron', 'crond', 'postgresql', 'mariadb', 'mysql', 'fail2ban', 'ufw')
         listed = system.services()
-        services = [{'name': s['name'].removesuffix('.service'), 'up': True if s['active'] == 'active' else False if s['active'] == 'failed' else 'warn'}
-                    for s in listed if s['name'].removesuffix('.service') in wanted or s['active'] == 'failed']
+        if groups:
+            # lista escolhida no panel.env: um grupo está OK com todas as unidades ativas, em FALHA se alguma falhou
+            covered = {u for _, units in groups for u in units} | {'xdc-panel'}
+            states = unit_states(sorted(covered))
+            services = []
+            for label, units in [('xdc-panel', ['xdc-panel']), *groups]:
+                got = [states.get(u, 'unknown') for u in units]
+                services.append({'name': label, 'up': True if all(s == 'active' for s in got) else False if any(s in ('failed', 'inactive') for s in got) else 'warn'})
+            services += [{'name': s['name'].removesuffix('.service'), 'up': False} for s in listed
+                         if s['active'] == 'failed' and s['name'].removesuffix('.service') not in covered]
+        else:
+            services = [{'name': s['name'].removesuffix('.service'), 'up': True if s['active'] == 'active' else False if s['active'] == 'failed' else 'warn'}
+                        for s in listed if s['name'].removesuffix('.service') in wanted or s['active'] == 'failed']
         services.sort(key=lambda s: (s['up'] is True, s['name']))
         out = {'services': services}
         if shutil.which('docker'):
@@ -405,12 +580,14 @@ class Collector:
 
     def _backup(self):
         from . import backupsets
-        return {'backup': backupsets.status()}
+        return {'backup': {**backupsets.status(), 'external': external_backups()}}
 
     def _alerts(self):
         from . import features
         found = features.notifications()
         rows = [n for n in found if n['level'] in ('danger', 'warning')]
+        if external_backups():      # as cópias são feitas fora do painel: o aviso «sem cópias automáticas» seria falso
+            rows = [n for n in rows if n.get('kind') != 'backup']
         rows.sort(key=lambda n: n['level'] != 'danger')
         update = next((n for n in found if n.get('kind') == 'panel-update'), None)
         return {'alerts': [{'level': n['level'], 'title': n['title'], 'kind': n.get('kind', '')} for n in rows],
@@ -510,6 +687,14 @@ class Collector:
             pass
         return {'network': out}
 
+    def _internet(self):
+        """A qualidade real da ligação (latência, velocidade, ligação física, capacidade), medida pelo painel e lida da base de dados."""
+        from . import netquality
+        s = netquality.summary()
+        link = s['link'] or {}
+        return {'netq': {'latency': s['latency'], 'lat_history': s['lat_history'][-60:], 'speed': s['speed'], 'speed_history': s['speed_history'][-12:],
+                         'link': {k: link.get(k) for k in ('iface', 'kind', 'speed', 'signal', 'quality')}, 'grade': s['grade'], 'capacity': s['capacity'], 'running': s['running']}}
+
     def _system(self):
         """Relógio sincronizado, fuso horário e inodes: o que falha em silêncio."""
         out = {'tz': time.strftime('%Z') or '', 'ntp': None, 'inodes': None,
@@ -540,7 +725,9 @@ class Collector:
 KIOSK_PORT = int(os.environ.get('XDC_SCREEN_PORT', '8096'))
 KIOSK_WEB = Path(__file__).resolve().parent.parent / 'web'
 KIOSK_ROUTES = {'/': ('screen/index.html', 'text/html; charset=utf-8'), '/screen.css': ('screen/screen.css', 'text/css; charset=utf-8'),
-                '/screen.js': ('screen/screen.js', 'text/javascript; charset=utf-8'), '/favicon.svg': ('favicon.svg', 'image/svg+xml')}
+                '/screen.js': ('screen/screen.js', 'text/javascript; charset=utf-8'), '/favicon.svg': ('favicon.svg', 'image/svg+xml'),
+                '/brand/tl-icon.png': ('brand/tl-icon.png', 'image/png'), '/brand/tl-icon-64.png': ('brand/tl-icon-64.png', 'image/png'),
+                '/brand/techlab-dark.png': ('brand/techlab-dark.png', 'image/png'), '/brand/techlab-light.png': ('brand/techlab-light.png', 'image/png')}
 CONSOLE_COMMAND = '/usr/local/bin/xdc-screen'
 KIOSK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 KIOSK_THEMES = ('azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro')
@@ -551,7 +738,12 @@ def current_brand():
     from . import panel
     b = panel.branding()
     logo = b.get('logo')      # o painel dá /api/branding/logo?v=…; o ecrã serve o mesmo ficheiro em /logo
-    return {'name': b.get('name') or 'XDC Control', 'subtitle': b.get('subtitle') or 'X DELTA CORE', 'logo': '/logo?' + logo.split('?', 1)[1] if logo and '?' in logo else None}
+    brand = {'name': b.get('name') or 'XDC Control', 'subtitle': b.get('subtitle') or '', 'logo': '/logo?' + logo.split('?', 1)[1] if logo and '?' in logo else None,
+             'preset': b.get('preset') or '', 'icon': None, 'wordmark': None}
+    if b.get('preset'):      # marca pronta: ícone e logótipo completo (claro e escuro) servidos pelo próprio ecrã
+        brand['icon'] = '/brand/' + str(b['icon']).rsplit('/', 1)[-1]
+        brand['wordmark'] = {k: '/brand/' + str(v).rsplit('/', 1)[-1] for k, v in (b.get('wordmark') or {}).items()}
+    return brand
 
 
 def brand_logo():
@@ -562,7 +754,7 @@ def brand_logo():
     return logo.read_bytes(), next(k for k, v in panel.LOGO_TYPES.items() if v == logo.suffix[1:])
 
 
-KIOSK_VIEWS = ('main', 'details')       # no máximo duas páginas: a primeira com tudo o que importa, a segunda com o que também importa
+KIOSK_VIEWS = ('main', 'details', 'traffic')   # duas páginas por omissão; a terceira (visitas, sensores, armazenamento) só aparece com XDC_SCREEN_TRAFFIC
 KIOSK_LANGS = ('', 'pt', 'pt-br', 'en', 'es', 'fr', 'de')
 DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_VIEWS), 'rotate': 10, 'page': 5, 'margin': 0, 'shift': True, 'mask_ips': True,
                   'dim_enabled': True, 'dim_from': '22:00', 'dim_to': '07:00', 'dim_level': 55}
@@ -614,6 +806,8 @@ def kiosk_payload(collector, points=120):
     except Exception as exc:    # sem marca o ecrã usa a predefinida; nunca deixa de desenhar
         print(f'xdc-screen: brand: {exc}', file=sys.stderr)
     config = screen_config()
+    if data.get('traffic') is None:      # sem XDC_SCREEN_TRAFFIC a página 3 não existe: o ecrã continua com duas páginas
+        config = {**config, 'views': [v for v in config['views'] if v != 'traffic'] or ['main']}
     if config['lang']:
         data['lang'] = config['lang']
     return {'data': data, 'history': {k: v[-points:] for k, v in history.items()}, 'now': time.time(), 'theme': config['theme'], 'config': config, 'build': build_id()}
@@ -814,8 +1008,26 @@ def screen_status():
     except OSError:
         forced_text = False
     browser = next((b for b in ('chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome', 'firefox') if shutil.which(b)), None)
-    return {'mode': mode, 'script_current': current, 'cage': bool(shutil.which('cage')), 'browser': browser, 'forced_text': forced_text,
+    return {'mode': mode, 'script_current': current, 'cage': bool(shutil.which('cage')), 'browser': browser, 'forced_text': forced_text, 'service': service_state(),
             'monitors': [{'connector': m['connector'], 'mode': m['preferred']} for m in drm_monitors() if m['connected']]}
+
+
+def service_state():
+    """Se o serviço do ecrã está estável: quantas vezes reiniciou e há quanto tempo está ligado (um ecrã que reinicia sem parar pisca ao monitor)."""
+    if os.name == 'nt' or not shutil.which('systemctl'):
+        return {'active': False, 'restarts': 0, 'uptime': None, 'unstable': False}
+    try:
+        out = subprocess.run(['systemctl', 'show', 'xdc-screen.service', '-p', 'ActiveState', '-p', 'NRestarts', '-p', 'ActiveEnterTimestampMonotonic'],
+                             capture_output=True, text=True, timeout=5).stdout
+        info = dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
+        restarts = int(info.get('NRestarts') or 0)
+        entered = int(info.get('ActiveEnterTimestampMonotonic') or 0) / 1e6
+        uptime = max(0, float(Path('/proc/uptime').read_text().split()[0]) - entered) if entered else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {'active': False, 'restarts': 0, 'uptime': None, 'unstable': False}
+    # vários reinícios seguidos e o último há menos de 10 minutos: o monitor está a piscar
+    return {'active': info.get('ActiveState') == 'active', 'restarts': restarts, 'uptime': None if uptime is None else int(uptime),
+            'unstable': restarts >= 3 and uptime is not None and uptime < 600}
 
 
 def needs_repair(status):

@@ -235,7 +235,7 @@ const Tour = {
     Tour.card.classList.toggle('wide', !!step.wide); Tour.card.classList.toggle('welcome', welcome);
     const bar = n > 1 ? `<div class="tour-bar" role="progressbar" aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${i + 1}"><i data-w="${Math.round((i + 1) / n * 100)}"></i></div>` : '';
     const head = welcome
-      ? `<div class="tour-hero"><span class="tour-logo">${XMARK}</span><h3>${esc(step.title)}</h3></div>`
+      ? `<div class="tour-hero"><span class="tour-logo">${Brand.mark()}</span><h3>${esc(step.title)}</h3></div>`
       : `<div class="tour-head">${H.tile(step.icon || (step.sel ? 'info' : 'compass'), 'info')}<div class="tour-titles"><h3>${esc(step.title)}</h3></div><button type="button" class="icon-button" data-tour="close" aria-label="Fechar o tour">${icon('close')}</button></div>`;
     const feats = welcome ? `<ul class="tour-feats"><li>${icon('activity')}Monitorização ao vivo</li><li>${icon('globe')}Sites e domínios</li><li>${icon('shield-check')}Firewall e segurança</li><li>${icon('terminal')}Consola e ficheiros</li></ul>` : '';
     const foot = welcome

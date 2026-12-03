@@ -17,7 +17,7 @@
     <header class="top">
       <div class="brand">
         <span class="brand-x" id="brand-logo"><svg viewBox="120 140 760 725" aria-hidden="true"><path d="M153 160H372L498 343L615 493L868 845H645L507 640L393 500Z"/><path d="M642 160H850L627 471L522 338Z"/><path d="M377 520L490 653L363 845H142Z"/></svg></span>
-        <div class="brand-name"><b id="brand-name">XDC Control</b><small id="brand-sub">X DELTA CORE</small></div>
+        <div class="brand-name"><img class="tl-wordmark tl-wm-dark" id="wm-dark" alt="" hidden><img class="tl-wordmark tl-wm-light" id="wm-light" alt="" hidden><b id="brand-name">XDC Control</b><small id="brand-sub">X DELTA CORE</small></div>
       </div>
       <div class="host"><strong id="host-name"></strong><span id="host-info"></span></div>
       <div class="top-right">
@@ -32,10 +32,14 @@
       <!-- Página 1: tudo o que importa de relance -->
       <section class="view v-main" id="v-main" hidden>
         <div class="kpis" aria-label="Metrics">
-          <article class="card kpi" id="k-cpu"><div class="k-top"><span data-t="cpu"></span><small></small><i class="k-dot k1"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
+          <div class="kpi-stack">
+            <article class="card kpi half" id="k-cpu"><div class="k-top"><span data-t="cpu"></span><small></small><i class="k-dot k1"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
+            <article class="card kpi half" id="k-sens" data-part="health"><div class="k-top"><span data-t="sensors"></span><small></small><i class="k-dot k3"></i></div><div class="k-val"></div><div class="k-sub"></div></article>
+          </div>
           <article class="card kpi" id="k-mem"><div class="k-top"><span data-t="mem"></span><small></small><i class="k-dot k2"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
           <article class="card kpi" id="k-disk"><div class="k-top"><span data-t="disk"></span><small></small><i class="k-dot k3"></i></div><div class="k-val"></div><div class="k-sub"></div><div class="bar"><i></i></div><div class="k-sub k-swap"></div><div class="bar swap"><i></i></div></article>
-          <article class="card kpi" id="k-net"><div class="k-top"><span data-t="net"></span><small></small><i class="k-dot k4"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
+          <article class="card kpi" id="k-net"><div class="k-top"><span data-t="net_live"></span><small></small><i class="k-dot k4"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
+          <article class="card kpi" id="k-inet" data-part="internet"><div class="k-top"><span data-t="inet"></span><small></small><i class="k-dot k2"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
         </div>
         <div class="mid">
           <article class="card" data-part="sites"><h2><span data-t="sites"></span><em id="sites-count"></em></h2><ul class="list" id="sites"></ul></article>
@@ -48,6 +52,7 @@
           </article>
         </div>
         <div class="low">
+          <article class="card" data-part="internet"><h2><span data-t="link_t"></span><em id="inet-grade"></em></h2><ul class="list kv" id="inet"></ul></article>
           <article class="card" data-part="backup"><h2><span data-t="backups"></span></h2><ul class="list" id="backups"></ul></article>
           <article class="card" data-part="alerts"><h2><span data-t="alerts"></span><em id="alerts-count"></em></h2><ul class="list" id="alerts"></ul></article>
           <article class="card" data-part="security"><h2><span data-t="security_t"></span></h2><ul class="list kv" id="security"></ul></article>
@@ -55,20 +60,37 @@
         </div>
       </section>
 
-      <!-- Página 2: o que também importa, com mais detalhe -->
+      <!-- Página 2: gráficos e detalhe -->
       <section class="view v-details" id="v-details" hidden>
-        <div class="row4">
+        <div class="r-top">
           <article class="card"><h2><span data-t="percore"></span></h2><div class="list cores" id="cores"></div></article>
-          <article class="card" data-part="identity"><h2><span data-t="disks"></span></h2><div class="list" id="disks"></div></article>
-          <article class="card" data-part="network"><h2><span data-t="net"></span></h2><ul class="list" id="ifaces"></ul><div class="sub" data-t="diskio"></div><ul class="list short" id="io"></ul></article>
-          <article class="card" data-part="docker"><h2><span data-t="containers"></span><em id="ct-count"></em></h2><ul class="list" id="ct"></ul></article>
+          <article class="card chart-card"><h2><span data-t="hist_t"></span><em data-t="last_min"></em></h2><svg class="big" id="h-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg><div class="legend" id="h-legend"></div></article>
+          <article class="card chart-card" data-part="network"><h2><span data-t="traffic_t"></span><em data-t="last_min"></em></h2><svg class="big" id="n-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg><div class="legend" id="n-legend"></div><ul class="list short" id="ifaces"></ul></article>
         </div>
         <div class="row4">
+          <article class="card chart-card" data-part="internet"><h2><span data-t="inet_t"></span><em id="inet-now"></em></h2><svg class="big" id="l-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg><div class="legend" id="l-legend"></div><div class="sub" data-t="speed_t"></div><div class="speeds" id="speeds"></div></article>
+          <article class="card" data-part="identity"><h2><span data-t="disks"></span></h2><div class="list" id="disks"></div><div class="sub" data-t="diskio"></div><ul class="list short" id="io"></ul></article>
+          <article class="card" data-part="docker"><h2><span data-t="containers"></span><em id="ct-count"></em></h2><ul class="list" id="ct"></ul></article>
           <article class="card" data-part="apps"><h2><span data-t="apps"></span><em id="apps-count"></em></h2><ul class="list" id="apps"></ul></article>
+        </div>
+        <div class="row4">
           <article class="card" data-part="certs"><h2><span data-t="certs"></span></h2><ul class="list" id="certs"></ul></article>
           <article class="card" data-part="security"><h2><span data-t="logins"></span></h2><ul class="list" id="logins"></ul><div class="sub" data-t="jails"></div><ul class="list short" id="jails"></ul></article>
           <article class="card" data-part="activity"><h2><span data-t="activity"></span></h2><ul class="list" id="activity"></ul></article>
+          <article class="card" data-part="identity"><h2><span data-t="hw_t"></span></h2><ul class="list kv" id="hw"></ul></article>
         </div>
+      </section>
+      <!-- Página 3: visitas e acessos aos sites, sensores e o resto que o servidor já recolhe -->
+      <section class="view v-traffic" id="v-traffic" hidden>
+        <article class="card visits" data-part="traffic"><h2><span data-t="visits_t"></span><em id="visits-when"></em></h2>
+          <div class="vnums" id="vnums"></div>
+          <div class="vchart"><svg id="vchart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg><div class="vaxis" id="vaxis"></div></div>
+          <div class="vlegend"><span><i class="k1"></i><span data-t="pages"></span></span><span><i class="k2"></i><span data-t="requests"></span></span></div>
+        </article>
+        <article class="card sensors" data-part="health"><h2><span data-t="sensors"></span><em id="sensors-count"></em></h2><ul class="list" id="fans"></ul><div class="list sens" id="sensors"></div></article>
+        <article class="card" data-part="traffic"><h2><span data-t="topsites"></span></h2><div class="list" id="topsites"></div></article>
+        <article class="card" data-part="traffic"><h2><span data-t="security24"></span></h2><ul class="list kv" id="sec24"></ul></article>
+        <article class="card" data-part="traffic"><h2><span data-t="storage"></span></h2><ul class="list kv" id="storage"></ul></article>
       </section>
     </main>
 

@@ -6,7 +6,7 @@
 
 ![Visão geral do painel](../screenshots/01-overview.jpg)
 
-> **Estado: versão 0.8.8 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+> **Estado: versão 0.8.9 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
 
 ## Instalar (um comando)
 
@@ -257,6 +257,12 @@ Ficheiro `/etc/xdc-panel/panel.env` (depois: `sudo systemctl restart xdc-panel`)
 | `XDC_DATA` | `/var/lib/xdc-panel` | Dados do painel (0700). |
 | `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Pastas geridas. |
 | `XDC_PUBLIC_IPS` | detetado | IP público, se estiver atrás de NAT. |
+| `XDC_TRUSTED_PROXY` | — | `cloudflare` quando o painel está atrás de um Cloudflare Tunnel nesta máquina: usa o `CF-Connecting-IP` como endereço do visitante (só nos pedidos que vêm desta máquina). |
+| `XDC_CF_ACCESS_TEAM` / `XDC_CF_ACCESS_AUD` / `XDC_CF_ACCESS_USERS` | — | Entrar pelo **Cloudflare Access**: o painel verifica o token assinado pela Cloudflare (assinatura, emissor, aplicação e validade) e abre a sessão do utilizador do painel associado ao email (`email=utilizador,*=utilizador`). Desligado se faltar alguma das três. |
+| `XDC_ORIGIN` | — | Pode ter várias origens separadas por vírgula (por exemplo o endereço público e `http://127.0.0.1:8095`). |
+| `XDC_SCREEN_SERVICES` | lista por omissão | Serviços do ecrã do monitor, agrupados: `E-mail=postfix+dovecot,Túnel=cloudflared`. As unidades com falha aparecem sempre. |
+| `XDC_SCREEN_DISK_LABELS` / `XDC_SCREEN_MAX_SITES` | — / 30 | Nomes dos pontos de montagem (`/srv/nas=NAS`) e quantos domínios o ecrã verifica. |
+| `XDC_SCREEN_BACKUPS` / `XDC_SCREEN_TRAFFIC` | — | Ficheiros JSON escritos pelos teus scripts: cópias feitas fora do painel, e visitas, eventos de segurança, fila de e-mail e saúde dos discos. Com `XDC_SCREEN_TRAFFIC` o monitor ganha uma terceira página (visitas, sensores, armazenamento). |
 
 ## Segurança
 

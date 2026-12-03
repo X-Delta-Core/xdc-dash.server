@@ -17,7 +17,10 @@ from pydantic import BaseModel, Field
 from . import gitops, screen, store, system
 
 router = APIRouter(prefix='/api')
-BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE'}  # o subtítulo é fixo
+BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE', 'preset': ''}
+# Marcas prontas: ícone e logótipo completo (um para fundos escuros, outro para o tema claro) que acompanham o painel. O nome, o subtítulo
+# (que pode ficar vazio) e o logótipo próprio escolhem-se em Definições → Aparência e marca. Só o rodapé («© 2026 X DELTA CORE») é fixo.
+PRESETS = {'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png', 'favicon': 'tl-icon-64.png', 'wordmark': {'dark': 'techlab-dark.png', 'light': 'techlab-light.png'}}}
 LOGO_TYPES = {'image/png': 'png', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/jpeg': 'jpg'}
 
 
@@ -56,11 +59,25 @@ def _logo_path():
     return None
 
 
+def brand_name():
+    """O nome da marca em uso: nos assuntos dos alertas e no autenticador de dois passos."""
+    try:
+        return branding()['name']
+    except Exception:
+        return BRAND['name']
+
+
 @router.get('/branding')
 def branding():
-    b = {**BRAND, **(store.setting('branding', {}) or {}), 'subtitle': BRAND['subtitle']}
+    saved = store.setting('branding', {}) or {}
+    b = {**BRAND, **saved}
+    preset = b['preset'] if b.get('preset') in PRESETS else ''
     logo = _logo_path()
-    return {**b, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None}
+    out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None, 'icon': None, 'favicon': None, 'wordmark': None}
+    if preset:
+        p = PRESETS[preset]
+        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()})
+    return out
 
 
 @router.get('/branding/logo')
@@ -74,13 +91,36 @@ def branding_logo():
 
 class BrandIn(BaseModel):
     name: str = Field(min_length=1, max_length=28)
-    subtitle: str = Field('', max_length=32)  # ignorado: o subtítulo não é editável
+    subtitle: str | None = Field(None, max_length=32)      # None = não mexer; '' = sem subtítulo
 
 
 @router.post('/branding')
 def branding_set(data: BrandIn):
-    store.set_setting('branding', {'name': data.name.strip()})
-    store.audit('branding.updated', data.name)
+    saved = dict(store.setting('branding', {}) or {})
+    saved['name'] = data.name.strip()
+    if data.subtitle is not None:
+        saved['subtitle'] = data.subtitle.strip()
+    store.set_setting('branding', saved)
+    store.audit('branding.updated', f"{saved['name']} · {saved.get('subtitle', BRAND['subtitle'])}")
+    return branding()
+
+
+class PresetIn(BaseModel):
+    preset: str = ''        # '' volta à marca original
+
+
+@router.post('/branding/preset')
+def branding_preset(data: PresetIn):
+    if data.preset and data.preset not in PRESETS:
+        raise HTTPException(400, 'Marca desconhecida.')
+    for ext in LOGO_TYPES.values():
+        (store.DATA / 'branding' / f'logo.{ext}').unlink(missing_ok=True)
+    if data.preset:
+        p = PRESETS[data.preset]
+        store.set_setting('branding', {'name': p['name'], 'subtitle': p['subtitle'], 'preset': data.preset})
+    else:
+        store.set_setting('branding', {})
+    store.audit('branding.preset', data.preset or 'original')
     return branding()
 
 

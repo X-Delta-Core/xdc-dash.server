@@ -56,7 +56,7 @@ def client_secret():
 
 
 def origin_of(request: Request):
-    return (os.environ.get('XDC_ORIGIN') or str(request.base_url)).rstrip('/')
+    return ((os.environ.get('XDC_ORIGIN') or '').split(',')[0].strip() or str(request.base_url)).rstrip('/')
 
 
 @router.get('/oauth')

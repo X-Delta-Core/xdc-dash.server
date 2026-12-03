@@ -1,12 +1,12 @@
 # XDC Control - (c) 2026 X Delta Core - XDC-SIG:3c0ace387fbacc23 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
 """Main domains and one-click subdomains (Hostinger-style).
 
-A main domain (e.g. xdeltacore.com) is connected once:
+A main domain (e.g. exemplo.pt) is connected once:
   * Cloudflare mode — the panel holds a zone-scoped API token and creates/removes the DNS
     records itself (optionally a single wildcard *.domain record);
   * Wildcard mode — the owner creates `*.domain A <server IP>` once at any registrar; the panel
     verifies it with public resolvers and never needs DNS access again.
-After that, creating `loja.xdeltacore.com` is one step: DNS (if needed) → folder or target →
+After that, creating `loja.exemplo.pt` is one step: DNS (if needed) → folder or target →
 Nginx vhost → HTTPS certificate, all inside one queued, audited job."""
 import hashlib
 import json
@@ -96,7 +96,7 @@ def zones_list():
 def zone_create(data: ZoneIn):
     name = data.name.strip().lower().removeprefix('www.')
     if not deploy.DOMAIN.fullmatch(name):
-        raise HTTPException(400, 'Domínio inválido (ex.: xdeltacore.com).')
+        raise HTTPException(400, 'Domínio inválido (ex.: exemplo.pt).')
     if any(z['name'] == name for z in zones_all()):
         raise HTTPException(409, 'Este domínio já está ligado.')
     z = {'name': name, 'mode': data.mode, 'created': time.time(), 'proxied': data.proxied, 'wildcard': False}

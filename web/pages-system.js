@@ -94,16 +94,50 @@ const Theme = {
 };
 
 /* ---------------- branding ---------------- */
+/** Frases do painel que dizem «XDC Control» (ou só «XDC»): com outra marca passam a dizer o nome escolhido. O rodapé («© 2026 X DELTA CORE») e o código ficam como estão. */
+const BrandText = {
+  name: '', wrapped: false, obs: null,
+  fix(s) {
+    if (!BrandText.name || typeof s !== 'string' || !s.includes('XDC')) return s;
+    return s.replace(/(?<![\w./_-])XDC Control(?![\w./_-])/g, () => BrandText.name).replace(/(?<![\w./_@-])XDC(?![\w./_@-])/g, () => BrandText.name);
+  },
+  node(n) { const p = n.parentElement; if (!p || p.closest(I18N_KEEP + ',title,[data-brand-name]')) return; const v = n.nodeValue; if (v.includes('XDC')) { const f = BrandText.fix(v); if (f !== v) n.nodeValue = f; } },
+  walk(root) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) BrandText.node(n); },
+  on(name) {
+    const active = name && name !== 'XDC Control';
+    BrandText.name = active ? name : '';
+    if (!active) { BrandText.obs?.disconnect(); BrandText.obs = null; return; }
+    // com outro idioma que não o português o tradutor corre depois (a cada imagem): a troca faz-se dentro dele, para a frase em português ainda se encontrar
+    if (typeof I18n !== 'undefined' && I18n.look && !BrandText.wrapped && I18n.lang !== 'pt') {
+      const base = I18n.look; BrandText.wrapped = true;
+      I18n.look = s => { const r = base(s); if (r !== null && r !== undefined) return BrandText.fix(r); const f = BrandText.fix(s); return f !== s ? f : null; };
+    }
+    BrandText.walk(document.body);
+    if (!BrandText.obs && (typeof I18n === 'undefined' || I18n.lang === 'pt')) {
+      BrandText.obs = new MutationObserver(list => { for (const m of list) { if (m.type === 'characterData') BrandText.node(m.target); else m.addedNodes.forEach(n => { if (n.nodeType === 3) BrandText.node(n); else if (n.nodeType === 1) BrandText.walk(n); }); } });
+      BrandText.obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    }
+  },
+};
 const Brand = {
-  data: { name: 'XDC Control', subtitle: 'X DELTA CORE', logo: null },
-  async load() { try { Brand.data = { ...await api('/branding', { force: true }), subtitle: 'X DELTA CORE' }; } catch { } Brand.apply(); },
+  data: { name: 'XDC Control', subtitle: 'X DELTA CORE', preset: '', logo: null, icon: null, favicon: null, wordmark: null },
+  async load() { try { Brand.data = await api('/branding', { force: true }); } catch { } Brand.apply(); },
   markup(name) { const [first, ...rest] = String(name).split(' '); return `${esc(first)}${rest.length ? ` <span>${esc(rest.join(' '))}</span>` : ''}`; },
+  /** Ícone da marca: o logótipo carregado, o da marca pronta ou o X original. */
+  mark(d = Brand.data) { const src = d.logo || d.icon; return src ? `<img src="${esc(src)}" alt="" class="${d.logo ? '' : 'x-mark tl-mark'}">` : XMARK; },
   apply() {
-    const d = Brand.data;
+    const d = Brand.data, wm = d.wordmark, own = d.subtitle === 'X DELTA CORE';
     $$('[data-brand-name]').forEach(el => el.innerHTML = Brand.markup(d.name));
     $$('[data-brand-sub]').forEach(el => { el.textContent = d.subtitle || ''; el.hidden = !d.subtitle; });
-    $$('[data-brand-logo]').forEach(el => { el.innerHTML = d.logo ? `<img src="${esc(d.logo)}" alt="">` : XMARK; el.classList.toggle('has-img', !!d.logo); });
-    if (App.page && Pages[App.page]) document.title = `${Pages[App.page].title} · ${d.name}`;
+    $$('[data-brand-logo]').forEach(el => { el.innerHTML = Brand.mark(d); el.classList.toggle('has-img', !!(d.logo || d.icon)); });
+    // logótipo completo (claro e escuro) no lugar do texto, quando a marca o tem
+    $$('[data-brand-wm]').forEach(el => { el.hidden = !wm; const imgs = $$('img', el); if (wm && imgs.length > 1) { imgs[0].src = wm.dark; imgs[1].src = wm.light; imgs[0].alt = imgs[1].alt = d.name; } });
+    $$('[data-brand-text]').forEach(el => { el.hidden = !!wm; });
+    // só a marca original liga ao site do autor
+    $$('.auth-logo, .brand .brand-site').forEach(a => { if (own) a.setAttribute('href', 'https://xdeltacore.com'); else a.removeAttribute('href'); });
+    $$('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => { const png = !!d.favicon; l.setAttribute('href', png ? (l.rel === 'icon' ? d.favicon : d.icon) : '/assets/favicon.svg'); if (l.rel === 'icon') l.setAttribute('type', png ? 'image/png' : 'image/svg+xml'); });
+    BrandText.on(d.name);
+    document.title = App.page && Pages[App.page] ? `${Pages[App.page].title} · ${d.name}` : d.name;
   },
 };
 
@@ -159,7 +193,7 @@ const SettingsTabs = {
       + setCard('Preferências', [
         setRow('Idioma · Language', 'Muda os textos do painel. A escolha fica guardada neste navegador.', I18n.picker()),
         setRow('Duração da sessão', 'Aplica-se a novos inícios de sessão.', `<select name="session_hours" aria-label="Duração da sessão">${[2, 4, 8, 12, 24].map(h => `<option value="${h}" ${g.session_hours === h ? 'selected' : ''}>${h} horas</option>`).join('')}</select>`),
-        setRow('Email para certificados HTTPS', 'Usado pelo Let’s Encrypt em subdomínios, APIs e domínios ligados.', `<input name="acme_email" type="email" aria-label="Email para certificados HTTPS" value="${esc(g.acme_email)}" placeholder="admin@xdeltacore.com">`),
+        setRow('Email para certificados HTTPS', 'Usado pelo Let’s Encrypt em subdomínios, APIs e domínios ligados.', `<input name="acme_email" type="email" aria-label="Email para certificados HTTPS" value="${esc(g.acme_email)}" placeholder="admin@exemplo.pt">`),
       ], H.btn('Guardar', 'general-save', 'check', 'primary'))
       + `</form>`
       + setCard('Monitorização', [
@@ -180,10 +214,12 @@ const SettingsTabs = {
         setRow('Animações de gráficos e transições', '', `<span class="set-value">${reduced ? 'Reduzidas (definição do sistema)' : 'Segue os efeitos visuais'}</span>`),
       ])
       + setCard('Marca do painel', [
-        `<div class="set-block brand-editor"><div class="brand-preview"><span class="brand-x ${b.logo ? 'has-img' : ''}">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : XMARK}</span><span class="brand-name"><b>${Brand.markup(b.name)}</b><small>${esc(b.subtitle || '')}</small></span></div></div>`,
-        setRow('Nome (barra lateral)', 'A primeira palavra fica a negrito, o resto na cor de acento.', `<form id="brand-form"><input name="name" maxlength="28" required aria-label="Nome (barra lateral)" value="${esc(b.name)}"></form>`),
+        `<div class="set-block brand-editor"><div class="brand-preview"><span class="brand-x ${b.logo || b.icon ? 'has-img' : ''}">${Brand.mark(b)}</span>${b.wordmark ? `<span class="brand-name"><img class="tl-wordmark tl-wm-dark" src="${esc(b.wordmark.dark)}" alt="${esc(b.name)}"><img class="tl-wordmark tl-wm-light" src="${esc(b.wordmark.light)}" alt="${esc(b.name)}"></span>` : `<span class="brand-name"><b>${Brand.markup(b.name)}</b><small>${esc(b.subtitle || '')}</small></span>`}</div></div>`,
+        setRow('Marca pronta', 'Aplica de uma vez o ícone, o logótipo completo (claro e escuro), o nome e o subtítulo. Podes ajustar tudo depois.', `<div class="row wrap">${H.btn('Aplicar a marca TechLab', 'brand-preset', 'sparkles', b.preset === 'techlab' ? '' : 'primary', 'data-preset="techlab"')}${b.preset || b.logo || b.name !== 'XDC Control' || b.subtitle !== 'X DELTA CORE' ? H.btn('Voltar à marca original', 'brand-preset', 'refresh', '', 'data-preset=""') : ''}</div>`),
+        setRow('Nome (barra lateral)', 'A primeira palavra fica a negrito, o resto na cor de acento. Substitui também o nome original nos textos do painel.', `<form id="brand-form"><input name="name" maxlength="28" required aria-label="Nome (barra lateral)" value="${esc(b.name)}"></form>`),
+        setRow('Subtítulo', 'Texto pequeno por baixo do nome. Deixa vazio para não mostrar nenhum.', `<input form="brand-form" name="subtitle" maxlength="32" aria-label="Subtítulo" placeholder="sem subtítulo" value="${esc(b.subtitle || '')}">`),
         setRow('Logótipo', 'PNG, SVG, WebP ou JPEG até 256 KB · quadrado, fundo transparente.', `<label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo-file" hidden></label>${b.logo ? H.btn('Repor o símbolo original', 'logo-remove', 'refresh') : ''}`),
-      ], H.btn('Repor predefinições', 'brand-reset', 'refresh') + H.btn('Guardar marca', 'brand-save', 'check', 'primary'), 'O nome e o logótipo aparecem na barra lateral, no ecrã de entrada e no título da página. O subtítulo X DELTA CORE é fixo.');
+      ], H.btn('Repor predefinições', 'brand-reset', 'refresh') + H.btn('Guardar marca', 'brand-save', 'check', 'primary'), 'O nome, o subtítulo e o logótipo aparecem na barra lateral, no ecrã de entrada, no título da página e no ecrã do monitor do servidor. O rodapé mantém sempre «© 2026 X DELTA CORE».');
   },
   aparenciaMount() {
     $$('#settings-body [data-mode]').forEach(b => b.onclick = () => { Theme.setMode(b.dataset.mode); App.rerender(); });
@@ -198,7 +234,7 @@ const SettingsTabs = {
     const s = await api('/screen', { force: true }), c = s.config;
     const opt = (list, cur, suffix = '') => list.map(v => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(v)}${suffix}</option>`).join('');
     const toggle = (name, on, label) => `<label class="check"><span class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span></span></span><span>${label}</span></label>`;
-    const VIEW_LABELS = [['main', 'Página 1: visão geral (tudo o que importa)'], ['details', 'Página 2: detalhes (núcleos, discos, containers, sessões…)']];
+    const VIEW_LABELS = [['main', 'Página 1: visão geral (tudo o que importa)'], ['details', 'Página 2: gráficos e detalhe (núcleos, internet, discos, containers, sessões…)'], ['traffic', 'Página 3: visitas aos sites, sensores e armazenamento (só com XDC_SCREEN_TRAFFIC no servidor)']];
     const status = s.online ? `${badge('ok', 'Em funcionamento')} <span class="muted">porta ${s.port}, só neste servidor</span>` : `${badge('warn', 'Sem resposta')} <span class="muted">no servidor: <code>sudo xdc-screen enable</code></span>`;
     const dev = s.device || {}, mons = (dev.monitors || []).map(m => `${esc(m.connector)} · ${esc(m.mode)}`).join(', ');
     const modeBadge = dev.mode === 'kiosk' ? badge('ok', 'Ecrã gráfico') : dev.mode === 'text' ? badge('warn', dev.forced_text ? 'Consola de texto (escolhida)' : 'Consola de texto') : badge('mute', 'Desativado');
@@ -210,7 +246,8 @@ const SettingsTabs = {
     ];
     return setCard('Estado', [
       ...device,
-      setRow('Serviço do ecrã', 'Corre no próprio servidor e mostra esta página em ecrã inteiro quando há um monitor ligado. Não aceita teclado nem rato.', status),
+      setRow('Serviço do ecrã', 'Corre no próprio servidor e mostra esta página em ecrã inteiro quando há um monitor ligado. Só reage ao rato ou ao teclado para mostrar o botão «Consola».', status),
+      ...(dev.service?.unstable ? [setRow('Estabilidade', `O serviço reiniciou ${dev.service.restarts} vezes e está ligado há ${Math.round((dev.service.uptime || 0) / 60)} min: o monitor pode piscar. Atualiza o painel ou usa «Reparar».`, badge('bad', 'A reiniciar'))] : []),
       setRow('Pré-visualizar', 'Abre o mesmo desenho num novo separador, com os dados reais.', `<a class="button" href="/assets/screen/index.html?src=/api/screen/status.json" target="_blank" rel="noopener">${icon('external')}Abrir pré-visualização</a>`),
     ]) + `<form id="screen-form" class="stack">`
       + setCard('Aspeto', [
@@ -412,7 +449,7 @@ Object.assign(ACTIONS, {
   fx: el => { XdcTheme.setEffects(el.dataset.v); App.rerender(); },
   'general-save': async () => { const f = $('#general-form').elements; await post('/settings/general', { acme_email: f.acme_email.value.trim(), session_hours: Number(f.session_hours.value) }); UI.toast('Preferências guardadas.', { type: 'success' }); },
   'screen-save': async () => {
-    const f = $('#screen-form').elements, views = ['main', 'details'].filter(v => f['view_' + v].checked);
+    const f = $('#screen-form').elements, views = ['main', 'details', 'traffic'].filter(v => f['view_' + v].checked);
     if (!views.length) { UI.toast('Escolhe pelo menos uma página.', { type: 'warning' }); return; }
     const body = { lang: f.lang.value, views, rotate: Number(f.rotate.value), page: Number(f.page.value), margin: Number(f.margin.value), shift: f.shift.checked, mask_ips: f.mask_ips.checked, dim_enabled: f.dim_enabled.checked, dim_from: f.dim_from.value || '22:00', dim_to: f.dim_to.value || '07:00', dim_level: Number(f.dim_level.value) };
     if (!f.theme.disabled) body.theme = f.theme.value;
@@ -420,8 +457,9 @@ Object.assign(ACTIONS, {
   },
   'screen-repair': () => operation({ title: 'Instalar ou reparar o ecrã gráfico', icon: 'download', confirmLabel: 'Instalar', message: 'Instala o Chromium e o cage (se faltarem), atualiza o serviço do ecrã e reinicia-o. O monitor pode piscar uns segundos.', request: () => post('/screen/repair') }),
   'screen-reset': async () => { try { await post('/screen', {}); UI.toast('Predefinições repostas.', { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); } },
-  'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
-  'brand-reset': async () => { Brand.data = await post('/branding', { name: 'XDC Control' }); Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); App.rerender(); },
+  'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim(), subtitle: (f.elements.subtitle?.value ?? $('[name=subtitle]')?.value ?? '').trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
+  'brand-preset': async el => { Brand.data = await post('/branding/preset', { preset: el.dataset.preset || '' }); Brand.apply(); UI.toast(el.dataset.preset ? 'Marca aplicada.' : 'Marca original reposta.', { type: 'success' }); App.rerender(); },
+  'brand-reset': async () => { Brand.data = await post('/branding/preset', { preset: '' }); Brand.apply(); App.rerender(); },
   'logo-remove': async () => { Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo reposto.', { type: 'success' }); App.rerender(); },
   'password-save': async () => {
     const f = $('#password-form');

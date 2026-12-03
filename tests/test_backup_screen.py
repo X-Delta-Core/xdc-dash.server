@@ -576,6 +576,15 @@ class KioskTests(unittest.TestCase):
         self.assertIn('over >= 2', script)                          # e só atua depois de duas medições seguidas
         self.assertIn('Translate,TranslateUI', script)
         self.assertNotIn('MAX_MB:-700', script)
+        # a consola nunca aparece por si só: o getty do tty fica mascarado (o logind arrancava-o ao mudar de terminal e o systemd parava o ecrã)
+        self.assertIn('systemctl mask --now "getty@tty$vt.service"', script)
+        self.assertIn('systemctl unmask getty@tty1.service getty@tty11.service', script)       # desativar o ecrã devolve o login
+        self.assertIn('ExecStopPost=+/usr/local/bin/xdc-screen blank', script)                 # entre dois arranques o monitor fica preto, sem texto
+        self.assertIn('\n    blank)', script)
+        # a causa dos reinícios a cada ~90 s: com «set -euo pipefail», ler o smaps_rollup de processos alheios (acesso negado) fazia sair o serviço no primeiro controlo
+        self.assertNotIn('cat /proc/[0-9]*/smaps_rollup', script)
+        self.assertIn('set +e', script.split('kiosk_run() {', 1)[1])
+        self.assertIn('|| true; done', script)
         for command in ('console)', 'return)'):
             self.assertIn('\n    ' + command, script)
         page = (screen.KIOSK_WEB / 'screen' / 'index.html').read_text(encoding='utf-8')
@@ -584,6 +593,24 @@ class KioskTests(unittest.TestCase):
         css = (screen.KIOSK_WEB / 'screen' / 'screen.css').read_text(encoding='utf-8')
         self.assertIn('cursor: none !important', css)
         self.assertIn('opacity: 0; pointer-events: none', css)       # o botão «Consola» só aparece quando se mexe no rato ou no teclado
+
+    def test_unstable_screen_service_is_reported(self):
+        def fake(restarts, entered):
+            def run(args, **kw):
+                return type('R', (), {'stdout': f'ActiveState=active\nNRestarts={restarts}\nActiveEnterTimestampMonotonic={entered}\n'})()
+            return run
+        uptime = Path(tempfile.mkdtemp()) / 'uptime'
+        uptime.write_text('1000.5 900.0\n')
+        real = Path.read_text
+        with patch.object(screen.os, 'name', 'posix'), patch.object(screen.shutil, 'which', lambda name: '/bin/systemctl'), \
+                patch.object(Path, 'read_text', lambda self, *a, **k: uptime.read_text() if str(self) == '/proc/uptime' else real(self, *a, **k)):
+            with patch.object(screen.subprocess, 'run', fake(12, 900_000_000)):      # ligado há 100 s depois de 12 reinícios
+                state = screen.service_state()
+            self.assertEqual((state['restarts'], state['unstable']), (12, True))
+            with patch.object(screen.subprocess, 'run', fake(12, 10_000_000)):       # ligado há ~16 min: já estabilizou
+                self.assertFalse(screen.service_state()['unstable'])
+            with patch.object(screen.subprocess, 'run', fake(1, 900_000_000)):
+                self.assertFalse(screen.service_state()['unstable'])
 
     def test_page_never_uses_inline_handlers_or_innerhtml(self):
         for name in ('index.html', 'screen.js', 'screen.css'):
