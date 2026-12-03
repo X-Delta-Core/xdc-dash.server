@@ -127,11 +127,35 @@ class AccountsApiTests(unittest.TestCase):
         self.assertEqual(self.login('doisfatores', 'palavra-passe-2fa-1234')[1].status_code, 200)
         self.client.delete(f'/api/users/{uid}', headers=self.headers)
 
-    def test_branding_subtitle_is_locked(self):
-        r = self.client.post('/api/branding', json={'name': 'Meu Painel', 'subtitle': 'OUTRO'}, headers=self.headers)
-        self.assertEqual(r.json()['subtitle'], 'X DELTA CORE')
-        self.assertEqual(r.json()['name'], 'Meu Painel')
-        self.client.post('/api/branding', json={'name': 'XDC Control'}, headers=self.headers)
+    def test_branding_name_and_subtitle_are_editable_and_the_footer_rights_stay(self):
+        r = self.client.post('/api/branding', json={'name': 'Meu Painel', 'subtitle': 'OUTRO'}, headers=self.headers).json()
+        self.assertEqual((r['name'], r['subtitle']), ('Meu Painel', 'OUTRO'))
+        r = self.client.post('/api/branding', json={'name': 'Meu Painel', 'subtitle': ''}, headers=self.headers).json()
+        self.assertEqual(r['subtitle'], '')                               # sem subtítulo
+        r = self.client.post('/api/branding', json={'name': 'Outro Nome'}, headers=self.headers).json()
+        self.assertEqual((r['name'], r['subtitle']), ('Outro Nome', ''))  # sem subtítulo no pedido: não se mexe
+        html = (Path(__file__).resolve().parent.parent / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('© 2026 <a class="brand-site" href="https://xdeltacore.com" target="_blank" rel="noopener noreferrer">X DELTA CORE</a>', html)   # o rodapé dos direitos é fixo
+        self.client.post('/api/branding/preset', json={'preset': ''}, headers=self.headers)
+
+    def test_techlab_brand_preset_applies_name_icon_wordmark_and_can_be_undone(self):
+        r = self.client.post('/api/branding/preset', json={'preset': 'techlab'}, headers=self.headers).json()
+        self.assertEqual((r['name'], r['subtitle'], r['preset']), ('TechLab', '', 'techlab'))
+        self.assertEqual(r['icon'], '/assets/brand/tl-icon.png')
+        self.assertEqual(r['wordmark'], {'dark': '/assets/brand/techlab-dark.png', 'light': '/assets/brand/techlab-light.png'})
+        root = Path(__file__).resolve().parent.parent / 'web' / 'brand'
+        for name in ('tl-icon.png', 'tl-icon-64.png', 'techlab-dark.png', 'techlab-light.png'):
+            self.assertTrue((root / name).read_bytes().startswith(b'\x89PNG'), name)                # as imagens existem e são PNG
+        self.assertEqual(self.client.get('/assets/brand/techlab-dark.png').status_code, 200)
+        from server import accounts, screen
+        brand = screen.current_brand()                                                              # o ecrã do monitor serve as mesmas imagens
+        self.assertEqual((brand['name'], brand['subtitle'], brand['icon'], brand['wordmark']['dark']), ('TechLab', '', '/brand/tl-icon.png', '/brand/techlab-dark.png'))
+        for route in ('/brand/tl-icon.png', '/brand/techlab-dark.png', '/brand/techlab-light.png', '/brand/tl-icon-64.png'):
+            self.assertIn(route, screen.KIOSK_ROUTES)
+        self.assertIn('issuer=TechLab', accounts.otpauth_uri('ana', 'ABC'))                          # o autenticador e os alertas usam o nome da marca
+        self.assertEqual(self.client.post('/api/branding/preset', json={'preset': 'nao-existe'}, headers=self.headers).status_code, 400)
+        r = self.client.post('/api/branding/preset', json={'preset': ''}, headers=self.headers).json()
+        self.assertEqual((r['name'], r['subtitle'], r['preset'], r['wordmark']), ('XDC Control', 'X DELTA CORE', '', None))
 
 
 class FirewalldTests(unittest.TestCase):

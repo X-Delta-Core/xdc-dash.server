@@ -141,11 +141,14 @@ kiosk_run() {
     local pid=$! age used over=0 limit=${XDC_KIOSK_MAX_MB:-1200}
     trap 'kill "$pid" 2>/dev/null' TERM INT
     # Vigia: a página pede dados de 2 em 2 s. Se deixar de pedir (navegador bloqueado), reinicia-se só o navegador.
+    set +e      # a partir daqui nada do vigia pode terminar o serviço
     sleep 90
     while kill -0 "$pid" 2>/dev/null; do
         # Memória real do navegador (PSS: sem contar duas vezes o que os processos partilham). Só reinicia depois de DUAS medições seguidas acima do limite
         # (o Chromium tem picos curtos); 0 desliga o limite.
-        used=$(cat /proc/[0-9]*/smaps_rollup 2>/dev/null | awk '/^Pss:/ {s += $2} END {print int(s / 1024)}')
+        # (o vigia nunca pode derrubar o ecrã: com «set -e» e «pipefail» um ficheiro que desaparece a meio fazia sair o serviço ao fim de 90 s)
+        used=$({ for pid in $(pgrep -u "$(id -u)" 2>/dev/null); do cat "/proc/$pid/smaps_rollup" 2>/dev/null || true; done; } | awk '/^Pss:/ {s += $2} END {print int(s / 1024)}') || used=0
+        used=${used:-0}
         if [[ $limit -gt 0 && ${used:-0} -gt $limit ]]; then over=$((over + 1)); else over=0; fi
         if (( over >= 2 )); then
             echo "The browser uses ${used} MB (limit ${limit}): restarting it." >&2
@@ -198,6 +201,8 @@ write_kiosk_unit() {  # $1 = número do tty
         echo "WorkingDirectory=$KIOSK_HOME"
         echo "Environment=HOME=$KIOSK_HOME XDC_SCREEN_PORT=$PORT"
         echo 'ExecStartPre=+/bin/sh -c "dmesg --console-level 1 || true"'
+        echo 'ExecStartPre=+/usr/local/bin/xdc-screen blank'
+        echo 'ExecStopPost=+/usr/local/bin/xdc-screen blank'
         echo '# o início é sempre aqui: o script espera pelo monitor e pela página antes de abrir o navegador'
         echo 'ExecStart=/usr/local/bin/xdc-screen kiosk-run'
         printf 'StandardInput=tty\nStandardOutput=journal\nStandardError=journal\nTTYPath=/dev/tty%s\nTTYReset=yes\nTTYVHangup=yes\nTTYVTDisallocate=yes\nUtmpIdentifier=tty%s\nUtmpMode=user\n' "$1" "$1"
@@ -338,7 +343,8 @@ DESKTOP
         rm -f "$AUTOSTART"
         write_data_unit
         write_kiosk_unit "$vt"
-        systemctl disable --now "getty@tty$vt.service" >/dev/null 2>&1 || true
+        # o getty do tty fica mascarado: se algo o arrancasse (o logind faz-o ao mudar de terminal virtual) o systemd parava o ecrã e aparecia a consola
+        systemctl mask --now "getty@tty$vt.service" >/dev/null 2>&1 || true
         systemctl daemon-reload
         systemctl enable xdc-screen-data.service xdc-screen.service >/dev/null 2>&1
         systemctl restart xdc-screen-data.service
@@ -349,9 +355,14 @@ DESKTOP
         root_only
         remove_all
         systemctl daemon-reload
+        systemctl unmask getty@tty1.service getty@tty11.service >/dev/null 2>&1 || true
         systemctl enable --now getty@tty1.service >/dev/null 2>&1 || true
         echo 'Status screen disabled; tty1 shows the login prompt again.' ;;
     browser-loop) browser_loop ;;
+    blank)
+        # terminal a preto, sem cursor nem texto: entre dois arranques do ecrã o monitor nunca mostra a consola
+        vt=$(sed -n 's#^TTYPath=/dev/tty##p' "$UNIT" 2>/dev/null | head -n1); vt=${vt:-1}
+        printf '\033[30;40m\033[2J\033[H\033[?25l' > "/dev/tty$vt" 2>/dev/null || true ;;
     console)
         # Botão «Consola» do ecrã: para quem liga um teclado ao servidor. Volta sozinho ao ecrã de estado ao fim de XDC_CONSOLE_MINUTES (15).
         root_only
@@ -362,6 +373,7 @@ DESKTOP
         systemctl stop xdc-screen-return.timer >/dev/null 2>&1 || true
         systemd-run --quiet --collect --unit=xdc-screen-return --on-active="${minutes}m" /usr/local/bin/xdc-screen return >/dev/null 2>&1 || true
         systemctl stop xdc-screen.service >/dev/null 2>&1 || true
+        systemctl unmask "getty@tty$vt.service" >/dev/null 2>&1 || true
         systemctl start "getty@tty$vt.service" >/dev/null 2>&1 || true
         chvt "$vt" >/dev/null 2>&1 || true
         echo "Console on tty$vt for $minutes minutes." ;;
@@ -371,6 +383,7 @@ DESKTOP
         systemctl stop xdc-screen-return.timer >/dev/null 2>&1 || true
         rm -f /run/issue.d/xdc-screen.issue
         systemctl stop "getty@tty$vt.service" >/dev/null 2>&1 || true
+        systemctl mask "getty@tty$vt.service" >/dev/null 2>&1 || true
         systemctl start xdc-screen.service
         echo 'Status screen restored.' ;;
     status) systemctl status xdc-screen-data.service xdc-screen.service --no-pager || true ;;

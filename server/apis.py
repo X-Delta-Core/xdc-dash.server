@@ -105,7 +105,7 @@ def browse_roots():
     else:
         sandbox = store.DATA / 'sandbox'
         if not sandbox.exists():
-            for d in ['apis/encomendas/src', 'apis/faturacao', 'www/xdeltacore.com/public_html', 'projetos']:
+            for d in ['apis/encomendas/src', 'apis/faturacao', 'www/exemplo.pt/public_html', 'projetos']:
                 (sandbox / d).mkdir(parents=True, exist_ok=True)
             (sandbox / 'apis' / 'encomendas' / 'package.json').write_text('{"name":"encomendas","scripts":{"start":"node src/index.js"}}')
             (sandbox / 'apis' / 'faturacao' / 'requirements.txt').write_text('fastapi\nuvicorn\n')

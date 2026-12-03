@@ -55,6 +55,11 @@ class AlertsIn(BaseModel):
     telegram: TelegramIn = TelegramIn()
 
 
+def _brand():
+    from . import panel
+    return panel.brand_name()
+
+
 def send_email(subject, body, cfg=None):
     cfg = cfg or config()
     e = cfg['email']
@@ -131,7 +136,7 @@ def evaluate_once():
         return 0
     host = __import__('socket').gethostname()
     body = '\n\n'.join(f"[{i['level'].upper()}] {i['title']}\n{i['detail']}" for i in due)
-    results = dispatch(f'XDC Control · {host}: {len(due)} alerta(s)', body, cfg)
+    results = dispatch(f'{_brand()} · {host}: {len(due)} alerta(s)', body, cfg)
     now = time.time()
     if any(err is None for err in results.values()):
         sent.update({i['id']: now for i in due})
@@ -174,9 +179,9 @@ def alerts_test(data: TestIn):
     cfg = config()
     try:
         if data.channel == 'email':
-            send_email('XDC Control · teste de alerta', 'Este é um email de teste. Os alertas do servidor chegam a este endereço.', cfg)
+            send_email(f'{_brand()} · teste de alerta', 'Este é um email de teste. Os alertas do servidor chegam a este endereço.', cfg)
         elif data.channel == 'telegram':
-            send_telegram('XDC Control · teste de alerta\n\nOs alertas do servidor chegam a este chat.', cfg)
+            send_telegram(f'{_brand()} · teste de alerta\n\nOs alertas do servidor chegam a este chat.', cfg)
         else:
             raise HTTPException(400, 'Canal inválido.')
     except ValueError as exc:

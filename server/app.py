@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -20,12 +21,12 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import accounts, deploy, provenance, store, system
+from . import accounts, cfaccess, deploy, provenance, store, system
 
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.8'
+VERSION = '0.8.9'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -151,6 +152,18 @@ async def static_heal():
         logging.exception('Falha ao acertar os sites publicados')
 
 
+async def netquality_loop():
+    """De minuto a minuto mede a latência até à internet e, de 6 em 6 horas, a velocidade (Visão geral, Rede e ecrã do monitor)."""
+    from . import netquality
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await asyncio.to_thread(netquality.tick)
+        except Exception:
+            pass
+        await asyncio.sleep(60)
+
+
 async def warmer():
     """Mantém quentes as leituras lentas que a Visão geral pede (serviços, alertas, firewall, atualizações):
     quando abres o painel já estão prontas, em vez de esperares pelos comandos do sistema."""
@@ -174,7 +187,7 @@ async def lifespan(app):
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
-    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal())]
+    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal()), asyncio.create_task(netquality_loop())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
     await asyncio.to_thread(system.host)
@@ -243,7 +256,8 @@ def asset_build():
 async def security(request: Request, call_next):
     path = request.url.path
     peer = request.client.host if request.client else ''
-    if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/'):
+    if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/') \
+            and not (await asyncio.to_thread(cfaccess.username_for, request.headers, request.cookies))[0]:   # login Cloudflare Access válido também serve
         if path.startswith('/api/'):
             return JSONResponse({'detail': TUNNEL_HELP, 'tunnel_required': True}, status_code=403)
         from fastapi.responses import HTMLResponse
@@ -264,8 +278,9 @@ async def security(request: Request, call_next):
     if path.startswith('/api/') and request.method not in {'GET', 'HEAD', 'OPTIONS'} and not path.startswith('/api/hooks/'):
         origin = request.headers.get('origin')
         configured = os.environ.get('XDC_ORIGIN')
-        allowed = configured or str(request.base_url).rstrip('/')
-        if origin and origin != allowed:
+        # XDC_ORIGIN pode ter vários endereços separados por vírgula (p.ex. o domínio público e o túnel SSH em http://127.0.0.1:8095)
+        allowed = {o.strip().rstrip('/') for o in configured.split(',') if o.strip()} if configured else {str(request.base_url).rstrip('/')}
+        if origin and origin not in allowed:
             return JSONResponse({'detail': 'Origem não autorizada.'}, status_code=403)
     response = await call_next(request)
     response.headers.update({'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin'})
@@ -343,8 +358,21 @@ def auth_status(request: Request):
     token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
     sessions = store.query('SELECT csrf FROM sessions WHERE token=? AND expires>?', (token, time.time()))
     peer = request.client.host if request.client else ''
-    return {'setup_required': not bool(store.query('SELECT id FROM users')), 'authenticated': bool(sessions), 'csrf': sessions[0]['csrf'] if sessions else None,
-            'via_tunnel': is_loopback(peer), 'secure': request.url.scheme == 'https' or is_loopback(peer), 'tunnel_only': tunnel_only(), 'lang': default_language()}
+    status = {'setup_required': not bool(store.query('SELECT id FROM users')), 'authenticated': bool(sessions), 'csrf': sessions[0]['csrf'] if sessions else None,
+              'via_tunnel': is_loopback(peer), 'secure': request.url.scheme == 'https' or is_loopback(peer), 'tunnel_only': tunnel_only(), 'lang': default_language()}
+    if not sessions:
+        # Cloudflare Access: quem já passou o login da Cloudflare entra sem a palavra-passe do painel
+        username, email = cfaccess.username_for(request.headers, request.cookies)
+        users = store.query('SELECT id, username FROM users WHERE username=?', (username,)) if username else []
+        if users:
+            store.execute('UPDATE users SET last_login=? WHERE id=?', (time.time(), users[0]['id']))
+            store.audit('session.login', f'{peer} (Cloudflare Access: {email})', actor=users[0]['username'])
+            issued = session_response(request, users[0]['id'])
+            csrf = json.loads(issued.body)['csrf']
+            response = JSONResponse({**status, 'authenticated': True, 'csrf': csrf, 'sso': 'cloudflare'})
+            response.headers.append('set-cookie', issued.headers['set-cookie'])
+            return response
+    return status
 
 
 @app.post('/api/auth/setup')
@@ -1075,8 +1103,8 @@ def logs(service: str = 'nginx'):
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
 from . import adopt, alerts, backupconnect, backups, backupsets, catalog, containers, dbexplorer, dbusers, files, fwaccess, githublink, hardware, netsec, ops, routing, snapshots, terminal  # noqa: E402
-from . import cfmanage, cfsecurity, discovery, links, projectdb, tunnel  # noqa: E402
-for module in (cfmanage, cfsecurity, links, projectdb, tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
+from . import cfmanage, cfsecurity, discovery, links, netquality, projectdb, tunnel  # noqa: E402
+for module in (netquality, cfmanage, cfsecurity, links, projectdb, tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
@@ -1090,3 +1118,29 @@ def index():
 
 
 app.add_middleware(Compress)
+
+
+class TrustedProxy:
+    """XDC_TRUSTED_PROXY=cloudflare: o painel está atrás de um Cloudflare Tunnel (cloudflared na própria máquina).
+    Sem isto todos os pedidos da internet chegariam de 127.0.0.1: passariam por «túnel SSH», partilhariam o limite de
+    tentativas de login e a auditoria registaria 127.0.0.1. Só se confia no cabeçalho quando a ligação vem desta máquina."""
+    HEADER = b'cf-connecting-ip'
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] in ('http', 'websocket') and os.environ.get('XDC_TRUSTED_PROXY', '').lower() == 'cloudflare':
+            client = scope.get('client')
+            if client and is_loopback(client[0]):
+                real = next((v.decode('latin-1').strip() for k, v in scope.get('headers') or [] if k == self.HEADER), '')
+                try:
+                    real = str(ipaddress.ip_address(real))
+                except ValueError:
+                    real = ''
+                if real:
+                    scope = {**scope, 'client': (real, client[1])}
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(TrustedProxy)

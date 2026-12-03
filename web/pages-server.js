@@ -15,7 +15,9 @@ const scalePct = t => Math.max(0, Math.min(100, (t - 20) / 80 * 100));
 
 ServerLoad.temperatura = () => api('/temperatures', { force: true });
 /* quem mais pesa: CPU, memória, disco e rede mostram a lista por aplicação */
-for (const tab of ['cpu', 'memoria', 'armazenamento', 'rede']) ServerLoad[tab] = () => api('/consumers', { force: true });
+for (const tab of ['cpu', 'memoria', 'armazenamento']) ServerLoad[tab] = () => api('/consumers', { force: true });
+// Rede: quem tem mais ligações e a qualidade real da internet (velocidade, latência, capacidade)
+ServerLoad.rede = () => Promise.all([api('/consumers', { force: true }), api('/netquality', { force: true }).catch(() => null)]).then(([k, netq]) => ({ ...k, netq }));
 ServerLoad.hardware = force => api('/hardware' + (force ? '?force=true' : ''), { force: true });
 ServerLoad.ajustes = () => api('/tuning', { force: true });
 

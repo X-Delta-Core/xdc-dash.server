@@ -23,7 +23,7 @@ router = APIRouter(prefix='/api')
 ROLES = ('admin', 'operator', 'viewer')
 # Caminhos que só um administrador pode alterar (pedidos de escrita).
 ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/api/users', '/api/settings', '/api/branding', '/api/screen', '/api/panel', '/api/git/credentials', '/api/git/oauth', '/api/cloudflare', '/api/tunnel', '/api/projectdb', '/api/runtimes',
-              '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/proxy/', '/api/tuning')
+              '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/proxy/', '/api/tuning', '/api/netquality')
 # Áreas que nem sequer se podem ler sem ser administrador (consola e ficheiros do servidor).
 ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots', '/api/audit/export')
 # Escritas permitidas a qualquer função autenticada (a sua própria sessão e 2FA).
@@ -62,7 +62,10 @@ def new_secret():
     return base64.b32encode(secrets.token_bytes(20)).decode().rstrip('=')
 
 
-def otpauth_uri(username, secret, issuer='XDC Control'):
+def otpauth_uri(username, secret, issuer=None):
+    if issuer is None:
+        from . import panel
+        issuer = panel.brand_name()
     label = urllib.parse.quote(f'{issuer}:{username}')
     return f'otpauth://totp/{label}?secret={secret}&issuer={urllib.parse.quote(issuer)}&algorithm=SHA1&digits=6&period=30'
 

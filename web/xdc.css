@@ -941,3 +941,14 @@ table.db-data tbody tr.clickable:hover td { background:rgba(127,127,127,.13); }
 .cons-row .cons-name small { font-size: 11.5px; }
 .cons-row .num { font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .cons-row .bar { grid-column: 1 / -1; height: 5px; }
+
+/* Marcas prontas (ex.: TechLab): ícone no lugar do X e logótipo completo (branco nos temas escuros, preto no claro) */
+[data-brand-text]:not([hidden]) { display: contents; }
+.brand-x .tl-mark { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+.tl-wordmark { display: block; width: auto; max-width: 100%; }
+.tl-wm-light { display: none; }
+:root.t-claro .tl-wm-dark { display: none; }
+:root.t-claro .tl-wm-light { display: block; }
+.auth-logo-name .tl-wordmark { height: 40px; }
+.brand-preview .tl-wordmark { height: 28px; }
+.tour-logo { overflow: hidden; } .tour-logo .tl-mark { width: 100%; height: 100%; object-fit: cover; display: block; }

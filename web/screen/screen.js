@@ -27,6 +27,7 @@
     bk_off: ['Auto backups are OFF', 'Backup automático OFF', 'Copia automática OFF', 'Sauvegarde auto OFF', 'Auto-Backup AUS'], bk_never: ['No backup made yet', 'Sem backups feitos', 'Aún sin copias', 'Aucune sauvegarde', 'Noch kein Backup'],
     bk_last: ['Last backup', 'Último backup', 'Última copia', 'Dernière sauvegarde', 'Letztes Backup'], bk_next: ['Next backup', 'Próximo backup', 'Próxima copia', 'Prochaine sauvegarde', 'Nächstes Backup'],
     bk_failed: ['Last backup FAILED', 'O último backup FALHOU', 'La última copia FALLÓ', 'La dernière sauvegarde a ÉCHOUÉ', 'Letztes Backup FEHLGESCHLAGEN'],
+    bk_absent: ['not connected', 'não ligado', 'no conectado', 'non connecté', 'nicht verbunden'],
     bk_old: ['Backups are overdue', 'Há backups em atraso', 'Copias atrasadas', 'Sauvegardes en retard', 'Backups überfällig'],
     bk_local: ['Copy only on this server: add another disk or cloud.', 'Só há cópia neste servidor: junta outro disco ou a nuvem.', 'Solo hay copia en este servidor: añade otro disco o la nube.', 'Copie uniquement sur ce serveur : ajoutez un disque ou le cloud.', 'Kopie nur auf diesem Server: weitere Platte oder Cloud hinzufügen.'],
     ago: ['{} ago', 'há {}', 'hace {}', 'il y a {}', 'vor {}'],
@@ -60,12 +61,39 @@
     inc_svc: ['service failed', 'serviço com falha', 'servicio con fallo', 'service en échec', 'Dienst ausgefallen'], inc_net: ['No internet connection', 'Sem ligação à internet', 'Sin conexión a internet', 'Pas de connexion internet', 'Keine Internetverbindung'],
     console: ['Console', 'Consola', 'Consola', 'Console', 'Konsole'], console_ask: ['Press again to open the console', 'Carrega outra vez para abrir a consola', 'Pulsa otra vez para abrir la consola', 'Appuyez encore pour ouvrir la console', 'Nochmal drücken, um die Konsole zu öffnen'],
     console_wait: ['Opening the console…', 'A abrir a consola…', 'Abriendo la consola…', 'Ouverture de la console…', 'Konsole wird geöffnet…'],
+    net_live: ['Network now', 'Rede agora', 'Red ahora', 'Réseau', 'Netzwerk jetzt'], inet: ['Internet', 'Internet', 'Internet', 'Internet', 'Internet'],
+    link_t: ['Internet quality', 'Qualidade da internet', 'Calidad de internet', 'Qualité internet', 'Internetqualität'],
+    g_excellent: ['Excellent', 'Excelente', 'Excelente', 'Excellente', 'Ausgezeichnet'], g_good: ['Good', 'Boa', 'Buena', 'Bonne', 'Gut'],
+    g_fair: ['Fair', 'Razoável', 'Regular', 'Moyenne', 'Mäßig'], g_poor: ['Poor', 'Fraca', 'Débil', 'Faible', 'Schwach'], g_offline: ['Offline', 'Sem ligação', 'Sin conexión', 'Hors ligne', 'Offline'],
+    dl: ['Download', 'Descarga', 'Descarga', 'Téléchargement', 'Download'], ul: ['Upload', 'Envio', 'Envío', 'Envoi', 'Upload'], latency: ['Latency', 'Latência', 'Latencia', 'Latence', 'Latenz'],
+    jitter: ['jitter', 'variação', 'variación', 'gigue', 'Jitter'], loss: ['Packet loss', 'Perda de pacotes', 'Pérdida de paquetes', 'Perte de paquets', 'Paketverlust'],
+    conn: ['Connection', 'Ligação', 'Conexión', 'Connexion', 'Verbindung'], wifi: ['Wi-Fi', 'Wi-Fi', 'Wi-Fi', 'Wi-Fi', 'WLAN'], cable: ['Cable', 'Cabo', 'Cable', 'Câble', 'Kabel'],
+    capacity: ['Capacity', 'Capacidade', 'Capacidad', 'Capacité', 'Kapazität'], visitors_min: ['visitors/min', 'visitantes/min', 'visitantes/min', 'visiteurs/min', 'Besucher/Min.'],
+    no_speed: ['Speed test pending…', 'Teste de velocidade por fazer…', 'Prueba de velocidad pendiente…', 'Test de débit à venir…', 'Geschwindigkeitstest steht aus…'],
+    tested: ['tested', 'testado', 'probado', 'testé', 'getestet'], testing: ['testing…', 'a testar…', 'probando…', 'test en cours…', 'Test läuft…'],
+    hist_t: ['CPU and memory', 'CPU e memória', 'CPU y memoria', 'CPU et mémoire', 'CPU und Speicher'], last_min: ['last minutes', 'últimos minutos', 'últimos minutos', 'dernières minutes', 'letzte Minuten'],
+    traffic_t: ['Network traffic', 'Tráfego de rede', 'Tráfico de red', 'Trafic réseau', 'Netzwerkverkehr'], inet_t: ['Latency to the internet', 'Latência até à internet', 'Latencia a internet', 'Latence vers internet', 'Latenz zum Internet'],
+    speed_t: ['Speed tests (Mb/s)', 'Testes de velocidade (Mb/s)', 'Pruebas de velocidad (Mb/s)', 'Tests de débit (Mb/s)', 'Geschwindigkeitstests (Mb/s)'],
+    hw_t: ['Machine', 'Máquina', 'Máquina', 'Machine', 'Maschine'], kernel: ['Kernel', 'Kernel', 'Kernel', 'Noyau', 'Kernel'], cpu_model: ['Processor', 'Processador', 'Procesador', 'Processeur', 'Prozessor'],
+    memory_t: ['Memory', 'Memória', 'Memoria', 'Mémoire', 'Speicher'], address: ['Address', 'Endereço', 'Dirección', 'Adresse', 'Adresse'], resp: ['response', 'resposta', 'respuesta', 'réponse', 'Antwort'],
+    sensors: ['Sensors', 'Sensores', 'Sensores', 'Capteurs', 'Sensoren'], visits_t: ['Website visits', 'Visitas aos sites', 'Visitas a los sitios', 'Visites des sites', 'Website-Besuche'],
+    visitors: ['Visitors', 'Visitantes', 'Visitantes', 'Visiteurs', 'Besucher'], pages: ['Page views', 'Páginas vistas', 'Páginas vistas', 'Pages vues', 'Seitenaufrufe'],
+    requests: ['Requests', 'Pedidos', 'Peticiones', 'Requêtes', 'Anfragen'], topsites: ['Most visited sites', 'Sites mais visitados', 'Sitios más visitados', 'Sites les plus visités', 'Meistbesuchte Websites'],
+    security24: ['Security · 24 h', 'Segurança · 24 h', 'Seguridad · 24 h', 'Sécurité · 24 h', 'Sicherheit · 24 h'], storage: ['Storage', 'Armazenamento', 'Almacenamiento', 'Stockage', 'Speicher'],
+    v_traffic: ['Visits', 'Visitas', 'Visitas', 'Visites', 'Besuche'], fw_events: ['Firewall blocks', 'Bloqueios da firewall', 'Bloqueos del cortafuegos', 'Blocages du pare-feu', 'Firewall-Blockaden'],
+    bans24: ['IPs banned (24 h)', 'IPs banidos (24 h)', 'IP bloqueadas (24 h)', 'IP bannies (24 h)', 'Gesperrte IPs (24 h)'], banned_now: ['Banned now', 'Banidos agora', 'Bloqueadas ahora', 'Bannies maintenant', 'Jetzt gesperrt'],
+    mail_queue: ['Mail queue', 'Fila de e-mail', 'Cola de correo', 'File de courriels', 'Mail-Warteschlange'], nas: ['NAS', 'NAS', 'NAS', 'NAS', 'NAS'],
+    not_mounted: ['not connected', 'não ligado', 'no conectado', 'non connecté', 'nicht verbunden'], smart: ['Disk health (SMART)', 'Saúde do disco (SMART)', 'Salud del disco (SMART)', 'Santé du disque (SMART)', 'Festplattenzustand (SMART)'],
+    smart_ok: ['OK', 'OK', 'OK', 'OK', 'OK'], smart_bad: ['FAILING', 'COM FALHA', 'CON FALLOS', 'DÉFAILLANT', 'FEHLERHAFT'], pending: ['Pending sectors', 'Setores pendentes', 'Sectores pendientes', 'Secteurs en attente', 'Ausstehende Sektoren'],
+    reallocated: ['Reallocated sectors', 'Setores realocados', 'Sectores reasignados', 'Secteurs réalloués', 'Neu zugewiesene Sektoren'], fan: ['Fan', 'Ventoinha', 'Ventilador', 'Ventilateur', 'Lüfter'],
+    no_sensors: ['No sensors available', 'Sem sensores disponíveis', 'Sin sensores disponibles', 'Aucun capteur disponible', 'Keine Sensoren verfügbar'],
+    no_traffic: ['No visit data yet', 'Ainda sem dados de visitas', 'Aún sin datos de visitas', 'Pas encore de données de visites', 'Noch keine Besuchsdaten'], last24: ['last 24 h', 'últimas 24 h', 'últimas 24 h', 'dernières 24 h', 'letzte 24 h'],
     inc_more: ['more incidents', 'incidentes a mais', 'incidentes más', 'incidents de plus', 'weitere Vorfälle'],
   };
   const LANG_INDEX = { en: 0, pt: 1, 'pt-br': 1, es: 2, fr: 3, de: 4 };
-  const BR = { running: 'rodando', y_reboot: 'Reinicialização pendente', bk_local: 'Só há cópia neste servidor: adicione outro disco ou a nuvem.', waiting: 'Aguardando a primeira leitura…', no_logins: 'Ninguém logado.', logins: 'Usuários logados' };
+  const BR = { fan: 'Ventilador', console: 'Terminal', console_ask: 'Pressione de novo para abrir o terminal', console_wait: 'Abrindo o terminal…', nas: 'NAS', not_mounted: 'não conectado', pending: 'Setores pendentes', reallocated: 'Setores realocados', running: 'rodando', y_reboot: 'Reinicialização pendente', bk_local: 'Só há cópia neste servidor: adicione outro disco ou a nuvem.', waiting: 'Aguardando a primeira leitura…', no_logins: 'Ninguém logado.', logins: 'Usuários logados' };
   const THEMES = ['azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro'];
-  const VIEW_IDS = ['main', 'details'];
+  const VIEW_IDS = ['main', 'details', 'traffic'];
   const $ = id => document.getElementById(id);
   const query = new URLSearchParams(location.search);
   // Pré-visualização dentro do painel: o mesmo desenho, lendo os dados pela API autenticada do painel.
@@ -143,7 +171,7 @@
   }
   function kpi(id, { value, unit, top, sub, level }) {
     const card = $(id);
-    card.className = `card kpi ${level || 'ok'}`;
+    card.className = `card kpi${card.classList.contains('half') ? ' half' : ''} ${level || 'ok'}`;
     const v = card.querySelector('.k-val');
     v.textContent = value;
     if (unit) v.append(el('small', '', unit));
@@ -155,20 +183,24 @@
 
   // ---------------------------------------------------------------- cabeçalho e incidentes
   function renderBrand(brand) {
-    const name = (brand && brand.name) || 'XDC Control', sub = (brand && brand.subtitle) || 'X DELTA CORE';
-    $('brand-name').textContent = name; $('brand-sub').textContent = sub; $('f-brand').textContent = name;
+    const name = (brand && brand.name) || 'XDC Control', sub = brand ? (brand.subtitle || '') : 'X DELTA CORE', wm = brand && brand.wordmark;
+    $('brand-name').textContent = name; $('brand-sub').textContent = sub; $('brand-sub').hidden = !sub || !!wm; $('f-brand').textContent = name;
     document.title = name;
+    // marca com logótipo completo (claro e escuro): substitui o texto do nome
+    const shop = p => PREVIEW ? String(p).replace(/^\/brand\//, '/assets/brand/') : p;
+    $('wm-dark').hidden = $('wm-light').hidden = !wm; $('brand-name').hidden = !!wm;
+    if (wm) { $('wm-dark').src = shop(wm.dark); $('wm-light').src = shop(wm.light); $('wm-dark').alt = $('wm-light').alt = name; }
     const slot = $('brand-logo');
-    let wanted = brand && brand.logo ? brand.logo : '';
+    let wanted = brand && (brand.logo || brand.icon) ? (brand.logo || shop(brand.icon)) : '';
     if (PREVIEW && wanted) wanted = wanted.replace(/^\/logo/, '/api/branding/logo');
     if (wanted === state.logo) return;
     state.logo = wanted;
     if (!state.defaultLogo) state.defaultLogo = [...slot.childNodes];
-    if (!wanted) { slot.classList.remove('custom'); slot.replaceChildren(...state.defaultLogo); return; }
+    if (!wanted) { slot.classList.remove('custom', 'preset'); slot.replaceChildren(...state.defaultLogo); return; }
     const img = new Image();
     img.alt = ''; img.src = wanted;
-    img.onerror = () => { state.logo = ''; slot.classList.remove('custom'); slot.replaceChildren(...state.defaultLogo); };
-    slot.classList.add('custom'); slot.replaceChildren(img);
+    img.onerror = () => { state.logo = ''; slot.classList.remove('custom', 'preset'); slot.replaceChildren(...state.defaultLogo); };
+    slot.classList.add('custom'); slot.classList.toggle('preset', !brand.logo); slot.replaceChildren(img);
   }
 
   /** O que merece atenção já: falhas a vermelho, em qualquer página. */
@@ -181,6 +213,7 @@
     for (const s of data.sites || []) if (s.up === false) add(`${s.name} ${t('inc_site')}`);
     for (const s of data.services || []) if (s.up === false) add(`${s.name}: ${t('inc_svc')}`);
     for (const a of data.alerts || []) if (a.level === 'danger') add(a.title);
+    for (const d of data.backup?.external || []) if (!d.ok && d.present !== false) add(`${t('backups')}: ${d.name}`);
     for (const c of data.certs || []) if (c.days < 0) add(`${c.name}: ${t('expired')}`); else if (c.days < 7) add(`${c.name}: ${t('inc_cert')} ${c.days}${t('days')}`);
     if ((m.disk?.percent ?? 0) >= 92) add(`${t('disk')}: ${t('inc_disk')} (${Math.round(m.disk.percent)}%)`);
     if ((h.temp ?? 0) >= 85) add(`${t('y_temp')} ${Math.round(h.temp)}°C: ${t('inc_temp')}`);
@@ -198,10 +231,41 @@
 
   // ---------------------------------------------------------------- página 1: tudo o que importa
   function top5(rows, make) { return (rows || []).slice(0, 5).map(make); }
+  const mbps = v => v == null ? '—' : `${v >= 100 ? Math.round(v) : v.toFixed(1)} Mb/s`;
+  const linkText = link => {
+    if (!link || !link.iface) return '—';
+    const parts = [link.kind === 'wifi' ? t('wifi') : t('cable')];
+    if (link.kind === 'wifi' && link.signal != null) parts.push(`${link.signal} dBm`);
+    if (link.speed) parts.push(link.speed >= 1000 ? `${link.speed / 1000} Gb/s` : `${Math.round(link.speed)} Mb/s`);
+    return parts.join(' · ');
+  };
+  const linkLevel = link => link && link.kind === 'wifi' && (link.quality === 'poor' ? 'bad' : link.quality === 'fair' ? 'warn' : 'ok') || 'ok';
+  /** Cartão «Qualidade da internet» da página 1: velocidade medida, latência, ligação e quantos visitantes consegue servir. */
+  function renderInternet(q, data) {
+    const lat = q.latency, speed = q.speed, cap = q.capacity, g = q.grade || {}, now = data.time || Date.now() / 1000;
+    $('inet-grade').textContent = g.level ? t('g_' + g.level) : '';
+    $('inet-grade').className = `grade ${{ excellent: 'ok', good: 'ok', fair: 'warn', poor: 'bad', offline: 'bad' }[g.level] || ''}`;
+    const rows = [
+      speed ? kv('ok', t('dl'), `${mbps(speed.down)}`) : kv('mute', t('dl'), q.running ? t('testing') : '—'),
+      speed ? kv(speed.up < 10 ? 'warn' : 'ok', t('ul'), `${mbps(speed.up)}`) : kv('mute', t('ul'), '—'),
+      lat ? kv(lat.avg > 80 ? 'warn' : 'ok', t('latency'), lat.avg != null ? `${Math.round(lat.avg)} ms · ${t('jitter')} ${Math.round(lat.jitter || 0)} ms` : t('offline')) : kv('mute', t('latency'), '—'),
+      lat ? kv(lat.loss > 1 ? (lat.loss > 5 ? 'bad' : 'warn') : 'ok', t('loss'), `${lat.loss}%`) : null,
+      kv(linkLevel(q.link), t('conn'), linkText(q.link)),
+      cap ? kv('ok', t('capacity'), `≈ ${cap.visitors_per_min.toLocaleString(locale())} ${t('visitors_min')}`) : null,
+      speed && speed.at ? el('li', 'note', `${t('tested')} ${t('ago', span(now - speed.at))}`) : null,
+    ].filter(Boolean);
+    fill($('inet'), rows, '—');
+  }
   function main(data, hist, m) {
     const cpu = m.cpu || 0, mem = m.memory || {}, disk = m.disk || {}, swap = m.swap || {}, net = m.network || {};
     kpi('k-cpu', { value: cpu.toFixed(0), unit: '%', top: m.cores ? `${m.cores} ${t('cores')}` : '', sub: m.load ? `${t('load')} ${m.load.map(v => v.toFixed(2)).join('  ')}` : '', level: tone(cpu) });
     spark($('k-cpu').querySelector('svg'), [{ values: hist.cpu || [], cls: 'k1', max: 100 }]);
+    // sensores: a temperatura do processador, as ventoinhas e os discos/sensores mais quentes
+    const h0 = data.health || {}, sens = h0.sensors || [], fans = h0.fans || [];
+    const disksT = sens.filter(x => x.name.startsWith('Disco')), hottest = sens.filter(x => !x.name.startsWith('Disco') && !x.name.startsWith('CPU') && !x.name.startsWith('Núcleo'))[0];
+    kpi('k-sens', { value: h0.temp != null ? Math.round(h0.temp) : '—', unit: h0.temp != null ? '°C' : '', top: fans.length ? fans.map(f => `${f.rpm} rpm`).join(' · ') : '',
+      sub: [...disksT.map(d => `${d.name} ${Math.round(d.value)}°C`), hottest ? `${hottest.name} ${Math.round(hottest.value)}°C` : ''].filter(Boolean).join('  ·  ') || (sens.length ? `${sens.length} ${t('sensors').toLowerCase()}` : t('no_sensors')),
+      level: h0.temp != null ? tone(h0.temp, 70, 85) : 'ok' });
     kpi('k-mem', { value: (mem.percent || 0).toFixed(0), unit: '%', top: size(mem.total), sub: `${size(mem.used)} ${t('used')}`, level: tone(mem.percent || 0) });
     spark($('k-mem').querySelector('svg'), [{ values: hist.mem || [], cls: 'k2', max: 100 }]);
     const diskCard = kpi('k-disk', { value: (disk.percent || 0).toFixed(0), unit: '%', top: disk.total ? size(disk.total) : '', sub: `${size(disk.free)} ${t('free')}`, level: tone(disk.percent || 0, 80, 90) });
@@ -210,8 +274,16 @@
     diskCard.querySelector('.k-swap').textContent = `${t('swap')}  ${(swap.percent || 0).toFixed(0)}%${swap.total ? `  ·  ${size(swap.total)}` : ''}`;
     setBar(bars[1], swap.percent || 0, tone(swap.percent || 0, 50, 80));
     const peak = Math.max(1024, ...(hist.rx || []), ...(hist.tx || []));
-    kpi('k-net', { value: `↓ ${size(net.rx)}/s`, sub: `↑ ${size(net.tx)}/s` });
+    kpi('k-net', { value: `↓ ${size(net.rx)}/s`, sub: `↑ ${size(net.tx)}/s`, top: net.total_rx ? `Σ ${size(net.total_rx + (net.total_tx || 0))}` : '' });
     spark($('k-net').querySelector('svg'), [{ values: hist.rx || [], cls: 'k4', max: peak }, { values: hist.tx || [], cls: 'k3', max: peak }]);
+
+    // internet: a qualidade real da ligação (medida pelo painel), não só o débito de agora
+    const q = data.netq || {}, lat = q.latency, speed = q.speed, grade = q.grade || {};
+    const gradeLevel = { excellent: 'ok', good: 'ok', fair: 'warn', poor: 'bad', offline: 'bad' }[grade.level] || 'ok';
+    kpi('k-inet', { value: lat && lat.avg != null ? String(Math.round(lat.avg)) : '—', unit: lat && lat.avg != null ? 'ms' : '', top: grade.level ? t('g_' + grade.level) : '',
+                    sub: speed ? `↓ ${mbps(speed.down)}   ↑ ${mbps(speed.up)}` : q.running ? t('testing') : t('no_speed'), level: gradeLevel });
+    spark($('k-inet').querySelector('svg'), [{ values: q.lat_history || [], cls: 'k2' }]);
+    renderInternet(q, data);
 
     const sites = [...(data.sites || [])].sort((a, b) => (a.up === true) - (b.up === true) || String(a.name).localeCompare(String(b.name)));
     $('sites-count').textContent = sites.length ? `${sites.filter(s => s.up === true).length}/${sites.length}` : '';
@@ -229,13 +301,17 @@
     fill($('top-cpu'), top5((consumers.cpu || []).filter(g => g.cpu >= 0.1), g => cons(g.name, g.count, `${g.cpu.toFixed(1)}%`, g.cpu, 'ok')), '—');
 
     const b = data.backup || {}, rows = [], now = data.time || Date.now() / 1000;
-    if (b.failed) rows.push(row(false, t('bk_failed')));
-    if (!b.enabled) rows.push(row('warn', t('bk_off')));
-    else if (b.overdue) rows.push(row('warn', t('bk_old')));
-    if (b.last) rows.push(row(!(b.failed || b.overdue) ? true : 'warn', `${t('bk_last')}: ${t('ago', span(now - b.last))}`));
-    else rows.push(row('warn', t('bk_never')));
-    if (b.next) rows.push(el('li', 'note', `${t('bk_next')}: ${new Date(b.next * 1000).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`));
-    if (b.local_only) rows.push(el('li', 'note', t('bk_local')));
+    // cópias feitas fora do painel (XDC_SCREEN_BACKUPS): uma linha por destino
+    for (const d of b.external || []) rows.push(row(d.ok ? true : d.present === false ? 'warn' : false, String(d.name), d.present === false ? t('bk_absent') : d.last ? t('ago', span(now - d.last)) : String(d.detail || t('bk_never'))));
+    if (b.enabled || !(b.external || []).length) {   // as cópias do próprio painel (sem destinos externos, como antes)
+      if (b.failed) rows.push(row(false, t('bk_failed')));
+      if (!b.enabled) rows.push(row('warn', t('bk_off')));
+      else if (b.overdue) rows.push(row('warn', t('bk_old')));
+      if (b.last) rows.push(row(!(b.failed || b.overdue) ? true : 'warn', `${t('bk_last')}: ${t('ago', span(now - b.last))}`));
+      else rows.push(row('warn', t('bk_never')));
+      if (b.next) rows.push(el('li', 'note', `${t('bk_next')}: ${new Date(b.next * 1000).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`));
+      if (b.local_only) rows.push(el('li', 'note', t('bk_local')));
+    }
     fill($('backups'), rows, '—');
 
     const alerts = (data.alerts || []).map(a => row(a.level === 'danger' ? false : 'warn', String(a.title || '')));
@@ -261,36 +337,134 @@
     if (h.firewall != null) sys.push(kv(h.firewall ? 'ok' : 'bad', t('y_fw'), h.firewall ? t('on') : t('off')));
     if (h.temp != null) sys.push(kv(tone(h.temp, 70, 85), t('y_temp'), `${Math.round(h.temp)}°C${h.fan ? ` · ${Math.round(h.fan)} rpm` : ''}`));
     if (clock.ntp != null) sys.push(kv(clock.ntp ? 'ok' : 'warn', t('y_clock'), clock.ntp ? t('clock_ok') : t('clock_bad')));
-    if (inet.internet != null) sys.push(kv(inet.internet ? 'ok' : 'bad', t('y_inet'), inet.internet ? `${inet.latency ?? '—'} ms` : t('offline')));
     for (const d of clock.display || []) sys.push(kv('ok', t('y_display'), `${d.connector} · ${d.mode}`));
     fill($('system'), sys, '—');
   }
 
-  // ---------------------------------------------------------------- página 2: o que também importa
+  // ---------------------------------------------------------------- página 2: gráficos e detalhe
+  /** Gráfico grande com linhas de grelha; a legenda mostra agora, média e pico de cada série. */
+  function chart(svgId, legendId, series, { max, fmt = v => String(Math.round(v)) } = {}) {
+    const svg = $(svgId);
+    spark(svg, series.map(s => ({ values: s.values, cls: s.cls, max })));
+    const legend = $(legendId);
+    legend.replaceChildren(...series.map(s => {
+      const vals = s.values.length ? s.values : [0], avg = vals.reduce((a, b) => a + b, 0) / vals.length, item = el('span', 'lg');
+      item.append(el('i', `k-dot ${s.cls}`), el('span', '', s.label), el('b', '', fmt(vals[vals.length - 1])), el('em', '', `Ø ${fmt(avg)} · ▲ ${fmt(Math.max(...vals))}`));
+      return item;
+    }));
+  }
   function details(data, hist, m) {
-    const cores = m.per_cpu || [], inet = data.network || {}, io = m.io || {}, docker = data.docker, s = data.security || {};
+    const cores = m.per_cpu || [], inet = data.network || {}, io = m.io || {}, docker = data.docker, s = data.security || {}, q = data.netq || {};
     fill($('cores'), cores.map((v, i) => { const c = el('div', 'core'); c.append(el('span', 'n', `${i}`), meter(v, tone(v)), el('span', 'p', `${Math.round(v)}%`)); return c; }), '—');
-    fill($('disks'), (data.disks || []).map(d => { const r = el('div', 'diskrow'); r.append(el('span', 'n', String(d.mount)), meter(d.percent, tone(d.percent, 80, 90)), el('span', 'p', `${Math.round(d.percent)}%`), el('span', 'f', `${size(d.free)} ${t('free')}`)); return r; }), '—');
+    chart('h-chart', 'h-legend', [{ values: hist.cpu || [], cls: 'k1', label: t('cpu') }, { values: hist.mem || [], cls: 'k2', label: t('memory_t') }], { max: 100, fmt: v => `${Math.round(v)}%` });
+    const peak = Math.max(1024, ...(hist.rx || []), ...(hist.tx || []));
+    chart('n-chart', 'n-legend', [{ values: hist.rx || [], cls: 'k4', label: '↓' }, { values: hist.tx || [], cls: 'k3', label: '↑' }], { max: peak, fmt: v => `${size(v)}/s` });
     const nics = (inet.ifaces || []).map(i => row(i.up ? true : null, String(i.name), i.speed ? (i.speed >= 1000 ? `${i.speed / 1000} Gb/s` : `${i.speed} Mb/s`) : ''));
-    if (inet.internet != null) nics.unshift(row(inet.internet, t('y_inet'), inet.internet ? `${inet.latency ?? '—'} ms` : t('offline')));
     fill($('ifaces'), nics, '—');
+
+    // internet: latência ao longo do tempo e histórico dos testes de velocidade
+    const lat = q.latency;
+    $('inet-now').textContent = lat && lat.avg != null ? `${Math.round(lat.avg)} ms` : '';
+    chart('l-chart', 'l-legend', [{ values: q.lat_history || [], cls: 'k2', label: t('latency') }], { fmt: v => `${Math.round(v)} ms` });
+    renderSpeeds(q.speed_history || []);
+
+    fill($('disks'), (data.disks || []).map(d => { const r = el('div', 'diskrow'); r.append(el('span', 'n', String(d.label || d.mount)), meter(d.percent, tone(d.percent, 80, 90)), el('span', 'p', `${Math.round(d.percent)}%`), el('span', 'f', `${size(d.free)} ${t('free')}`)); return r; }), '—');
     fill($('io'), [row(el('i', 'dotl'), t('read'), `${size(io.read)}/s`), row(el('i', 'dotl'), t('write'), `${size(io.write)}/s`)], '—');
 
     const cts = docker ? docker.containers : [];
     $('ct-count').textContent = docker ? `${cts.filter(c => c.state === 'running').length}/${cts.length}` : '';
     fill($('ct'), cts.map(c => row(c.state === 'running' ? true : c.state === 'restarting' || c.state === 'paused' ? 'warn' : false, String(c.name), c.state === 'running' ? [c.cpu != null ? `${c.cpu.toFixed(1)}%` : '', c.mem].filter(Boolean).join(' · ') : String(c.status || c.state))), docker ? t('nothing') : t('no_docker'));
 
-    const live = new Map((data.sites || []).map(x => [String(x.name).toLowerCase(), x.up])), apps = data.apps || [];
-    const upOf = a => live.get(String(a.domain || a.name).toLowerCase());
+    // sites e APIs com o tempo de resposta medido a partir do servidor
+    const live = new Map((data.sites || []).map(x => [String(x.name).toLowerCase(), x])), apps = data.apps || [];
+    const liveOf = a => live.get(String(a.domain || a.name).toLowerCase());
     $('apps-count').textContent = apps.length ? String(apps.length) : '';
-    fill($('apps'), [...apps].sort((a, b) => (upOf(a) === true) - (upOf(b) === true) || String(a.name).localeCompare(String(b.name))).map(a => row(upOf(a) ?? null, String(a.name), String(a.domain || a.kind))), t('no_apps'));
+    fill($('apps'), [...apps].sort((a, b) => ((liveOf(a) || {}).up === true) - ((liveOf(b) || {}).up === true) || String(a.name).localeCompare(String(b.name))).map(a => {
+      const l = liveOf(a) || {};
+      return row(l.up ?? null, String(a.name), l.up && l.latency != null ? `${String(a.domain || a.kind)} · ${Math.round(l.latency)} ms` : String(a.domain || a.kind));
+    }), t('no_apps'));
+
     fill($('certs'), (data.certs || []).map(c => row(c.days < 7 ? false : c.days < 21 ? 'warn' : true, String(c.name), c.days < 0 ? t('expired') : `${c.days} ${t('days')}`)), t('no_certs'));
     fill($('logins'), (s.logins || []).map(u => row(el('i', 'dotl'), String(u.user), `${mask(u.host)} · ${when(u.since)}`)), t('no_logins'));
     fill($('jails'), (s.jails || []).map(j => row(j.banned ? 'warn' : true, String(j.jail), `${j.banned} ${t('banned')} · ${j.failed} ${t('failing')}`)), s.f2b ? t('nothing') : t('nof2b'));
     const log = [...(data.jobs || []).map(j => ({ time: j.time, name: j.kind, status: j.status })), ...(data.audit || []).map(a => ({ time: a.time, name: a.action }))].sort((a, b) => b.time - a.time).slice(0, 14);
     fill($('activity'), log.map(x => row(x.status === 'failed' ? false : x.status === 'running' || x.status === 'queued' ? 'warn' : el('i', 'dotl'), String(x.name), when(x.time))), t('no_activity'));
+
+    // a máquina: o que ela é
+    const mem = m.memory || {}, h = data.health || {};
+    fill($('hw'), [
+      data.os ? kv('mute', 'OS', String(data.os)) : null,
+      data.kernel ? kv('mute', t('kernel'), `${data.kernel}${data.arch ? ` · ${data.arch}` : ''}`) : null,
+      data.cpu_model ? kv('mute', t('cpu_model'), String(data.cpu_model).replace(/\((R|TM)\)|CPU @.*$/g, '').replace(/\s+/g, ' ').trim()) : null,
+      kv('mute', t('cpu'), `${m.cores || '—'} ${t('cores')} · ${size(mem.total)}`),
+      data.ip ? kv('mute', t('address'), String(data.ip)) : null,
+      h.temp != null ? kv(tone(h.temp, 70, 85), t('y_temp'), `${Math.round(h.temp)}°C${h.fan ? ` · ${Math.round(h.fan)} rpm` : ''}`) : null,
+      m.uptime ? kv('ok', t('y_uptime'), `${span(m.uptime)}${m.load ? ` · ${m.load[0].toFixed(2)}` : ''}`) : null,
+    ].filter(Boolean), '—');
   }
-  const VIEWS = { main, details };
+  /** Barras dos últimos testes de velocidade: descarga e envio lado a lado. */
+  function renderSpeeds(list) {
+    const box = $('speeds');
+    if (!list.length) { box.replaceChildren(el('div', 'empty', t('no_speed'))); return; }
+    const top = Math.max(1, ...list.flatMap(x => [x.down, x.up])), cols = list.slice(-10);
+    box.replaceChildren(...cols.map(x => {
+      const col = el('div', 'sp-col'), d = el('i', 'sp-bar k1'), u = el('i', 'sp-bar k2');
+      d.style.height = `${Math.max(4, x.down / top * 100)}%`; u.style.height = `${Math.max(4, x.up / top * 100)}%`;
+      const pair = el('div', 'sp-pair'); pair.append(d, u);
+      col.append(pair, el('small', '', `${Math.round(x.down)}/${Math.round(x.up)}`));
+      return col;
+    }));
+  }
+  // ---------------------------------------------------------------- página 3: visitas, sensores e armazenamento
+  function traffic(data, hist, m) {
+    const tr = data.traffic || {}, tot = tr.totals || {}, series = tr.series || [], fmt = n => n == null ? '—' : Number(n).toLocaleString(locale());
+    $('visits-when').textContent = t('last24');
+    $('vnums').replaceChildren(...[['visitors', tot.visitors], ['pages', tot.pages], ['requests', tot.requests]].map(([k, v], i) => {
+      const b = el('div', `vnum k${i + 1}`); b.append(el('b', '', fmt(v)), el('span', '', t(k))); return b;
+    }));
+    const svg = $('vchart'), NS = 'http://www.w3.org/2000/svg';
+    svg.replaceChildren();
+    if (series.length) {
+      const pMax = Math.max(1, ...series.map(s => s.pages || 0)), rMax = Math.max(1, ...series.map(s => s.requests || 0)), w = 100 / series.length;
+      series.forEach((s, i) => { const r = document.createElementNS(NS, 'rect'), hgt = (s.pages || 0) / pMax * 36; r.setAttribute('x', (i * w + w * .15).toFixed(2)); r.setAttribute('width', (w * .7).toFixed(2)); r.setAttribute('y', (40 - hgt).toFixed(2)); r.setAttribute('height', hgt.toFixed(2)); r.setAttribute('class', 'vb'); svg.append(r); });
+      const line = series.map((s, i) => `${i ? 'L' : 'M'}${(i * w + w / 2).toFixed(2)} ${(39 - (s.requests || 0) / rMax * 34).toFixed(2)}`).join(' '), path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', line); path.setAttribute('class', 'ln k2'); svg.append(path);
+      const hour = ts => new Date(ts * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+      $('vaxis').replaceChildren(...[series[0], series[Math.floor(series.length / 2)], series[series.length - 1]].map(s => el('span', '', hour(s.ts))));
+    } else {
+      $('vaxis').replaceChildren(el('span', '', data.traffic === undefined || data.traffic === null ? '' : t('no_traffic')));
+    }
+
+    const sens = (data.health || {}).sensors || [], fans = (data.health || {}).fans || [];
+    $('sensors-count').textContent = sens.length ? String(sens.length + fans.length) : '';
+    fill($('fans'), fans.map(f => { const li = el('li', 'fan'); li.append(el('span', 'n', f.name), f.max ? meter((f.rpm - (f.min || 0)) / Math.max(1, f.max - (f.min || 0)) * 100, 'ok') : el('span'), el('span', 'd', `${f.rpm} rpm`)); return li; }), t('fan') + ' —');
+    const lv = l => l === 'critical' ? 'bad' : l === 'hot' ? 'warn' : 'ok';
+    fill($('sensors'), sens.map(x => { const r = el('div', 'srow'); r.append(el('span', 'n', x.name), meter(Math.min(100, x.value), lv(x.level)), el('span', `p ${lv(x.level)}`, `${Math.round(x.value)}°`)); return r; }), t('no_sensors'));
+
+    const top = tr.top_sites || [], peak = Math.max(1, ...top.map(s => s.pages));
+    fill($('topsites'), top.map(s => { const r = el('div', 'cons'); r.append(el('span', 'n', s.host), el('span', 'd', `${fmt(s.pages)} · ${fmt(s.visitors)} ${t('visitors').toLowerCase()}`), meter(s.pages / peak * 100, 'ok')); return r; }), t('no_traffic'));
+
+    const ev = tr.events || {}, sec = data.security || {};
+    fill($('sec24'), [
+      ev.firewall != null ? kv(ev.firewall > 200 ? 'warn' : 'ok', t('fw_events'), fmt(ev.firewall)) : null,
+      ev.bans != null ? kv(ev.bans ? 'warn' : 'ok', t('bans24'), fmt(ev.bans)) : null,
+      kv((tr.banned_now ?? sec.banned) ? 'warn' : 'ok', t('banned_now'), fmt(tr.banned_now ?? sec.banned ?? 0)),
+      sec.f2b ? kv(sec.failed > 10 ? 'warn' : 'ok', t('s_failed'), fmt(sec.failed)) : null,
+      kv('ok', t('s_ssh'), fmt((sec.logins || []).length)),
+      tr.mail_queue != null ? kv(tr.mail_queue > 20 ? 'warn' : 'ok', t('mail_queue'), fmt(tr.mail_queue)) : null,
+    ].filter(Boolean), '—');
+
+    const nas = tr.nas, dh = tr.disk_health, st = [];
+    for (const d of data.disks || []) st.push(kv(tone(d.percent, 80, 90), String(d.label || d.mount), `${Math.round(d.percent)}% · ${size(d.free)} ${t('free')}`));
+    if (nas && !nas.mounted) st.push(kv('bad', t('nas'), t('not_mounted')));
+    if (dh) {
+      st.push(kv(dh.passed ? 'ok' : 'bad', t('smart'), dh.passed ? t('smart_ok') : t('smart_bad')));
+      if (dh.pending != null) st.push(kv(dh.pending ? 'warn' : 'ok', t('pending'), fmt(dh.pending)));
+      if (dh.reallocated != null) st.push(kv(dh.reallocated ? 'warn' : 'ok', t('reallocated'), fmt(dh.reallocated)));
+    }
+    fill($('storage'), st, '—');
+  }
+  const VIEWS = { main, details, traffic };
 
   // ---------------------------------------------------------------- desenho completo
   function render() {
