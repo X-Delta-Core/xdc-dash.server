@@ -6,6 +6,14 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.7 · 2026-12-03
+
+**A linked subdomain becomes the project's address, and fewer false alarms**
+- **Subdomain as the project address:** a subdomain created for a project now shows on the project card, at the top of the project and under *How to access*, instead of the IP and port. A new **Use as main address** button turns IP access off (the Nginx site, statistics and cache purge follow the subdomain). The *Create subdomain* wizard offers it too.
+- **Firewall:** ports opened by `cloudflared` (outbound tunnel) and by `tailscaled` (private network) are no longer counted as public or recommended for opening.
+- **Alerts:** a failed operation stops alerting once the same operation has run successfully afterwards, or its domain was removed.`n- **Firewall:** an interface rule such as `Anywhere on tailscale0` is no longer reported as «allows all incoming traffic».
+- **Cloudflare Access** shows **To enable** when the account never turned on Zero Trust, instead of a missing token permission.
+- **Clearer protection checks:** a failing check now says what is missing (HTTPS, TLS, DNSSEC, probe blocking, development mode), and a domain no longer asks to enable a tunnel that is already running.
 ## 0.8.6 · 2026-12-03
 
 **Cloudflare management** (Domains and SSL → **Manage on Cloudflare**)

@@ -216,6 +216,12 @@ class SubIn(BaseModel):
     https: bool = True
     php: bool = False
     proxied: bool = False
+    primary: bool = False        # projeto ligado: passa a ser o endereço principal do projeto (em vez de IP:porta)
+
+
+def linked_hosts(site_id):
+    """Subdomínios criados para este projeto (os que respondem de forma estável por HTTPS)."""
+    return [d['name'] for d in subdomains() if d.get('site') == site_id and d.get('status') == 'active' and d.get('https', True)]
 
 
 def _php_socket():
@@ -360,6 +366,8 @@ def sub_create(name: str, data: SubIn):
             log('HTTPS ativo com redirecionamento automático.')
         d['status'] = 'active'
         store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (fqdn, json.dumps(d)))
+        if data.primary and d['target'] == 'site' and edge:
+            apply_primary(d['site'], fqdn, log)
 
     def perform(log):
         try:
@@ -370,6 +378,52 @@ def sub_create(name: str, data: SubIn):
                 store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (fqdn, json.dumps(d)))
             raise
     return _core().enqueue(f'domain.{fqdn}.create', perform)
+
+
+def apply_primary(site_id, fqdn, log=lambda *_: None):
+    """O subdomínio ligado ao projeto passa a ser o endereço do projeto: acaba o acesso por IP:porta, o vhost do
+    subdomínio dá lugar ao do projeto e estatísticas, cache e domínio seguem o subdomínio."""
+    from . import fwaccess, tunnel
+    d = next((x for x in subdomains() if x['name'] == fqdn and x.get('site') == site_id), None)
+    site = store.site(site_id)
+    if not d or not site:
+        raise ValueError('Este subdomínio não está ligado a este projeto.')
+    if not tunnel.covers(fqdn):
+        raise ValueError('Só os subdomínios entregues ao Cloudflare Tunnel podem passar a endereço principal (o HTTPS já vem da Cloudflare).')
+    if site.get('access') == 'domain' and site.get('domain') == fqdn:
+        return site
+    cfg = {**site, 'access': 'domain', 'domain': fqdn, 'ip_port': None}
+    deploy.validate(cfg)
+    store.save_site(cfg)
+    store.execute('DELETE FROM domains WHERE name=?', (fqdn,))
+    if cfg.get('deployed_at'):
+        deploy.rewrite_nginx(cfg)
+        nginx.remove(f'xdc-sub--{fqdn}')
+        current = store.site(site_id) or cfg
+        current['fw_opened'] = fwaccess.close_site_ports(current, log, keep=fwaccess.required_ports(current))
+        store.save_site(current)
+    else:
+        nginx.remove(f'xdc-sub--{fqdn}') if system.LINUX and system.capabilities()['privileged'] else None
+    store.audit('site.access', f'{site_id} · domain · {fqdn} (subdomínio principal)')
+    log(f'{fqdn} é agora o endereço principal do projeto; o acesso por IP e porta foi desligado.')
+    return cfg
+
+
+class PrimaryIn(BaseModel):
+    domain: str
+
+
+@router.post('/sites/{site_id}/primary-domain')
+def site_primary(site_id: str, data: PrimaryIn):
+    host = data.domain.strip().lower()
+    if not store.site(site_id):
+        raise HTTPException(404, 'Site não encontrado.')
+    if host not in linked_hosts(site_id):
+        raise HTTPException(400, 'Esse subdomínio não está ligado a este projeto.')
+
+    def perform(log):
+        apply_primary(site_id, host, log)
+    return _core().enqueue(f'site.{site_id}.primary', perform)
 
 
 @router.post('/zones/{name}/certificate')

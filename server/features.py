@@ -298,6 +298,16 @@ def _shared(address):
     return address.version == 4 and address in SHARED_SPACE
 
 
+def _private_interface(rule_to):
+    """«Anywhere on tailscale0»: a regra só vale numa rede privada entre aparelhos (Tailscale, WireGuard, Docker, loopback), não é «tudo aberto à Internet»."""
+    found = re.search(r'\bon\s+(\S+)', rule_to or '')
+    return bool(found) and found[1].startswith(('tailscale', 'wg', 'lo', 'docker', 'br-', 'veth'))
+
+
+# Programas que só abrem ligações de saída (cloudflared) ou uma rede privada entre aparelhos (tailscaled): as suas portas não são serviços abertos à internet
+OUTBOUND_TUNNELS = {'cloudflared', 'tailscaled'}
+
+
 @router.get('/ports')
 def ports():
     rows = {}
@@ -323,7 +333,7 @@ def ports():
             loopback = ipaddress.ip_address(ip.split('%')[0]).is_loopback  # 127.0.0.0/8 inclui 127.0.0.53 (systemd-resolved)
         except ValueError:
             loopback = False
-        exposure = 'local' if loopback else 'docker' if proc == 'docker-proxy' else 'public'
+        exposure = 'local' if loopback else 'docker' if proc == 'docker-proxy' else 'tunnel' if proc in OUTBOUND_TUNNELS else 'public'
         prev = rows.get(key)
         if not prev or prev['exposure'] == 'local':
             rows[key] = {'port': c.laddr.port, 'proto': proto, 'process': proc, 'address': ip, 'exposure': exposure}
@@ -988,7 +998,7 @@ def firewall_recommendations(request: Request):
             add(id=f'unsafe-{port[1]}', level='critical', title=f'Regra insegura: {DANGEROUS[int(port[1])]} aberto à Internet ({r["to"]})',
                 detail='Bases de dados e caches nunca devem aceitar ligações da Internet. Remove a regra e acede por túnel SSH ou por uma origem restrita.',
                 op='remove', rule={'action': 'allow', 'port': f'{port[1]}/{port[2] or "tcp"}', 'source': 'any', 'comment': ''})
-        elif r['action'] == 'ALLOW' and r['to'].lower().startswith('anywhere') and anywhere:
+        elif r['action'] == 'ALLOW' and r['to'].lower().startswith('anywhere') and anywhere and not _private_interface(r['to']):
             add(id=f'allow-all-{r["n"]}', level='critical', title=f'A regra {r["n"]} permite todo o tráfego de entrada',
                 detail='Esta regra anula a política «negar entradas». Remove-a na tabela de regras e deixa só as portas necessárias.', op='info')
     if not tunnel and any(p['port'] == panel_port for p in public):
@@ -1199,7 +1209,13 @@ def notifications():
     for c in certificates():
         if c['days'] is not None and c['days'] < 21:
             add('warning', f"Certificado {c['name']} expira em {c['days']} dias", 'Confirma que o DNS aponta para este servidor e renova.', '#domains/certificados', 'cert')
-    for j in store.query("SELECT kind, finished, id FROM jobs WHERE status='failed' AND finished>? ORDER BY finished DESC LIMIT 3", (time.time() - 86400,)):
+    # uma operação falhada deixa de alertar quando, depois dela, correu bem outra operação sobre o mesmo assunto
+    # (repetir «tunnel.x.enable», ou remover o domínio que falhou ao criar): o problema já foi resolvido
+    def resolved(job):
+        subject = job['kind'].rsplit('.', 1)[0]
+        return bool(store.query("SELECT 1 FROM jobs WHERE status='success' AND finished>? AND kind IN (?,?) LIMIT 1", (job['finished'], job['kind'], subject + '.delete')))
+    failed = [j for j in store.query("SELECT kind, finished, id FROM jobs WHERE status='failed' AND finished>? ORDER BY finished DESC LIMIT 20", (time.time() - 86400,)) if not resolved(j)]
+    for j in failed[:3]:
         add('danger', f"Operação falhada: {j['kind']}", 'Abre o log da operação para ver o erro.', '', 'job', job=j['id'], time=j['finished'])
     if system.LINUX:
         from . import backupsets

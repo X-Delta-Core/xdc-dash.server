@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.6'
+VERSION = '0.8.7'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -664,7 +664,8 @@ def ports_conflict(config, others):
 
 @app.get('/api/sites')
 def sites():
-    rows = [{**s, 'git': store.setting(f"git:status:site:{s['id']}")} for s in store.sites()]
+    from . import zones
+    rows = [{**s, 'git': store.setting(f"git:status:site:{s['id']}"), 'linked': zones.linked_hosts(s['id'])} for s in store.sites()]
     found = discovery.snapshot()
     return {'sites': rows, 'nginx': system.nginx_inventory(), 'root': str(deploy.ROOT),
             'detected': [a for a in found['apps'] if not a['managed']], 'services': found['services'], 'proxies': found['proxies']}

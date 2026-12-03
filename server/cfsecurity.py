@@ -442,17 +442,22 @@ def health(name: str):
             checks.append(make(found[source]))
 
     if not z.get('tunnel'):
-        checks.append(_check('tunnel', 'Cloudflare Tunnel', False, 'O servidor ainda não está ligado pela Cloudflare. Ativa o túnel no cartão do domínio.', 'permissoes', weight=3))
+        from . import tunnel as tunnel_mod
+        if tunnel_mod.state().get('id') and tunnel_mod._active(tunnel_mod.UNIT):
+            # o túnel do servidor já corre (noutro domínio ou só com subdomínios): não se pede para o ativar outra vez
+            checks.append(_check('tunnel', 'Cloudflare Tunnel', True, 'O túnel deste servidor está ativo. Este domínio ainda não lhe foi entregue: quando quiseres, usa «Ativar túnel» no cartão do domínio para o entregar a ele.', 'dominio', weight=3))
+        else:
+            checks.append(_check('tunnel', 'Cloudflare Tunnel', False, 'O servidor ainda não está ligado pela Cloudflare. Ativa o túnel no cartão do domínio.', 'permissoes', weight=3))
     else:
         add('tunnel', lambda t: _check('tunnel', 'Cloudflare Tunnel', t['status'] == 'healthy', f"Estado: {NAMES.get(t['status'], t['status'])} · {t['connections']} ligações", 'dominio', weight=3))
     add('ssl', lambda v: _check('ssl', 'Ligação cifrada', v in ('full', 'strict'), f'Modo SSL: {NAMES.get(v, v)}', 'definicoes', {'type': 'setting', 'key': 'ssl', 'value': 'full'}, 3))
-    add('https', lambda v: _check('https', 'HTTPS obrigatório', v == 'on', 'Quem entrar por HTTP é enviado para HTTPS.', 'definicoes', {'type': 'setting', 'key': 'always_use_https', 'value': 'on'}, 2))
-    add('tls', lambda v: _check('tls', 'TLS moderno', v in ('1.2', '1.3'), f'Versão mínima: {v}', 'definicoes', {'type': 'setting', 'key': 'min_tls_version', 'value': '1.2'}, 2))
+    add('https', lambda v: _check('https', 'HTTPS obrigatório', v == 'on', ('Quem entrar por HTTP é enviado para HTTPS.' if v == 'on' else 'Desligado: quem entra por HTTP não é enviado para HTTPS e o endereço pode abrir sem cifra.'), 'definicoes', {'type': 'setting', 'key': 'always_use_https', 'value': 'on'}, 2))
+    add('tls', lambda v: _check('tls', 'TLS moderno', v in ('1.2', '1.3'), (f'Versão mínima: {v}' if v in ('1.2', '1.3') else f'Versão mínima: {v}. Falta subir para 1.2: as versões antigas têm falhas conhecidas.'), 'definicoes', {'type': 'setting', 'key': 'min_tls_version', 'value': '1.2'}, 2))
     add('level', lambda v: _check('level', 'Nível de segurança normal', v != 'under_attack' and v != 'essentially_off', f'Nível: {NAMES.get(v, v)}', 'definicoes', {'type': 'setting', 'key': 'security_level', 'value': 'medium'}))
-    add('development', lambda v: _check('development', 'Modo de desenvolvimento desligado', v == 'off', 'Quando está ligado, os visitantes deixam de usar o cache.', 'definicoes', {'type': 'setting', 'key': 'development_mode', 'value': 'off'}))
-    add('dnssec', lambda v: _check('dnssec', 'DNSSEC', v == 'active', 'Impede respostas DNS falsificadas. Depois de ligar é preciso pôr o registo DS no registador.', 'certificados'))
+    add('development', lambda v: _check('development', 'Modo de desenvolvimento desligado', v == 'off', ('Desligado.' if v == 'off' else 'Está ligado: os visitantes deixam de usar o cache. Desliga-o quando acabares de testar.'), 'definicoes', {'type': 'setting', 'key': 'development_mode', 'value': 'off'}))
+    add('dnssec', lambda v: _check('dnssec', 'DNSSEC', v == 'active', ('Ativo: respostas DNS falsificadas são recusadas.' if v == 'active' else 'Falta ligar o DNSSEC e pôr o registo DS no registador do domínio. Só o registador o pode fazer.'), 'certificados'))
     add('waf', lambda r: _check('waf', 'Sondagens bloqueadas', any(x.get('description') == PREFIX + 'Bloquear sondagens' and x.get('enabled', True) for x in r.get('rules') or []),
-                                'Pedidos a /.env, /.git, wp-login e semelhantes param na Cloudflare.', 'protecao', {'type': 'waf', 'preset': 'probes'}, 2))
+                                'Pedidos a /.env, /.git, wp-login e semelhantes param na Cloudflare. Falta a regra «Bloquear sondagens» (Proteção).', 'protecao', {'type': 'waf', 'preset': 'probes'}, 2))
     known = [c for c in checks if c['ok'] is not None]
     total = sum(c['weight'] for c in known)
     return {'checks': checks, 'score': round(100 * sum(c['weight'] for c in known if c['ok']) / total) if total else None}
