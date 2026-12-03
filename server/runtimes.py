@@ -18,6 +18,8 @@ import httpx
 from . import system
 
 NODE_HOME = Path('/opt/node')
+DOTNET_HOME = Path('/opt/dotnet')
+DOTNET_INDEX = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata'
 SUPPORTED_NODE = (24, 22, 20, 18)
 DEFAULT_NODE = 22
 ARCH = {'x86_64': 'x64', 'amd64': 'x64', 'aarch64': 'arm64', 'arm64': 'arm64', 'armv7l': 'armv7l'}
@@ -180,15 +182,69 @@ def ensure_dotnet(log, project_text=''):
         return
     package = f'dotnet-sdk-{major}.0'
     manager = system.package_manager()
-    if manager not in {'apt-get', 'dnf'}:
-        raise RuntimeError(f'Instala o SDK do .NET {major} (https://dotnet.microsoft.com) e volta a publicar.')
-    log(f'Falta o SDK do .NET {major}: a instalar {package}…')
-    if manager == 'apt-get':
-        system.run_stream([manager, 'update'], log, timeout=600)
+    if manager in {'apt-get', 'dnf'}:
+        log(f'Falta o SDK do .NET {major}: a instalar {package}…')
+        try:
+            if manager == 'apt-get':
+                system.run_stream([manager, 'update'], log, timeout=600)
+            system.run_stream([manager, 'install', '-y', package], log, timeout=1800)
+            return
+        except RuntimeError:
+            log('A distribuição não tem este pacote (é o caso do Debian): uso o SDK oficial da Microsoft.')
+    install_dotnet(log, major)
+
+
+def dotnet_download(releases, rid):
+    """(versão, endereço, SHA-512) do SDK mais recente do canal para esta arquitetura, a partir do índice da Microsoft."""
+    wanted = releases.get('latest-sdk')
+    for release in releases.get('releases') or []:
+        for sdk in [release.get('sdk') or {}, *(release.get('sdks') or [])]:
+            if sdk.get('version') != wanted:
+                continue
+            for item in sdk.get('files') or []:
+                if item.get('rid') == rid and item.get('name') == f'dotnet-sdk-{rid}.tar.gz':
+                    return wanted, item['url'], item['hash'].lower()
+    return None
+
+
+def install_dotnet(log, major):
+    """SDK .NET oficial em /opt/dotnet, com a soma SHA-512 verificada. Várias versões convivem na mesma pasta."""
+    system.require_linux()
+    arch = ARCH.get(platform.machine().lower())
+    if arch not in {'x64', 'arm64'}:
+        raise RuntimeError(f'Não há SDK .NET oficial para a arquitetura {platform.machine()}.')
     try:
-        system.run_stream([manager, 'install', '-y', package], log, timeout=1800)
-    except RuntimeError as exc:
-        raise RuntimeError(f'Não consegui instalar {package} pelos repositórios da distribuição. Instala o SDK do .NET {major} pelas instruções da Microsoft.\n{str(exc)[-600:]}') from exc
+        index = httpx.get(f'{DOTNET_INDEX}/{major}.0/releases.json', timeout=60, follow_redirects=True)
+        index.raise_for_status()
+        found = dotnet_download(index.json(), f'linux-{arch}')
+        if not found:
+            raise RuntimeError(f'Não encontrei o SDK .NET {major} para linux-{arch} no índice da Microsoft.')
+        version, url, expected = found
+        if not url.startswith('https://builds.dotnet.microsoft.com/'):
+            raise RuntimeError('Endereço de descarga inesperado para o SDK .NET.')
+        log(f'A descarregar o SDK .NET {version} da Microsoft (cerca de 220 MB)…')
+        with tempfile.TemporaryDirectory(prefix='xdc-dotnet-') as tmp:
+            archive = Path(tmp) / 'dotnet.tar.gz'
+            digest = hashlib.sha512()
+            with httpx.stream('GET', url, timeout=900, follow_redirects=True) as response, archive.open('wb') as out:
+                response.raise_for_status()
+                for chunk in response.iter_bytes(1 << 20):
+                    digest.update(chunk)
+                    out.write(chunk)
+            if digest.hexdigest() != expected:
+                raise RuntimeError('A soma SHA-512 do SDK .NET não confere: a descarga foi rejeitada.')
+            DOTNET_HOME.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(archive) as tar:
+                tar.extractall(DOTNET_HOME, **({'filter': 'tar'} if hasattr(tarfile, 'tar_filter') else {}))
+    except (httpx.HTTPError, OSError, ValueError, tarfile.TarError) as exc:
+        raise RuntimeError(f'Não foi possível instalar o SDK .NET {major}: {exc}') from exc
+    DOTNET_HOME.chmod(0o755)
+    link = Path('/usr/local/bin/dotnet')
+    link.unlink(missing_ok=True)
+    link.symlink_to(DOTNET_HOME / 'dotnet')
+    if major not in dotnet_sdks():
+        raise RuntimeError('O SDK .NET foi descarregado mas não arranca. Instala a biblioteca ICU (libicu) e volta a publicar.')
+    log(f'SDK .NET {version} instalado em {DOTNET_HOME}.')
 
 
 def ensure_python_venv(log):

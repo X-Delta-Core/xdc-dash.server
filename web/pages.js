@@ -205,6 +205,8 @@ const Forms = {
         { name: 'name', label: 'Nome', required: true, maxlength: 80, wide: true },
         { name: 'repository', label: 'Repositório GitHub', type: 'url', required: true, wide: true },
         { name: 'branch', label: 'Branch', required: true },
+        ...(['static', 'node'].includes(s.runtime) ? [{ name: 'runtime', label: 'Tipo', type: 'select', options: [{ value: 'static', label: 'Site estático (só ficheiros, Nginx)' }, { value: 'node', label: 'Node.js (processo com npm start)' }], help: 'Escolhe Node.js quando o projeto tem o seu próprio servidor.' }] : []),
+        ...(s.runtime === 'static' ? [{ name: 'public_dir', label: 'Pasta publicada', mono: true, help: 'Só para site estático.' }] : []),
         { name: 'build', label: 'Build', type: 'select', options: [{ value: 'none', label: 'Sem build' }, { value: 'npm', label: 'npm ci + npm run build' }] },
         { name: 'credential', label: 'Conta GitHub', type: 'select', value: s.credential || '', options: [{ value: '', label: 'Repositório público' }, ...(await GitCheck.load(true)).map(c => ({ value: c.id, label: `${c.label} · @${c.login}` }))] },
         { name: 'auto_deploy', label: 'Publicar automaticamente quando houver commits novos', type: 'switch', value: !!s.auto_deploy, help: 'O painel verifica o GitHub a cada 10 minutos.' },
@@ -215,19 +217,14 @@ const Forms = {
   async environment(id) {
     const data = await api('/sites/' + id + '/environment', { force: true });
     UI.form({
-      title: 'Variáveis de ambiente', eyebrow: id, icon: 'key', size: 'lg', submitLabel: 'Substituir variáveis',
-      intro: H.notice('Os valores atuais nunca são enviados ao navegador. Ao guardar, o conjunto completo é substituído. Requer um primeiro deploy.', 'warning'),
+      title: 'Substituir todas as variáveis', eyebrow: id, icon: 'key', size: 'lg', submitLabel: 'Substituir variáveis',
+      intro: H.notice('Os valores atuais nunca são enviados ao navegador. Ao guardar, o conjunto completo é substituído.', 'warning'),
       fields: [
         { type: 'html', name: 'current', html: `<p class="mb"><small class="muted">Variáveis definidas:</small> ${data.keys.length ? data.keys.map(k => `<code>${esc(k)}</code>`).join(' ') : '<span class="faint">nenhuma</span>'}</p>` },
-        { name: 'variables', label: 'Conjunto completo', type: 'textarea', rows: 10, wide: true, trim: false, placeholder: 'DATABASE_URL=postgresql://…\nAPI_KEY=…', help: 'Uma variável por linha, no formato NOME=valor. Linhas iniciadas por # são ignoradas.', validate: v => { for (const line of String(v).split('\n')) { if (!line.trim() || line.trimStart().startsWith('#')) continue; const at = line.indexOf('='); if (at < 1) return 'Usa NOME=valor em cada linha.'; if (!/^[A-Z_][A-Z0-9_]*$/.test(line.slice(0, at).trim())) return `Nome inválido: ${line.slice(0, at).trim()}`; } return null; } },
+        { name: 'variables', label: 'Conjunto completo', type: 'textarea', rows: 10, wide: true, trim: false, mono: true, placeholder: 'DATABASE_URL=postgresql://…\nAPI_KEY=…', help: 'Uma variável por linha, no formato NOME=valor. Linhas iniciadas por # são ignoradas.' },
         { name: 'confirm', label: 'Confirmo que quero substituir todas as variáveis', type: 'checkbox', required: true },
       ],
-      async onSubmit(v) {
-        const values = {};
-        for (const line of v.variables.split('\n')) { if (!line.trim() || line.trimStart().startsWith('#')) continue; const at = line.indexOf('='); values[line.slice(0, at).trim()] = line.slice(at + 1); }
-        await post('/sites/' + id + '/environment', { values });
-        UI.toast('Reinicia ou publica a aplicação para as carregar.', { type: 'success', title: 'Variáveis guardadas' });
-      },
+      onSubmit: v => saveEnv(id, { mode: 'replace', dotenv: v.variables, restart: true }),
     });
   },
   tls(id, domain) {

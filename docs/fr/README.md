@@ -47,6 +47,12 @@ Mettez à jour depuis le panneau ou en relançant la commande d’installation. 
 curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash -s -- --uninstall
 ```
 
+## Variables .env, bases de données et ASP.NET
+
+Chaque projet a l’onglet **Environnement** pour le `.env` (il reste uniquement sur le serveur, permissions 600 ; les valeurs ne reviennent jamais au navigateur), la création d’une base MariaDB ou PostgreSQL avec son propre compte et l’import de `.sql`/`.sql.gz`. Les projets ASP.NET sont publiés avec `dotnet publish`. Détails dans le [README anglais](../../README.md#project-configuration-databases-and-aspnet).
+
+Sur la carte du domaine, **Gérer sur Cloudflare** regroupe jeton, sécurité, cache, DNS, blocages, statistiques et connexion par e-mail. Les autorisations du jeton figurent dans le [README anglais](../../README.md#managing-cloudflare-from-the-panel).
+
 ## Licence
 
 Code public et gratuit sous la [XDC Source-Available License 1.0](../../LICENSE) : ni modification, ni revente, ni redistribution.

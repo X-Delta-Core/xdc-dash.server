@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.5'
+VERSION = '0.8.6'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -970,6 +970,8 @@ class SiteUpdate(BaseModel):
     build: str
     credential: str | None = None
     auto_deploy: bool | None = None
+    runtime: str | None = Field(default=None, pattern=r'^(static|node)$')
+    public_dir: str | None = Field(default=None, max_length=120)
 
 
 @app.patch('/api/sites/{site_id}')
@@ -978,7 +980,12 @@ def update_site(site_id: str, data: SiteUpdate):
         site = store.site(site_id)
         if not site:
             raise HTTPException(404, 'Site não encontrado.')
+        previous = site.get('runtime')
+        if data.runtime and data.runtime != previous and (previous not in ('static', 'node') or site.get('source') == 'manual'):
+            raise HTTPException(400, 'Só é possível trocar entre «Site estático» e «Node.js» em projetos com repositório.')
         site.update({k: v for k, v in data.model_dump().items() if v is not None or k == 'credential'})
+        if site.get('runtime') == 'node' and previous != 'node':
+            site['public_dir'], site['port'] = '.', deploy.free_port(site)
         deploy.validate(site)
         store.save_site(site)
     store.audit('site.updated', site_id)
@@ -986,7 +993,12 @@ def update_site(site_id: str, data: SiteUpdate):
 
 
 class SiteEnvironment(BaseModel):
-    values: dict[str, str]
+    values: dict[str, str] = Field(default_factory=dict)
+    mode: str = Field(default='replace', pattern=r'^(replace|merge)$')
+    remove: list[str] = Field(default_factory=list, max_length=200)
+    dotenv: str = Field(default='', max_length=200_000)        # um .env colado ou lido de um ficheiro
+    generate: dict[str, str] = Field(default_factory=dict)     # segredos criados no servidor: {NOME: hex32|password|base64}
+    restart: bool = False
 
 
 @app.get('/api/sites/{site_id}/environment')
@@ -1003,9 +1015,10 @@ def environment_save(site_id: str, data: SiteEnvironment):
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
     with operation_lock:
-        deploy.save_environment(site, data.values)
+        saved = deploy.save_environment(site, data.values, data.mode, data.remove, data.dotenv, data.generate)
     store.audit('site.environment.updated', site_id)
-    return {'ok': True}
+    job = enqueue(f'site.{site_id}.restart', lambda log: deploy.restart(store.site(site_id) or site, log), unique=True) if data.restart else {}
+    return {'ok': True, **saved, **job}
 
 
 @app.get('/api/sites/{site_id}/files')
@@ -1061,8 +1074,8 @@ def logs(service: str = 'nginx'):
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
 from . import adopt, alerts, backupconnect, backups, backupsets, catalog, containers, dbexplorer, dbusers, files, fwaccess, githublink, hardware, netsec, ops, routing, snapshots, terminal  # noqa: E402
-from . import discovery, tunnel  # noqa: E402
-for module in (tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
+from . import cfmanage, cfsecurity, discovery, links, projectdb, tunnel  # noqa: E402
+for module in (cfmanage, cfsecurity, links, projectdb, tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

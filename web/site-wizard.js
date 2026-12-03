@@ -175,6 +175,7 @@ const SiteWizard2 = {
                   : s.runtime === 'php' ? W.field('php_socket', 'Socket PHP-FPM', W.input(s, 'php_socket', 'class="mono"'))
                     : s.source === 'git' && s.runtime !== 'app' ? W.field('build', 'Build', W.select(s, 'build', [['none', 'Sem build'], ['npm', 'npm ci + npm run build']])) : '')
               + (s.source === 'git' ? W.toggle(s, 'auto_deploy', 'Publicar automaticamente quando houver commits novos', 'O painel verifica o GitHub a cada poucos minutos e atualiza a interface.') : '')
+              + (s.source === 'git' ? W.field('dotenv', 'Variáveis de ambiente (.env, opcional)', `<textarea data-s="dotenv" rows="5" class="mono" spellcheck="false" autocomplete="off" placeholder="NOME=valor">${esc(s.dotenv || '')}</textarea>`, 'Guardadas só no servidor, antes da primeira publicação. Também podes defini-las depois no separador Ambiente.', 'wide') : '')
               + W.toggle(s, 'deploy_now', 'Fazer a primeira publicação logo a seguir') + `</div>`
               + (s.notes?.length ? `<div class="mt">${H.notice('<strong>Antes de publicar:</strong><ul class="mt-sm">' + s.notes.map(n => `<li>${esc(n)}</li>`).join('') + '</ul>', 'warning', 'sparkles')}</div>` : '')
               + `<div class="req-card">${icon('gauge')}<div><strong>Requisitos estimados</strong><small>${esc(req.note)} RAM recomendada ${fmt.bytes(req.ram)}.</small></div></div>`;
@@ -184,6 +185,8 @@ const SiteWizard2 = {
             if (proxied && (!(s.port >= 1024 && s.port <= 65535) || App.sites.some(x => (PROXIED_RT.includes(x.runtime) && x.port === Number(s.port)) || x.ip_port === Number(s.port)) || (s.access === 'ip' && Number(s.port) === Number(s.ip_port)))) return { port: 'Porta entre 1024 e 65535, livre.' };
             if (s.runtime === 'python' && !/^[A-Za-z0-9_./-]+( [A-Za-z0-9_./:=$@,-]+){0,12}$/.test(s.start_command || '')) return { start_command: 'Comando simples, sem ; | & ou aspas.' };
             if (s.runtime === 'docker' && !/^[A-Za-z0-9_./-]{1,80}\.ya?ml$/.test(s.compose_file || '')) return { compose_file: 'Ex.: docker-compose.yml' };
+            const bad = String(s.dotenv || '').split(String.fromCharCode(10)).findIndex(l => l.trim() && !l.trim().startsWith('#') && !/^\s*(export\s+)?[A-Za-z_]\w*\s*=/.test(l));
+            if (bad >= 0) return { dotenv: `Linha ${bad + 1}: usa NOME=valor.` };
             if (s.runtime === 'app') return Components.validate(s) ? { _: Components.validate(s) } : null;
             if (!proxied && !String(s.public_dir).trim()) return { public_dir: 'Campo obrigatório.' };
             return null;
@@ -199,6 +202,7 @@ const SiteWizard2 = {
             s.runtime === 'app' ? ['Componentes', s.components.map(c => `<code>${esc(c.path)}</code> ${esc(KIND_LABEL[c.kind])} · ${esc(c.dir)}${c.port ? ' · porta ' + esc(c.port) : ''}`).join('<br>')] : PROXIED_RT.includes(s.runtime) ? ['Porta interna', s.port] : ['Pasta pública', `<code>${esc(s.public_dir)}</code>`],
             s.runtime === 'python' ? ['Arranque', `<code>${esc(s.start_command)}</code>`] : s.runtime === 'docker' ? ['Compose', `<code>${esc(s.compose_file)}</code>`] : s.source === 'git' && !['php', 'app'].includes(s.runtime) ? ['Build', s.build === 'npm' ? 'npm ci + npm run build' : 'Sem build'] : null,
             s.source === 'git' ? ['Deploy automático', s.auto_deploy ? 'Sim' : 'Não'] : null, ['Publicar agora', s.deploy_now ? 'Sim' : 'Não'],
+            s.source === 'git' && String(s.dotenv || '').trim() ? ['Variáveis de ambiente', 'Guardadas no servidor antes de publicar'] : null,
             fw.engine && fw.active && SiteWizard2.blocked(fw, s).length ? ['Firewall', s.open_fw ? `Abrir ${SiteWizard2.blocked(fw, s).map(p => `<code>${p}/tcp</code>`).join(' ')}` : 'Portas continuam fechadas'] : null])}<div data-needs></div>`,
           async mount(body, s) {
             const box = $('[data-needs]', body); if (!box) return;
@@ -217,11 +221,16 @@ const SiteWizard2 = {
           credential: s.source === 'git' ? (s.credential || null) : null, auto_deploy: s.source === 'git' && !!s.auto_deploy, start_command: s.runtime === 'python' ? s.start_command : '', compose_file: s.compose_file || 'docker-compose.yml',
         };
         await post('/sites', payload);
+        let ready = true;
+        if (s.source === 'git' && String(s.dotenv || '').trim()) {
+          try { const r = await post(`/sites/${s.id}/environment`, { mode: 'merge', dotenv: s.dotenv }); if (r.skipped?.length) UI.toast(`Ignoradas por serem geridas pelo painel: ${r.skipped.join(', ')}`, { type: 'info', title: 'Variáveis' }); }
+          catch (e) { ready = false; UI.toast(e.message, { type: 'warning', title: 'Variáveis' }); }
+        }
         if (s.access === 'sub') { try { const r = await post(`/zones/${encodeURIComponent(s.zone)}/records`, { name: domain }); if (r.message) UI.toast(r.message, { type: 'info', title: 'DNS' }); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'DNS' }); } }
         UI.toast(s.deploy_now ? 'A primeira publicação está em curso.' : 'Já podes fazer o primeiro deploy.', { type: 'success', title: 'Projeto criado' });
         if (s.open_fw && fw.engine && fw.active && SiteWizard2.blocked(fw, s).length) { try { const r = await post('/firewall/site/' + s.id); Jobs.track(r.job_id, 'Abrir portas na firewall'); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Firewall' }); } }
-        App.go(`sites/${s.id}${s.source === 'manual' ? '?tab=ficheiros' : ''}`);
-        if (s.deploy_now) { try { const r = await post('/sites/' + s.id + '/deploy'); Jobs.track(r.job_id, 'Primeira publicação'); if (s.source === 'git') Jobs.open(r.job_id); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Deploy' }); } }
+        App.go(`sites/${s.id}${s.source === 'manual' ? '?tab=ficheiros' : ready ? '' : '?tab=ambiente'}`);
+        if (s.deploy_now && ready) { try { const r = await post('/sites/' + s.id + '/deploy'); Jobs.track(r.job_id, 'Primeira publicação'); if (s.source === 'git') Jobs.open(r.job_id); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Deploy' }); } }
       },
     });
   },

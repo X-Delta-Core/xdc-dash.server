@@ -8,7 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import runtimes, stack, store, system
+from . import envfile, runtimes, stack, store, system
 
 ROOT = Path(os.environ.get('XDC_SITES', '/srv/xdc/sites'))
 SLUG = re.compile(r'[a-z][a-z0-9-]{1,30}')
@@ -153,15 +153,21 @@ def prepare_release(cfg, base, user, log, private=False):
     env_file = base / 'shared' / '.env'
     if runtime == 'docker':
         generate_compose(cfg, release, env_file, log)
+    public = envfile.public(envfile.read(env_file))
+
+    def build_as(account, args, cwd=None, timeout=600, env=None):
+        return as_user(account, args, cwd=cwd, timeout=timeout, env={**public, **(env or {})})
+    if public:
+        log('Variáveis de frontend passadas ao build: ' + ', '.join(sorted(public)))
     if runtime == 'app':
-        stack.build(cfg, release, user, log, as_user)
+        stack.build(cfg, release, user, log, build_as)
         if env_file.exists() and not (release / '.env').exists():
             (release / '.env').symlink_to(env_file)
         return release, info
     if runtime == 'php' and (release / 'composer.json').exists():
         runtimes.ensure_php(log, composer=True)
     if build == 'npm' or (runtime == 'node' and (release / 'package.json').exists()):
-        stack.build_node(release, user, log, as_user, build == 'npm', needs_start=runtime == 'node')
+        stack.build_node(release, user, log, build_as, build == 'npm', needs_start=runtime == 'node')
     if runtime == 'python':
         stack.install_python(release, user, log, as_user, cfg.get('start_command'))
     if runtime == 'php' and (release / 'composer.json').exists() and shutil.which('composer'):
@@ -282,6 +288,28 @@ def units(site):
     return []
 
 
+def free_port(site):
+    """Porta interna livre para um processo Node (a atual, se ninguém a usar)."""
+    from . import apis
+    used = apis.used_ports()
+    for other in store.sites():
+        if other['id'] != site['id']:
+            used |= {*ports(other), other.get('ip_port')}
+    wanted = int(site.get('port') or 3000)
+    return wanted if wanted not in used else next(p for p in range(3000, 6000) if p not in used)
+
+
+def drop_old_service(site, log):
+    """Um projeto que deixou de ser Node/Python não pode ficar com o serviço antigo a correr."""
+    name = f"xdc-site-{site['id']}"
+    unit = Path('/etc/systemd/system') / f'{name}.service'
+    if site.get('runtime') not in SERVICED and unit.exists():
+        system.run(['systemctl', 'disable', '--now', name], check=False)
+        unit.unlink(missing_ok=True)
+        system.run(['systemctl', 'daemon-reload'], check=False)
+        log('Serviço antigo do projeto retirado.')
+
+
 def ports(site):
     """Portas internas reservadas por um site."""
     if site.get('runtime') == 'app':
@@ -374,11 +402,13 @@ def nginx_text(site):
     else:
         location = f'location / {{ try_files $uri $uri/ {static_fallback(site)}; }}'
     from . import tunnel
+    listen = _listen(site)
     if site.get('access') != 'ip' and tunnel.covers(site.get('domain')):
         location = location.replace('X-Forwarded-Proto $scheme', 'X-Forwarded-Proto https')
+        listen = tunnel.with_www(listen, site['domain']) + '\n' + tunnel.REAL_IP.rstrip()
     return f'''# Managed by XDC Server. Site: {site['id']}
 server {{
-    {_listen(site)}
+    {listen}
     root {root};
     index index.html index.php;
     access_log /var/log/nginx/xdc-{site['id']}.access.log;
@@ -461,6 +491,8 @@ def deploy_manual(site, log):
     site.update(status='deployed', deployed_at=time.time(), commit=None, commit_info=None, php_socket=socket)
     store.save_site(site)
     verify_published(site, log)
+    from . import cfmanage
+    cfmanage.purge_after_deploy(site, log)
     log(f'Pasta pública pronta: {www}. Envia os ficheiros em Sites → Ficheiros.')
 
 
@@ -565,6 +597,7 @@ def deploy(site_id, log):
         if site['runtime'] == 'app':
             start_app(site, log)
         publish_nginx(site)
+        drop_old_service(site, log)
     except Exception:
         if previous:
             switch(base / 'current', previous)
@@ -590,6 +623,8 @@ def deploy(site_id, log):
     store.execute('DELETE FROM settings WHERE key=?', (f'git:status:site:{site_id}',))
     prune_releases(base)
     verify_published(site, log)
+    from . import cfmanage
+    cfmanage.purge_after_deploy(site, log)
     log(f"Release publicada: {commit[:12]} · {info.get('message', '')}")
 
 
@@ -697,37 +732,72 @@ def remove(site_id, files, log):
     log('Site eliminado do painel.')
 
 
+def env_path(site):
+    return site_path(site) / 'shared' / '.env'
+
+
+def environment(site):
+    """Valores do `.env` do projeto, só para uso no próprio servidor (a API devolve apenas os nomes)."""
+    return envfile.read(env_path(site))
+
+
 def environment_keys(site):
-    path = site_path(site) / 'shared' / '.env'
-    if not path.is_file() or path.is_symlink():
-        return []
-    return [line.split('=', 1)[0] for line in path.read_text().splitlines() if re.match(r'^[A-Za-z_]\w*=', line)]
+    return list(environment(site))
 
 
-def save_environment(site, values):
+def save_environment(site, values, mode='replace', remove=(), dotenv='', generate=None):
+    """Grava o `.env` do projeto. `replace` troca o conjunto; `merge` acrescenta e altera sem apagar o resto.
+    Funciona antes do primeiro deploy, para a aplicação arrancar já com a configuração."""
     system.require_linux()
-    if len(values) > 100:
-        raise ValueError('Máximo de 100 variáveis.')
-    for key, value in values.items():
-        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,99}', key) or not isinstance(value, str) or len(value) > 8192 or any(c in value for c in ['\n', '\r', '\x00']):
-            raise ValueError('Variáveis inválidas: nomes com letras, números e _ (ex.: ConnectionStrings__Default) e valores numa única linha.')
-        if key.upper() in {'PORT', 'HOST', 'NODE_ENV', 'PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'ASPNETCORE_URLS'}:
-            raise ValueError(f'{key} é gerida pelo sistema e não pode ser alterada.')
     base = site_path(site)
     shared = base / 'shared'
-    if not shared.is_dir() or shared.is_symlink():
-        raise RuntimeError('Faz primeiro um deploy para criar a estrutura do site.')
-    import tempfile
-    fd, temporary = tempfile.mkstemp(prefix='.env-', dir=shared)
+    if base.is_symlink() or shared.is_symlink():
+        raise RuntimeError('A pasta partilhada do projeto não é segura (ligação simbólica).')
+    current = environment(site) if mode == 'merge' else {}
+    result, skipped = envfile.merged(current, values, remove, dotenv, generate)
+    for name, value in result.items():
+        envfile.check(name, value)
+    if not shared.is_dir():
+        shared.mkdir(parents=True, mode=0o700)
+    envfile.write(shared / '.env', result)
+    own_environment(site)
+    return {'keys': list(result), 'skipped': skipped}
+
+
+def own_environment(site):
+    """O utilizador isolado do projeto é o dono: o serviço (e o PHP) lê o ficheiro, os outros projetos não."""
+    shared = site_path(site) / 'shared'
     try:
-        with os.fdopen(fd, 'w') as file:
-            for key, value in values.items():
-                escaped = value.replace('\\', '\\\\').replace('"', '\\"')
-                file.write(f'{key}="{escaped}"\n')
-        Path(temporary).chmod(0o600)
-        Path(temporary).replace(shared / '.env')
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+        user = user_for(site)
+        system.run(['id', '-u', user])
+        system.run(['chown', f'{user}:{user}', str(shared), str(shared / '.env')])
+    except (OSError, RuntimeError, KeyError):
+        pass   # antes do primeiro deploy o utilizador ainda não existe: o deploy acerta o dono
+
+
+def restart(site, log):
+    """Reinicia o projeto sem voltar a construir, para carregar variáveis novas."""
+    current = site_path(site) / 'current'
+    if not current.exists():
+        log('O projeto ainda não foi publicado: as variáveis entram na primeira publicação.')
+        return
+    if site['runtime'] == 'docker':
+        docker_up(site, current.resolve(), log)
+    elif site['runtime'] in SERVICED:
+        node_service(site)
+        stack.wait_healthy(site['port'], unit=f"xdc-site-{site['id']}")
+    elif site['runtime'] == 'app':
+        start_app(site, log)
+    else:
+        if site['runtime'] == 'php':
+            link = current / '.env'
+            if not link.exists():
+                link.symlink_to(env_path(site))
+            log('Sites PHP leem o .env a cada pedido: não há nada para reiniciar.')
+        else:
+            log('Site estático: as variáveis VITE_/REACT_APP_ entram no próximo «Publicar».')
+        return
+    log('✓ Reiniciado com as variáveis novas.')
 
 
 def browse(site, relative=''):

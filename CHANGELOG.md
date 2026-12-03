@@ -6,6 +6,45 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.6 · 2026-12-03
+
+**Cloudflare management** (Domains and SSL → **Manage on Cloudflare**)
+- **Overview:** protection score with one-click fixes and profiles (recommended, everyday, under attack, developing).
+- **Security:** HTTPS, TLS and performance settings, explained and marked against the recommended value.
+- **Protection:** WAF rules (block probes, protect an area, allow only some countries, advanced), rate limit, IP, country and ASN blocks, and security events with one-click IP blocking.
+- **Cache:** purge everything or single URLs, automatic purge after every deploy, cache rules.
+- **DNS:** create, edit and delete records; private addresses behind the proxy are refused and the tunnel record is protected.
+- **Certificates:** edge certificates, DNSSEC (with the DS record to copy) and HSTS.
+- **Statistics:** 24 hours, 7 or 30 days, with countries, response codes and content types.
+- **Domain:** zone status, name servers, tunnel health, registration expiry and URL scan.
+- **Email login:** Cloudflare Access on private addresses.
+- **Token:** **Create token** opens Cloudflare with most permissions pre-selected; the Token tab shows what is missing and what you can safely untick.
+
+**Projects talking to each other**
+- **Environment → Link to another project** writes the internal or public address of another project into `.env`.
+- **Test links** requests, from the server, every address in `.env` and signs in to every linked database, without showing values.
+
+**Server → Maintenance → Check ASP.NET** installs the SDK if needed, publishes a trial app, runs it and requests it.
+
+> **After updating:** a frontend with its own Node server (a `start` script that runs `node`) published earlier as a static site can be switched in the project: **Settings → Edit → Type → Node.js**, then **Deploy**.
+
+**Environment variables (.env) on every project**
+- Add or change one variable, paste or upload a `.env`, generate a secret on the server, delete, or replace the whole set, for sites and APIs, **also before the first deploy** and in the creation wizard.
+- The file stays on the server (`shared/.env`, mode 600, owned by the project's isolated user). The panel only ever sends the names back to the browser.
+- Frontend builds receive only the public prefixes (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`).
+
+**A database for each project**
+- **Create database** installs MariaDB or PostgreSQL if missing, creates the database with an account that only reaches it, and writes `DB_*`, `DATABASE_URL` and `ConnectionStrings__Default` into the project's `.env`. A prefix such as `TIM_` links a second database.
+- **Import** a `.sql` or `.sql.gz` (for example a phpMyAdmin export) or a SQL file from the repository. Lines that switch database are ignored and the import runs with the project's limited account.
+
+**Apps and runtimes**
+- Frontends with their own Node server are detected as Node.js; existing projects can switch between static and Node.js.
+- **ASP.NET on Debian:** when the distribution has no .NET SDK package, the official Microsoft SDK is installed with its SHA-512 verified.
+
+**Cloudflare Tunnel**
+- Applications see the visitor's real IP address, and `www` reaches the main site.
+- **Records outside the tunnel:** move a name that still points elsewhere (such as `api`) to this server once its project is deployed here, and put the previous record back at any time.
+
 ## 0.8.5 · 2026-12-03
 
 > **Servers without a public IP:** open **Domains and SSL**, update the Cloudflare token with **Account · Cloudflare Tunnel · Edit** and press **Turn on tunnel**.
