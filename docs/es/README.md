@@ -1,0 +1,54 @@
+<p align="right"><a href="../../README.md">🇬🇧 English</a> · <a href="../pt-PT/README.md">🇵🇹 Português</a> · <a href="../pt-BR/README.md">🇧🇷 Português (BR)</a> · <b>🇪🇸 Español</b> · <a href="../fr/README.md">🇫🇷 Français</a> · <a href="../de/README.md">🇩🇪 Deutsch</a></p>
+
+# XDC Control
+
+**Panel de administración para servidores Linux, instalado en la propia máquina.** Observa el servidor en tiempo real, publica sitios y aplicaciones desde GitHub, gestiona dominios y HTTPS, bases de datos, contenedores y cortafuegos, con terminal y archivos en el navegador.
+
+![XDC Control](../screenshots/01-overview.jpg)
+
+> Esta es una guía resumida. La documentación completa y de referencia está en [inglés](../../README.md).
+
+## Instalar (un comando)
+
+Requisitos: Linux con systemd, Python 3.11 o superior y un usuario con `sudo`. Probado en Ubuntu Server 24.04.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
+```
+
+## Abrir el panel
+
+Por seguridad, el panel solo se abre por un túnel SSH. En tu equipo:
+
+```bash
+ssh -L 8095:127.0.0.1:8095 USER@SERVER-IP
+```
+
+Después abre **http://127.0.0.1:8095** y pega la clave de instalación que muestra el instalador.
+
+## Qué hace
+
+- Resumen en vivo: CPU, memoria, disco, red y alertas.
+- Sitios y aplicaciones (estáticos, Node.js, PHP, Python, Docker) con versiones y reversión.
+- Dominios, subdominios, HTTPS y bases de datos PostgreSQL y MariaDB.
+- Cortafuegos, Fail2ban, copias cifradas, usuarios y 2FA.
+
+## Acceder desde cualquier lugar
+
+¿Sin IP pública? Usa Tailscale, el **enlace público temporal** de cada proyecto o **Cloudflare Tunnel** en *Dominios y SSL* (token con Zone · DNS · Edit y Account · Cloudflare Tunnel · Edit). Los registros de correo nunca se tocan.
+
+![](../screenshots/13-how-to-access.jpg)
+
+## Actualizar y quitar
+
+Actualiza desde el panel o repitiendo el comando de instalación. Para quitar el panel conservando los datos:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash -s -- --uninstall
+```
+
+## Licencia
+
+Código público y de uso gratuito bajo la [XDC Source-Available License 1.0](../../LICENSE): no se puede modificar, revender ni redistribuir.
+
+© 2026 X Delta Core

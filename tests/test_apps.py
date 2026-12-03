@@ -60,6 +60,10 @@ class DetectionTests(unittest.TestCase):
 
 
 class PublishTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        shared_session()   # o virtual host consulta os domínios com túnel
+
     def folder(self, files):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

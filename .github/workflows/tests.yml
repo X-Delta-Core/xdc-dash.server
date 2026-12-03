@@ -1,6 +1,6 @@
-name: Testes
+name: Tests
 
-# Corre em cada pull request e em cada push para main, para o autor ver o resultado antes de aceitar.
+# Runs on every pull request and every push to main, so the author sees the result before accepting.
 on:
   pull_request:
   push:
@@ -19,27 +19,27 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
-      - name: Assinaturas do autor
+      - name: Author signatures
         run: python scripts/sign.py --check
-      - name: Testes
+      - name: Tests
         run: |
           set +e
           python -m unittest discover -s tests -v > test.log 2>&1
           code=$?
           tail -n 40 test.log
           if [ "$code" -ne 0 ]; then
-            # Os registos do GitHub só se veem com sessão iniciada; as anotações são públicas, por isso o erro vai também para lá.
+            # GitHub logs require sign-in; annotations are public, so the error goes there too.
             python - <<'PY'
           import re
           text = open('test.log', encoding='utf-8', errors='replace').read()
           blocks = re.split(r'\n={20,}\n', text)[1:] or [text[-1800:]]
           for block in blocks[:8]:
               clean = block.strip()[-900:].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
-              print(f'::error title=Teste falhou::{clean}')
+              print(f'::error title=Test failed::{clean}')
           PY
           fi
           exit $code
-      - name: Sintaxe do instalador e do ecrã do monitor
+      - name: Syntax of the installer and monitor screen
         run: |
           bash -n scripts/install.sh
           bash -n scripts/xdc-screen

@@ -392,7 +392,8 @@ def through_nginx(data, domain, containers):
             save('failed')
             raise
         log('✓ Virtual host Nginx ativo.')
-        if data.https:
+        from . import tunnel
+        if data.https and not tunnel.covers(domain):
             try:
                 if not nginx.cert_paths(domain):
                     nginx.issue([domain], data.email.strip(), log)

@@ -108,11 +108,18 @@ def level(rules, port, proto, active, incoming, networks):
 
 
 # ---------------------------------------------------------------- portas de um projeto (acesso por IP:porta ou por domínio)
+def _tunnelled(site):
+    from . import tunnel
+    return site.get('access') != 'ip' and tunnel.covers(site.get('domain'))
+
+
 def required_ports(site):
     """Portas que têm de estar abertas para o projeto responder de fora: a do IP:porta, ou 80 e 443 num domínio."""
     if site.get('access') == 'ip':
         return [f"{int(site['ip_port'])}/tcp"] if site.get('ip_port') else []
-    return ['80/tcp', '443/tcp'] if site.get('domain') else []
+    if not site.get('domain') or _tunnelled(site):   # com Cloudflare Tunnel não entra nada pela firewall
+        return []
+    return ['80/tcp', '443/tcp']
 
 
 def port_blocked(fw, port):

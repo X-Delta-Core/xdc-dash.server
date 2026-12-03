@@ -71,12 +71,19 @@ const SiteWizard2 = {
   address(s, ip) { return s.access === 'ip' ? `http://${ip || 'IP-DO-SERVIDOR'}:${s.ip_port || '…'}` : `https://${SiteWizard2.fqdn(s) || '…'}`; },
 
   /** Portas que o projeto precisa e que a firewall ainda não deixa passar. */
-  blocked(fw, s) { return (s.access === 'ip' ? [Number(s.ip_port)] : [80, 443]).filter(p => p && portBlocked(fw, p)); },
+  blocked(fw, s) { return SiteWizard2.tunnelled(s) ? [] : (s.access === 'ip' ? [Number(s.ip_port)] : [80, 443]).filter(p => p && portBlocked(fw, p)); },
+
+  /** O endereço escolhido é servido pelo Cloudflare Tunnel: não há portas para abrir. */
+  tunnelled(s) {
+    if (s.access === 'ip') return false;
+    const host = SiteWizard2.fqdn(s);
+    return (ZONES || []).some(z => z.tunnel && (host.endsWith('.' + z.name) || (z.tunnel.apex && host === z.name)));
+  },
 
   async open() {
     const [, zonesRes, pkgs, fw] = await Promise.all([GitCheck.load(), api('/zones').catch(() => ({ zones: [], server_ips: [] })), api('/packages', { force: true }).catch(() => ({})), api('/firewall', { force: true }).catch(() => ({}))]);
     const proxyOwner = pkgs.web_ports_taken;
-    ZONES = zonesRes.zones; const ips = zonesRes.server_ips.filter(ip => !ip.includes(':'));
+    ZONES = zonesRes.zones; const reach = zonesRes.reach || {}, behindNat = !!reach.behind_nat; const ips = [reach.public, reach.tailscale, reach.lan, ...zonesRes.server_ips.filter(ip => !ip.includes(':'))].filter(Boolean);
     if (!App.sites.length) { try { App.sites = (await api('/sites')).sites; } catch { } }
     const st = {
       source: 'git', runtime: 'static', build: 'none', branch: 'main', public_dir: '.', port: SiteWizard2.freePort(App.sites.filter(x => PROXIED_RT.includes(x.runtime))), php_socket: '/run/php/php8.3-fpm.sock',
@@ -135,7 +142,7 @@ const SiteWizard2 = {
             return (proxyOwner ? H.notice(`As portas 80/443 deste servidor já são usadas por <code>${esc(proxyOwner)}</code>. Publica por <strong>IP e porta</strong> e, no teu proxy, aponta o domínio para essa porta.`, 'warning') : '') + `<h3 class="wtitle">Nome do projeto</h3><div class="form-grid">${W.field('name', 'Nome', W.input(s, 'name', 'maxlength="80" placeholder="Loja online"'))}${W.field('id', 'Identificador / pasta', W.input(s, 'id', 'maxlength="31" class="mono"'), 'Pasta /srv/xdc/sites/&lt;id&gt; e utilizador isolado. Não muda depois.')}</div>`
               + `<h3 class="wtitle mt">Como vão aceder?</h3>${W.cards(s, 'access', cards)}<div class="form-grid mt">${input}<div class="wide"><span class="hud-label">Endereço final</span><div class="url-preview">${icon(s.access === 'ip' ? 'server' : 'lock')}<span data-addr>${esc(SiteWizard2.address(s, ip))}</span></div></div></div>`
               + (fw.engine && fw.active && SiteWizard2.blocked(fw, s).length ? `<div class="form-grid mt">${W.toggle(s, 'open_fw', s.access === 'ip' ? 'Abrir a porta de acesso na firewall' : 'Abrir as portas 80 e 443 na firewall', 'A firewall está ativa: sem isto o projeto só responde dentro do próprio servidor.')}</div>` : '')
-              + (s.access === 'ip' ? `<div class="mt">${H.notice('Por IP e porta o acesso é só HTTP, sem cifra. Podes passar para um domínio com HTTPS depois, sem perder nada.', 'warning', 'shield')}</div>` : '');
+              + (s.access === 'ip' ? `<div class="mt">${H.notice(behindNat ? 'Este servidor não tem IP público: por IP e porta o projeto só abre na rede local ou por Tailscale. Para abrir de qualquer lugar usa um subdomínio com Cloudflare Tunnel ou, depois de publicar, o link público temporário.' : 'Por IP e porta o acesso é só HTTP, sem cifra. Podes passar para um domínio com HTTPS depois, sem perder nada.', 'warning', 'shield')}</div>` : '');
           },
           onInput: (k, s, ctl, el) => {
             if (k === 'id') s.touched = true;

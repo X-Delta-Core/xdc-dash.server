@@ -1,22 +1,22 @@
-# Contributor License Agreement (CLA) · Acordo de contribuição
+<p align="right"><b>🇬🇧 English</b> · <a href="docs/pt-PT/CLA.md">🇵🇹 Português</a></p>
 
-Este texto é o que assinas quando abres o teu primeiro *pull request*. Assinas uma vez, comentando no PR a frase indicada pelo bot.
+# Contributor License Agreement (CLA)
 
-*Lê primeiro a versão em português; a versão em inglês é a que vale em caso de dúvida.*
+You sign this when you open your first *pull request*, once, by commenting the sentence the bot shows.
 
-## Em português simples
+## In plain English
 
-- O que escreveres continua a ser **teu**: não cedes a autoria.
-- Dás ao **X Delta Core** o direito **perpétuo, mundial e gratuito** de usar, modificar, distribuir e **mudar a licença** da tua contribuição, como parte do XDC Control (incluindo em versões comerciais).
-- Confirmas que escreveste o código ou tens o direito de o enviar, e que não viola direitos de terceiros nem traz código com licença incompatível.
-- Não és pago nem ganhas direitos sobre o produto. O autor não é obrigado a aceitar a contribuição.
-- O teu nome de utilizador do GitHub e a data ficam guardados como prova da assinatura.
+- What you write stays **yours**: you do not give up authorship.
+- You give **X Delta Core** a **perpetual, worldwide, free** right to use, modify, distribute and **relicense** your contribution as part of XDC Control (including commercial versions).
+- You confirm you wrote the code or have the right to send it, and that it does not infringe third-party rights or bring in incompatible licences.
+- You are not paid and gain no rights over the product. The author is not obliged to accept the contribution.
+- Your GitHub user name and the date are kept as proof of signature.
 
-### Porque existe
+### Why it exists
 
-O XDC Control é público para ser usado por todos, mas com licença própria (sem modificar nem revender). Para o autor poder manter essa licença, e mudá-la no futuro, precisa de ter o direito de usar cada contribuição. Sem este acordo, uma única contribuição sem direitos claros pode bloquear o projeto.
+XDC Control is public for everyone to use, under its own licence (no modification, no resale). To keep that licence, and to change it in the future, the author needs the right to use each contribution.
 
-## English version (binding)
+## Agreement (binding text)
 
 By submitting a Contribution (code, documentation or assets) to XDC Control, You agree that:
 

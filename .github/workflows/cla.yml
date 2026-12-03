@@ -1,7 +1,7 @@
 name: CLA
 
-# Pede a cada contribuidor que assine o CLA.md antes de o pull request poder ser aceite.
-# Usa pull_request_target para conseguir comentar em PRs vindos de forks; nunca faz checkout do código do PR.
+# Asks every contributor to sign CLA.md before the pull request can be accepted.
+# Uses pull_request_target so it can comment on PRs from forks; it never checks out the PR code.
 on:
   issue_comment:
     types: [created]
@@ -18,8 +18,8 @@ jobs:
   cla:
     runs-on: ubuntu-latest
     steps:
-      - name: Verificar assinatura do CLA
-        if: (github.event.comment.body == 'recheck' || github.event.comment.body == 'Eu li o CLA e aceito os seus termos.') || github.event_name == 'pull_request_target'
+      - name: Check the CLA signature
+        if: (github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA and I accept its terms.') || github.event_name == 'pull_request_target'
         uses: contributor-assistant/github-action@v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -29,8 +29,8 @@ jobs:
           branch: cla-signatures
           allowlist: Leonwardo,dependabot[bot],github-actions[bot]
           custom-notsigned-prcomment: >-
-            Obrigado pela contribuição! Antes de o autor a poder rever, precisas de aceitar o
-            [Acordo de contribuição (CLA)](https://github.com/X-Delta-Core/xdc-dash.server/blob/main/CLA.md).
-            Assinas uma só vez: lê o texto e responde neste PR com a frase abaixo, tal e qual.
-          custom-pr-sign-comment: Eu li o CLA e aceito os seus termos.
-          custom-allsigned-prcomment: Todos os contribuidores assinaram o CLA. O autor vai rever o pedido.
+            Thank you for contributing! Before the author can review it, you need to accept the
+            [Contributor License Agreement (CLA)](https://github.com/X-Delta-Core/xdc-dash.server/blob/main/CLA.md).
+            You sign only once: read the text and reply on this PR with the sentence below, exactly as written.
+          custom-pr-sign-comment: I have read the CLA and I accept its terms.
+          custom-allsigned-prcomment: All contributors have signed the CLA. The author will review the request.

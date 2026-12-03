@@ -733,7 +733,7 @@ class PanelUpdateSafetyTests(unittest.TestCase):
 
     def test_update_only_touches_code_never_data(self):
         from server import gitops
-        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'README.en.md', 'CONTRIBUTING.en.md', 'CHANGELOG.en.md'})
+        self.assertEqual(set(gitops.PANEL_FILES), {'server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md'})
         self.assertNotIn(str(store.DATA), [str(gitops.PANEL_ROOT / n) for n in gitops.PANEL_FILES])
 
     def test_safe_extract_rejects_traversal_and_links(self):
@@ -1480,10 +1480,19 @@ class LanguageAndDocsTests(unittest.TestCase):
         self.assertIn("classList.add('tour-on')", tour)
 
     def test_docs_have_a_language_switch_and_are_shipped(self):
-        for pt, en in (('README.md', 'README.en.md'), ('CONTRIBUTING.md', 'CONTRIBUTING.en.md'), ('CHANGELOG.md', 'CHANGELOG.en.md')):
-            self.assertIn(en, (self.root / pt).read_text(encoding='utf-8'))
-            self.assertIn(pt, (self.root / en).read_text(encoding='utf-8'))
-            self.assertIn(en, gitops.PANEL_FILES)
+        import re
+        for name in ('README.md', 'CONTRIBUTING.md', 'CHANGELOG.md'):
+            self.assertIn(f'docs/pt-PT/{name}', (self.root / name).read_text(encoding='utf-8'))   # inglês na raiz
+            self.assertIn(f'../../{name}', (self.root / 'docs' / 'pt-PT' / name).read_text(encoding='utf-8'))
+            self.assertIn(name, gitops.PANEL_FILES)
+        self.assertEqual(list(self.root.glob('*.en.md')), [])
+        # nenhum documento aponta para um ficheiro que não exista
+        for doc in [*self.root.glob('*.md'), *(self.root / 'docs').rglob('*.md')]:
+            text = doc.read_text(encoding='utf-8')
+            for target in re.findall(r'\]\(([^)#\s]+)[^)]*\)|(?:href|src)="([^"#]+)', text):
+                path = target[0] or target[1]
+                if not re.match(r'[a-z]+:', path):
+                    self.assertTrue((doc.parent / path).exists(), f'{doc.relative_to(self.root)} -> {path}')
 
     def test_restart_card_is_a_proper_component(self):
         ops = (self.root / 'web' / 'pages-ops.js').read_text(encoding='utf-8')

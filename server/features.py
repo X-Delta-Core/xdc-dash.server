@@ -285,9 +285,17 @@ def _loopback(ip):
 def _public(ip):
     try:
         a = ipaddress.ip_address(ip.split('%')[0])
-        return not (a.is_loopback or a.is_private or a.is_link_local)
+        return not (a.is_loopback or a.is_private or a.is_link_local or _shared(a))
     except ValueError:
         return False
+
+
+# 100.64.0.0/10: CGNAT dos operadores e endereços do Tailscale; nunca são alcançáveis pela Internet.
+SHARED_SPACE = ipaddress.ip_network('100.64.0.0/10')
+
+
+def _shared(address):
+    return address.version == 4 and address in SHARED_SPACE
 
 
 @router.get('/ports')
@@ -631,8 +639,36 @@ def server_ips():
     if configured:
         return configured
     own = sorted({a['address'].split('%')[0] for a in system.host()['addresses'] if _public(a['address'])})
-    # atrás de um router (casa, escritório) o servidor só vê o endereço local: pergunta-se o endereço público
-    return own or ([external_ip()] if external_ip() else [])
+    # atrás de um router (casa, escritório) o servidor só vê o endereço local: pergunta-se o endereço público IPv4
+    if not any(':' not in ip for ip in own):
+        outside = external_ip()
+        if outside and outside not in own:
+            own = [outside, *own]
+    return own
+
+
+def reachability():
+    """Por onde se chega a este servidor: Internet (IPv4 no próprio servidor), rede local e Tailscale."""
+    configured = [ip.strip() for ip in os.environ.get('XDC_PUBLIC_IPS', '').split(',') if ip.strip() and ':' not in ip]
+    public, lan, tailscale = (configured[0] if configured else None), None, None
+    for entry in system.host().get('addresses', []):
+        interface = entry.get('interface', '')
+        try:
+            a = ipaddress.ip_address(entry['address'].split('%')[0])
+        except ValueError:
+            continue
+        if a.version != 4 or a.is_loopback or a.is_link_local:
+            continue
+        if _shared(a):
+            if interface.startswith('tailscale'):
+                tailscale = str(a)
+        elif re.match(r'(docker|br-|veth|virbr|wg|tun|tap)', interface):
+            continue
+        elif a.is_private:
+            lan = lan or str(a)
+        else:
+            public = public or str(a)
+    return {'public': public, 'lan': lan, 'tailscale': tailscale, 'behind_nat': not public}
 
 
 _external = {'at': 0.0, 'ip': None}
@@ -680,13 +716,17 @@ def domain_propagation(domain: str):
     for name, ip, url in RESOLVERS:
         answer = _doh(url, domain, 'A')
         out.append({'resolver': name, 'ip': ip, 'answer': answer or [], 'ok': bool(answer) and bool(ips) and set(answer) <= ips, 'error': answer is None})
+    from . import tunnel
+    edge = tunnel.covers(domain)   # com túnel o DNS mostra endereços da Cloudflare: conta a resposta do próprio servidor
     http_ok = False
     try:
-        r = httpx.get(f'http://{domain}/.well-known/xdc-check', timeout=6, follow_redirects=False)
+        r = httpx.get(f"{'https' if edge else 'http'}://{domain}/.well-known/xdc-check", timeout=6, follow_redirects=False)
         http_ok = r.status_code == 200 and r.text.strip() == hashlib.sha256(domain.encode()).hexdigest()[:16]
     except Exception:
         pass
-    return {'resolvers': out, 'all_ok': all(r['ok'] for r in out), 'http_ok': http_ok, 'server_ips': sorted(ips)}
+    if edge:
+        out = [{**r, 'ok': bool(r['answer'])} for r in out]
+    return {'resolvers': out, 'all_ok': all(r['ok'] for r in out), 'http_ok': http_ok, 'server_ips': sorted(ips), 'tunnel': edge}
 
 
 def domains_all():
@@ -755,7 +795,10 @@ def domain_connect(data: DomainConnect):
             path.unlink(missing_ok=True)
             raise
         log('Virtual host ativo: ' + ' '.join(names))
-        if data.https:
+        from . import tunnel
+        if tunnel.covers(domain):
+            log('Domínio servido pelo Cloudflare Tunnel: o HTTPS já é feito pela Cloudflare.')
+        elif data.https:
             for _ in range(40):
                 if domain_propagation(domain)['all_ok']:
                     break

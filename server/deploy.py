@@ -214,6 +214,23 @@ def adapt_static(site, release, log):
         log('Aplicação de página única detetada: os endereços internos devolvem o index.html.')
 
 
+def heal_static_sites(log):
+    """Sites publicados antes de o painel detetar aplicações de página única: acerta o Nginx sem exigir nova publicação."""
+    for site in store.sites():
+        if site.get('runtime') != 'static' or site.get('build') != 'npm' or not site.get('deployed_at') or 'spa_detected' in site:
+            continue
+        release = site_path(site) / 'current'
+        if not (release / 'package.json').is_file():
+            continue
+        try:
+            adapt_static(site, release, log)
+            if site['spa_detected']:
+                publish_nginx(site)
+            store.save_site(site)
+        except (OSError, RuntimeError, ValueError) as exc:
+            log(f"{site['id']}: não foi possível acertar o Nginx ({exc}).")
+
+
 def static_fallback(site):
     """O que o Nginx devolve quando o ficheiro pedido não existe num site estático."""
     return '/index.html' if site.get('spa_detected') else '=404'
@@ -356,6 +373,9 @@ def nginx_text(site):
     }}'''
     else:
         location = f'location / {{ try_files $uri $uri/ {static_fallback(site)}; }}'
+    from . import tunnel
+    if site.get('access') != 'ip' and tunnel.covers(site.get('domain')):
+        location = location.replace('X-Forwarded-Proto $scheme', 'X-Forwarded-Proto https')
     return f'''# Managed by XDC Server. Site: {site['id']}
 server {{
     {_listen(site)}
@@ -376,7 +396,8 @@ def publish_nginx(site):
     if path.exists():
         current = path.read_text()
         # A configuração com TLS do Certbot é preservada: só se acerta o fallback das aplicações de página única.
-        if 'managed by Certbot' not in current:
+        from . import tunnel
+        if 'managed by Certbot' not in current or (site.get('access') != 'ip' and tunnel.covers(site.get('domain'))):
             updated = nginx_text(site)
         elif site.get('runtime') == 'static':
             updated = current.replace('try_files $uri $uri/ =404;', f'try_files $uri $uri/ {static_fallback(site)};')
@@ -631,6 +652,8 @@ def remove(site_id, files, log):
         raise RuntimeError('Site não encontrado.')
     base = site_path(site)
     if system.LINUX:
+        from . import tunnel
+        tunnel.stop_quick(site_id)
         found = Path('/etc/systemd/system')
         owned = {*units(site), f'xdc-site-{site_id}', *(f'xdc-site-{site_id}-{c["id"]}' for c in site.get('components') or [])}
         removed_units = False
@@ -739,4 +762,7 @@ def tls(site_id, email):
         raise RuntimeError('Publica o site antes de emitir o certificado.')
     if not re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', email):
         raise ValueError('Email inválido.')
+    from . import tunnel
+    if tunnel.covers(site['domain']):
+        return 'O HTTPS deste domínio já é feito pela Cloudflare (túnel): não é preciso certificado no servidor.'
     return system.run(['certbot', '--nginx', '--non-interactive', '--agree-tos', '--redirect', '-m', email, '-d', site['domain']], timeout=300)
