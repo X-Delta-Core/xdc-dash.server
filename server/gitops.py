@@ -392,7 +392,10 @@ def panel_status(force=False):
     cfg = panel_config()
     cached = store.setting('panel:status')
     current = panel_current()
-    fresh = cached and time.time() - cached.get('checked', 0) < max(1, cfg['interval']) * 60 and cached.get('current') == current
+    # Com a verificação automática ligada pergunta de 30 em 30 s: com o ETag o GitHub responde 304, que não conta para o limite da API,
+    # por isso uma atualização nova aparece em segundos e não ao fim de vários minutos. Desligada, só quando se abre a página.
+    window = (30 if (cached or {}).get('etag') else 60) if cfg.get('auto_check', True) else max(1, cfg['interval']) * 60
+    fresh = cached and time.time() - cached.get('checked', 0) < window and cached.get('current') == current
     if fresh and not force:
         out = cached
     else:
@@ -494,8 +497,11 @@ def _python():
 
 def _restart(log):
     if shutil.which('systemd-run'):
-        system.run(['systemd-run', '--on-active=3', '--unit', f'xdc-panel-restart-{int(time.time())}', 'systemctl', 'restart', 'xdc-panel'], check=False)
-        log('Reinício do serviço xdc-panel agendado para daqui a 3 s. A página volta a ligar automaticamente.')
+        # 1 s chega para o registo da operação ser gravado. O serviço de dados do ecrã do monitor também reinicia (para correr o código
+        # novo) e a página do monitor, como a do painel, recarrega-se sozinha quando vê a versão nova.
+        system.run(['systemd-run', '--on-active=1', '--unit', f'xdc-panel-restart-{int(time.time())}', '/bin/sh', '-c',
+                    'systemctl try-restart xdc-screen-data; systemctl restart xdc-panel'], check=False)
+        log('Reinício agendado para daqui a 1 s: o painel e o ecrã do monitor voltam a ligar sozinhos.')
 
 
 def panel_apply(log, sha=None):

@@ -198,7 +198,7 @@ const SettingsTabs = {
     const s = await api('/screen', { force: true }), c = s.config;
     const opt = (list, cur, suffix = '') => list.map(v => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(v)}${suffix}</option>`).join('');
     const toggle = (name, on, label) => `<label class="check"><span class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span></span></span><span>${label}</span></label>`;
-    const VIEW_LABELS = [['overview', 'Visão geral'], ['apps', 'Aplicações e containers'], ['security', 'Segurança'], ['system', 'Sistema']];
+    const VIEW_LABELS = [['main', 'Página 1: visão geral (tudo o que importa)'], ['details', 'Página 2: detalhes (núcleos, discos, containers, sessões…)']];
     const status = s.online ? `${badge('ok', 'Em funcionamento')} <span class="muted">porta ${s.port}, só neste servidor</span>` : `${badge('warn', 'Sem resposta')} <span class="muted">no servidor: <code>sudo xdc-screen enable</code></span>`;
     const dev = s.device || {}, mons = (dev.monitors || []).map(m => `${esc(m.connector)} · ${esc(m.mode)}`).join(', ');
     const modeBadge = dev.mode === 'kiosk' ? badge('ok', 'Ecrã gráfico') : dev.mode === 'text' ? badge('warn', dev.forced_text ? 'Consola de texto (escolhida)' : 'Consola de texto') : badge('mute', 'Desativado');
@@ -218,10 +218,10 @@ const SettingsTabs = {
         setRow('Idioma do ecrã', 'Por omissão segue o idioma do painel.', `<select name="lang" aria-label="Idioma do ecrã"><option value="" ${c.lang === '' ? 'selected' : ''}>Igual ao do painel</option>${Object.entries(I18N_LANGS).map(([k, l]) => `<option value="${k}" ${k === c.lang ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`),
         setRow('Margem de segurança', 'Afasta o conteúdo das bordas: útil em televisores que cortam a imagem.', `<select name="margin" aria-label="Margem de segurança">${[0, 1, 2, 3, 4, 5, 6].map(v => `<option value="${v}" ${v === c.margin ? 'selected' : ''}>${v === 0 ? 'Nenhuma' : v + ' %'}</option>`).join('')}</select>`),
       ])
-      + setCard('Vistas', [
+      + setCard('Páginas', [
         `<div class="set-block">${VIEW_LABELS.map(([id, l]) => toggle('view_' + id, c.views.includes(id), l)).join('')}</div>`,
-        setRow('Trocar de vista a cada', 'Com mais do que uma vista, o ecrã roda sozinho.', `<select name="rotate" aria-label="Trocar de vista a cada">${[10, 15, 20, 30, 60, 120].map(v => `<option value="${v}" ${v === c.rotate ? 'selected' : ''}>${v} segundos</option>`).join('')}</select>`),
-        setRow('Passar de página a cada', 'Listas compridas mostram-se por páginas, sem barras de deslocação.', `<select name="page" aria-label="Passar de página a cada">${[6, 8, 12, 20, 30].map(v => `<option value="${v}" ${v === c.page ? 'selected' : ''}>${v} segundos</option>`).join('')}</select>`),
+        setRow('Trocar de página a cada', 'Com as duas páginas ligadas, o ecrã alterna sozinho.', `<select name="rotate" aria-label="Trocar de página a cada">${[5, 8, 10, 15, 20, 30].map(v => `<option value="${v}" ${v === c.rotate ? 'selected' : ''}>${v} segundos</option>`).join('')}</select>`),
+        setRow('Passar de página a cada', 'Listas compridas mostram-se por páginas, sem barras de deslocação.', `<select name="page" aria-label="Passar de página a cada">${[3, 5, 8, 12, 20].map(v => `<option value="${v}" ${v === c.page ? 'selected' : ''}>${v} segundos</option>`).join('')}</select>`),
       ], '', 'Quando algo falha (um site em baixo, um certificado a expirar, o disco quase cheio), aparece uma faixa vermelha em todas as vistas.')
       + setCard('Proteção do ecrã e privacidade', [
         setRow('Deslocar o desenho', 'Move-o uns milímetros de vez em quando para não marcar ecrãs OLED ou de plasma.', toggle('shift', c.shift, 'Ativado')),
@@ -412,8 +412,8 @@ Object.assign(ACTIONS, {
   fx: el => { XdcTheme.setEffects(el.dataset.v); App.rerender(); },
   'general-save': async () => { const f = $('#general-form').elements; await post('/settings/general', { acme_email: f.acme_email.value.trim(), session_hours: Number(f.session_hours.value) }); UI.toast('Preferências guardadas.', { type: 'success' }); },
   'screen-save': async () => {
-    const f = $('#screen-form').elements, views = ['overview', 'apps', 'security', 'system'].filter(v => f['view_' + v].checked);
-    if (!views.length) { UI.toast('Escolhe pelo menos uma vista.', { type: 'warning' }); return; }
+    const f = $('#screen-form').elements, views = ['main', 'details'].filter(v => f['view_' + v].checked);
+    if (!views.length) { UI.toast('Escolhe pelo menos uma página.', { type: 'warning' }); return; }
     const body = { lang: f.lang.value, views, rotate: Number(f.rotate.value), page: Number(f.page.value), margin: Number(f.margin.value), shift: f.shift.checked, mask_ips: f.mask_ips.checked, dim_enabled: f.dim_enabled.checked, dim_from: f.dim_from.value || '22:00', dim_to: f.dim_to.value || '07:00', dim_level: Number(f.dim_level.value) };
     if (!f.theme.disabled) body.theme = f.theme.value;
     try { await post('/screen', body); UI.toast('Ecrã do servidor atualizado.', { type: 'success' }); } catch (err) { UI.toast(err.message, { type: 'error' }); }

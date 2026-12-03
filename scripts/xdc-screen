@@ -90,7 +90,10 @@ browser_flags() {  # $1 = navegador
                    --disable-features=Translate,MediaRouter --check-for-update-interval=31536000 "--user-data-dir=$2"
                    # pouca memória: um só processo de página, sem extensões, sem cache em disco e com o JavaScript limitado
                    --renderer-process-limit=1 --disable-extensions --disable-component-update --disable-sync --disable-breakpad
-                   --disk-cache-size=1 --media-cache-size=1 --disable-dev-shm-usage --js-flags=--max-old-space-size=96)
+                   --disk-cache-size=1 --media-cache-size=1 --disable-dev-shm-usage --js-flags="--max-old-space-size=64 --optimize-for-size"
+                   # o GPU e a rede dentro do processo principal (menos 3 processos) e modo de dispositivo com pouca memória
+                   --enable-low-end-device-mode --in-process-gpu --enable-features=NetworkServiceInProcess2 --disable-background-timer-throttling
+                   --disable-domain-reliability --no-pings --disable-component-extensions-with-background-pages --disable-hang-monitor)
             [[ ${XDC_KIOSK_WAYLAND:-1} == 1 ]] && FLAGS+=(--ozone-platform=wayland)
             compgen -G '/dev/dri/renderD*' >/dev/null || FLAGS+=(--disable-gpu)
             [[ -n ${XDC_KIOSK_SCALE:-} ]] && FLAGS+=("--force-device-scale-factor=$XDC_KIOSK_SCALE")
@@ -108,13 +111,23 @@ kiosk_run() {
     wait_for_page || echo 'Status page not answering yet; opening anyway.' >&2
     until monitor_connected; do sleep 3; done
     browser_flags "$browser" "${HOME:-$KIOSK_HOME}/browser"
+    local page="$URL"
+    compgen -G '/dev/dri/renderD*' >/dev/null || page="${URL}?lite=1"      # sem placa gráfica o desfoque de vidro pesaria no processador
     export WLR_RENDERER_ALLOW_SOFTWARE=1 MOZ_ENABLE_WAYLAND=1 XCURSOR_SIZE=1
-    cage -s -- "$browser" "${FLAGS[@]}" "$URL" &
+    cage -s -- "$browser" "${FLAGS[@]}" "$page" &
     local pid=$! age
     trap 'kill "$pid" 2>/dev/null' TERM INT
     # Vigia: a página pede dados de 2 em 2 s. Se deixar de pedir (navegador bloqueado ou fechado), o serviço reinicia-o.
     sleep 90
     while kill -0 "$pid" 2>/dev/null; do
+        # Memória real do navegador (PSS: sem contar duas vezes o que os processos partilham). Se passar do limite, reinicia-se limpo.
+        used=$(cat /proc/[0-9]*/smaps_rollup 2>/dev/null | awk '/^Pss:/ {s += $2} END {print int(s / 1024)}')
+        if [[ ${used:-0} -gt ${XDC_KIOSK_MAX_MB:-700} ]]; then
+            echo "The browser uses ${used} MB (limit ${XDC_KIOSK_MAX_MB:-700}): restarting it." >&2
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            exit 1
+        fi
         if age=$(curl -fsS --max-time 3 "${URL}heartbeat" 2>/dev/null) && [[ $age =~ ^-?[0-9]+$ ]] && (( age > 90 || age < 0 )); then
             echo "The screen stopped asking for data ($age s): restarting the browser." >&2
             kill "$pid" 2>/dev/null || true
@@ -257,7 +270,7 @@ case ${1:-show} in
     enable)
         root_only
         mode=${2:-auto}
-        remove_all
+        # Nada se desliga antes de o novo estar pronto: instalar o Chromium demora minutos e o monitor não pode ficar às escuras.
         # quem escolhe a consola de texto fica com ela: a reparação automática do painel respeita-o
         install -d -m 700 /etc/xdc-panel
         if [[ $mode == text ]]; then echo text > /etc/xdc-panel/screen.mode; else rm -f /etc/xdc-panel/screen.mode; fi
@@ -269,6 +282,7 @@ case ${1:-show} in
         if [[ $mode == window ]] && ! graphical; then mode=auto; fi
         if [[ $mode == window ]]; then
             if real_browser >/dev/null 2>&1; then
+                remove_all
                 write_data_unit
                 mkdir -p "$(dirname "$AUTOSTART")"
                 cat > "$AUTOSTART" <<'DESKTOP'
@@ -289,6 +303,7 @@ DESKTOP
         fi
         if [[ $mode == text ]] || ! kiosk_ready; then
             [[ $mode == text ]] || echo 'No Chromium/cage available: using the text console screen instead.' >&2
+            remove_all
             write_text_unit "$vt"
             systemctl disable --now "getty@tty$vt.service" >/dev/null 2>&1 || true
             systemctl daemon-reload
@@ -299,13 +314,14 @@ DESKTOP
             exit 0
         fi
         ensure_kiosk_user
+        rm -f "$AUTOSTART"
         write_data_unit
         write_kiosk_unit "$vt"
         systemctl disable --now "getty@tty$vt.service" >/dev/null 2>&1 || true
         systemctl daemon-reload
         systemctl enable xdc-screen-data.service xdc-screen.service >/dev/null 2>&1
         systemctl restart xdc-screen-data.service
-        systemctl restart xdc-screen.service
+        systemctl restart xdc-screen.service      # só aqui o monitor pisca: uns segundos até o navegador abrir
         write_udev
         echo 'Status screen enabled (graphical, full-screen browser).' ;;
     disable)

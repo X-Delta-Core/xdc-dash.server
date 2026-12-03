@@ -6,6 +6,15 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.3 · 2026-12-03
+
+**Fast updates and a lighter monitor screen**
+- **Updates detected in seconds:** the panel asks GitHub every 30 s (with ETag, «nothing new» replies cost no quota) instead of every 5 minutes.
+- **Restart in 1 second (was up to 45 s):** the live stream held the restart up to systemd's limit; it now closes when asked to stop. An open panel reloads itself when it sees the new version and reconnects every second.
+- The screen's data service restarts with the panel and the monitor page reloads by itself; installing the graphical screen no longer blanks the monitor while Chromium installs (the old screen stays until the new one is ready).
+- **Monitor screen in at most two pages:** the first with everything that matters at a glance (CPU, memory, disk, network, sites, services, what weighs the most, backups, warnings, security and system) and the second with detail (cores, disks, network, containers, apps, certificates, sessions, activity). Alternates every 10 s.
+- **Less memory:** the monitor's Chromium runs with the GPU and network in the main process and in low-memory mode; a watchdog measures real memory (PSS) and restarts the browser above 700 MB; the page reloads hourly. Without a graphics card the screen goes «lite» (no blur).
+
 ## 0.8.2 · 2026-12-03
 
 **Monitor screen: always shows up**

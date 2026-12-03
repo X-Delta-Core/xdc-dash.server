@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.2'
+VERSION = '0.8.3'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -56,14 +56,14 @@ async def collector():
 
 async def git_watcher():
     from . import gitops
-    await asyncio.sleep(20)
+    await asyncio.sleep(5)
     while True:
         try:
             await asyncio.get_running_loop().run_in_executor(telemetry_pool, gitops.watch_once, enqueue)
         except Exception:
             import logging
             logging.exception('Falha na verificação de atualizações Git')
-        await asyncio.sleep(60)
+        await asyncio.sleep(30)
 
 
 async def usage_flusher():
@@ -104,13 +104,33 @@ async def process_collector():
 
 
 warm_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='xdc-warm')
+stopping = None            # evento: o painel recebeu o pedido para parar (reinício de uma atualização)
+
+
+def watch_shutdown(loop):
+    """O uvicorn só pára depois de todas as ligações abertas terminarem, e o fluxo em direto (/api/stream) nunca termina sozinho:
+    cada reinício esperava até ao limite do systemd (45 s). Ao receber o pedido para parar, o fluxo fecha-se logo e o reinício leva um segundo."""
+    import signal
+    for name in ('SIGTERM', 'SIGINT'):
+        number = getattr(signal, name, None)
+        previous = signal.getsignal(number) if number else None
+        if not callable(previous):
+            continue
+
+        def handler(signum, frame, previous=previous):
+            loop.call_soon_threadsafe(stopping.set)
+            previous(signum, frame)
+        try:
+            signal.signal(number, handler)
+        except ValueError:      # fora do fio principal (testes): nada a fazer
+            return
 
 
 async def screen_autofix():
     """Depois de uma atualização do painel o monitor podia ficar na versão antiga (o script e os serviços do ecrã são do sistema,
     não de /opt/xdc-panel). Passado um minuto do arranque, repara-o sozinho, uma vez por versão."""
     from . import screen
-    await asyncio.sleep(60)
+    await asyncio.sleep(8)
     try:
         if await asyncio.to_thread(screen.autofix, VERSION):
             import logging
@@ -136,6 +156,9 @@ async def warmer():
 
 @asynccontextmanager
 async def lifespan(app):
+    global stopping
+    stopping = asyncio.Event()
+    watch_shutdown(asyncio.get_running_loop())
     store.init()
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
     task = asyncio.create_task(collector())
@@ -291,7 +314,8 @@ def throttle(request):
 
 @app.get('/api/health')
 def health():
-    return {'status': 'ok'}
+    # sem sessão: é o que o navegador e o ecrã do monitor perguntam, de segundo a segundo, enquanto o painel reinicia numa atualização
+    return {'status': 'ok', 'version': VERSION, 'build': asset_build()}
 
 
 LANGUAGES = ('pt', 'pt-br', 'en', 'es', 'fr', 'de')
@@ -430,13 +454,14 @@ def revision():
 def live():
     data = overview()
     data.update(processes=cached_processes[:10], processes_updated=processes_updated, sites=store.sites(), version=VERSION, rev=revision(),
-                consumers={k: system.CONSUMERS[k][:5] for k in ('memory', 'cpu', 'io')})
+                consumers={k: system.CONSUMERS[k][:5] for k in ('memory', 'cpu', 'io')}, build=asset_build())
     return data
 
 
 @app.get('/api/stream')
 async def stream(request: Request):
     async def events():
+        yield 'retry: 1000\n\n'          # depois de um corte, o navegador volta a ligar-se em 1 s (e não nos ~3 s habituais)
         while not await request.is_disconnected():
             # Revalidate during long lived connections, including logout and expiry.
             token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
@@ -445,7 +470,11 @@ async def stream(request: Request):
                 return
             snapshot = await asyncio.to_thread(live)
             yield 'event: metrics\ndata: ' + json.dumps(snapshot, separators=(',', ':')) + '\n\n'
-            await asyncio.sleep(5)
+            try:                       # dorme 5 s, mas acorda logo quando o painel vai parar (ver `watch_shutdown`)
+                await asyncio.wait_for(stopping.wait(), 5)
+                return
+            except asyncio.TimeoutError:
+                pass
     return StreamingResponse(events(), media_type='text/event-stream', headers={'X-Accel-Buffering': 'no', 'Cache-Control': 'no-cache'})
 
 

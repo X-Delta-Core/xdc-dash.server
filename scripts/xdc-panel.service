@@ -9,10 +9,10 @@ Type=simple
 User=root
 WorkingDirectory=/opt/xdc-panel
 EnvironmentFile=/etc/xdc-panel/panel.env
-ExecStart=/opt/xdc-panel/.venv/bin/python -m uvicorn server.app:app --host ${XDC_BIND} --port ${XDC_PORT} --no-proxy-headers --no-access-log --log-level warning --timeout-keep-alive 5 --limit-concurrency 128
+ExecStart=/opt/xdc-panel/.venv/bin/python -m uvicorn server.app:app --host ${XDC_BIND} --port ${XDC_PORT} --no-proxy-headers --no-access-log --log-level warning --timeout-keep-alive 5 --timeout-graceful-shutdown 5 --limit-concurrency 128
 Restart=on-failure
-RestartSec=5
-TimeoutStopSec=45
+RestartSec=2
+TimeoutStopSec=15
 # O painel é leve; estes limites garantem que nunca pesa no servidor.
 Nice=5
 IOSchedulingClass=best-effort
