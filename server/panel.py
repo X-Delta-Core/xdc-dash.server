@@ -124,8 +124,8 @@ class ScreenIn(BaseModel):
     theme: str = 'azul'
     lang: str = ''
     views: list[str] = Field(default_factory=lambda: list(screen.KIOSK_VIEWS))
-    rotate: int = Field(20, ge=8, le=300)
-    page: int = Field(8, ge=4, le=60)
+    rotate: int = Field(10, ge=5, le=120)
+    page: int = Field(5, ge=3, le=30)
     margin: int = Field(0, ge=0, le=8)
     shift: bool = True
     mask_ips: bool = True

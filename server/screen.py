@@ -363,15 +363,10 @@ class Collector:
         return {'health': health}
 
     def _processes(self):
-        import psutil
-        found = []
-        for p in psutil.process_iter(['name', 'memory_info', 'cpu_percent']):
-            memory = p.info['memory_info']
-            if memory and p.pid:
-                found.append({'name': p.info['name'] or '?', 'cpu': (p.info['cpu_percent'] or 0) / (psutil.cpu_count() or 1), 'memory': memory.rss})
-        found.sort(key=lambda p: (p['cpu'] >= 1, p['cpu'], p['memory']), reverse=True)
-        return {'processes': found[:6]}
-
+        """O que mais pesa, por aplicação (somando os processos com o mesmo nome): é o que o ecrã mostra, na mesma medição do painel."""
+        from . import system
+        top = system.processes()
+        return {'processes': top[:6], 'consumers': {k: system.CONSUMERS[k][:5] for k in ('memory', 'cpu')}}
     def _sites(self):
         from . import ops, store
         state, found, seen = ops._state(), [], set()
@@ -566,9 +561,9 @@ def brand_logo():
     return logo.read_bytes(), next(k for k, v in panel.LOGO_TYPES.items() if v == logo.suffix[1:])
 
 
-KIOSK_VIEWS = ('overview', 'apps', 'security', 'system')
+KIOSK_VIEWS = ('main', 'details')       # no máximo duas páginas: a primeira com tudo o que importa, a segunda com o que também importa
 KIOSK_LANGS = ('', 'pt', 'pt-br', 'en', 'es', 'fr', 'de')
-DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_VIEWS), 'rotate': 20, 'page': 8, 'margin': 0, 'shift': True, 'mask_ips': True,
+DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_VIEWS), 'rotate': 10, 'page': 5, 'margin': 0, 'shift': True, 'mask_ips': True,
                   'dim_enabled': True, 'dim_from': '22:00', 'dim_to': '07:00', 'dim_level': 55}
 
 
@@ -590,10 +585,10 @@ def clean_config(raw):
         except (TypeError, ValueError):
             return d[key]
     theme = os.environ.get('XDC_SCREEN_THEME') or raw.get('theme') or d['theme']
-    views = [v for v in KIOSK_VIEWS if v in (raw.get('views') if isinstance(raw.get('views'), list) else d['views'])] or ['overview']
+    views = [v for v in KIOSK_VIEWS if v in (raw.get('views') if isinstance(raw.get('views'), list) else d['views'])] or ['main']
     flag = lambda key: bool(raw.get(key, d[key]))
     return {'theme': theme if theme in KIOSK_THEMES else d['theme'], 'lang': raw.get('lang') if raw.get('lang') in KIOSK_LANGS else '', 'views': views,
-            'rotate': number('rotate', 8, 300), 'page': number('page', 4, 60), 'margin': number('margin', 0, 8), 'shift': flag('shift'), 'mask_ips': flag('mask_ips'),
+            'rotate': number('rotate', 5, 120), 'page': number('page', 3, 30), 'margin': number('margin', 0, 8), 'shift': flag('shift'), 'mask_ips': flag('mask_ips'),
             'dim_enabled': flag('dim_enabled'), 'dim_from': _clock(raw.get('dim_from'), d['dim_from']), 'dim_to': _clock(raw.get('dim_to'), d['dim_to']), 'dim_level': number('dim_level', 20, 100)}
 
 
@@ -824,7 +819,7 @@ def repair(log=print, wait=True):
     except OSError as exc:
         raise RuntimeError(f'Não consegui atualizar {INSTALLED_SCRIPT}: {exc}')
     log(f'Script do ecrã atualizado em {INSTALLED_SCRIPT}.')
-    args = ['systemd-run', '--collect', '--quiet', '--unit', 'xdc-screen-upgrade', '--setenv=DEBIAN_FRONTEND=noninteractive', *(['--wait', '--pipe'] if wait else ['--no-block']), str(INSTALLED_SCRIPT), 'enable', 'auto']
+    args = ['systemd-run', '--collect', '--quiet', '--unit', 'xdc-screen-upgrade', '--setenv=DEBIAN_FRONTEND=noninteractive', '-p', 'Nice=10', '-p', 'IOWeight=40', '-p', 'MemoryHigh=700M',*(['--wait', '--pipe'] if wait else ['--no-block']), str(INSTALLED_SCRIPT), 'enable', 'auto']
     log('A instalar o ecrã gráfico (Chromium e cage, se faltarem): pode levar alguns minutos…')
     try:
         result = subprocess.run(args, capture_output=True, text=True, timeout=1800)
@@ -847,10 +842,17 @@ def autofix(version):
     status = screen_status()
     if not needs_repair(status):
         return False
+    # Uma tentativa por versão do script (e não por número de versão do painel): uma atualização que mude só o ecrã também se aplica,
+    # e uma instalação que falhou não se repete a cada arranque.
+    import hashlib
+    try:
+        stamp = hashlib.sha256(PANEL_SCRIPT.read_bytes()).hexdigest()[:16]
+    except OSError:
+        stamp = version
     done = store.setting('screen:autofix') or {}
-    if done.get('version') == version:
+    if done.get('stamp') == stamp:
         return False
-    store.set_setting('screen:autofix', {'version': version, 'at': time.time()})
+    store.set_setting('screen:autofix', {'stamp': stamp, 'version': version, 'at': time.time()})
     store.audit('screen.autofix', f"modo {status['mode']}, script {'atual' if status['script_current'] else 'antigo'}")
     repair(lambda m: print(f'xdc-screen: {m}', file=sys.stderr), wait=False)
     return True

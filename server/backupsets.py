@@ -860,10 +860,11 @@ def snapshot_databases(dest, snap):
         blocks = []
     for block in blocks:
         for node in block.get('matches', []):
-            if node.get('type') == 'file' and node.get('name', '').endswith('.sql') and '/databases/' in node.get('path', ''):
-                parts = node['name'][:-4].split('--')
+            name = node.get('path', '').rsplit('/', 1)[-1]          # o `restic find` não devolve o nome, só o caminho completo
+            if node.get('type') == 'file' and name.endswith('.sql') and '/databases/' in node.get('path', ''):
+                parts = name[:-4].split('--')
                 if len(parts) == 3:
-                    found.append({'file': node['name'], 'path': node['path'], 'engine': parts[0], 'instance': parts[1], 'database': parts[2], 'size': node.get('size')})
+                    found.append({'file': name, 'path': node['path'], 'engine': parts[0], 'instance': parts[1], 'database': parts[2], 'size': node.get('size')})
     return found
 
 

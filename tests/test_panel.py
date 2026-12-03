@@ -350,14 +350,14 @@ class FeatureTests(unittest.TestCase):
         first = self.client.get('/api/screen')
         self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(first.json()['config']['views'], list(screen.KIOSK_VIEWS))
-        bad = [{'views': ['overview', 'nope']}, {'theme': 'neon'}, {'lang': 'xx'}, {'rotate': 1}, {'margin': 40}, {'dim_from': '25:99'}, {'dim_level': 5}]
+        bad = [{'views': ['main', 'nope']}, {'theme': 'neon'}, {'lang': 'xx'}, {'rotate': 1}, {'margin': 40}, {'dim_from': '25:99'}, {'dim_level': 5}]
         for body in bad:
             self.assertEqual(self.client.post('/api/screen', json=body, headers=self.headers).status_code in (400, 422), True, body)
-        r = self.client.post('/api/screen', json={'theme': 'rubi', 'lang': 'en', 'views': ['security', 'overview'], 'rotate': 30, 'page': 6, 'margin': 3, 'shift': False,
+        r = self.client.post('/api/screen', json={'theme': 'rubi', 'lang': 'en', 'views': ['details', 'main'], 'rotate': 30, 'page': 6, 'margin': 3, 'shift': False,
                                                    'mask_ips': False, 'dim_enabled': True, 'dim_from': '23:30', 'dim_to': '06:15', 'dim_level': 40}, headers=self.headers)
         self.assertEqual(r.status_code, 200, r.text)
         saved = screen.screen_config()
-        self.assertEqual((saved['theme'], saved['views'], saved['rotate'], saved['margin'], saved['dim_to'], saved['shift']), ('rubi', ['overview', 'security'], 30, 3, '06:15', False))
+        self.assertEqual((saved['theme'], saved['views'], saved['rotate'], saved['margin'], saved['dim_to'], saved['shift']), ('rubi', ['main', 'details'], 30, 3, '06:15', False))
 
         class Fake:
             def view(self):
@@ -388,6 +388,42 @@ class FeatureTests(unittest.TestCase):
         r = self.client.get('/api/screen/status.json')
         self.assertIn(r.status_code, (200, 503))      # 503 quando o serviço do ecrã não corre (como aqui)
 
+    def test_health_tells_browsers_and_the_monitor_when_the_panel_was_updated(self):
+        with TestClient(module.app) as anonymous:
+            body = anonymous.get('/api/health').json()
+        self.assertEqual((body['status'], body['version']), ('ok', module.VERSION))
+        self.assertTrue(body['build'])            # muda quando muda um ficheiro da interface: as páginas abertas recarregam-se sozinhas
+
+    def test_update_check_asks_github_every_30_seconds_and_restart_takes_a_second(self):
+        from server import gitops
+        calls = []
+        sha = 'a' * 40
+
+        def head(repository, branch, token=None, etag=None):
+            calls.append(etag)
+            return {'sha': sha, 'message': 'x', 'author': 'y', 'date': '', 'not_modified': bool(etag), 'etag': 'W/"1"'}
+        store.set_setting('panel:update', {**gitops.PANEL_DEFAULT, 'auto_check': True, 'interval': 15})
+        with patch.object(gitops, 'head', head), patch.object(gitops, 'panel_current', lambda: sha), patch.object(gitops, 'compare', lambda *a, **k: None):
+            store.set_setting('panel:status', None)
+            gitops.panel_status()
+            first = len(calls)
+            gitops.panel_status()                                    # menos de 30 s depois: usa o que já sabe
+            self.assertEqual(len(calls), first)
+            saved = store.setting('panel:status')
+            saved['checked'] = time.time() - 40
+            store.set_setting('panel:status', saved)
+            gitops.panel_status()                                    # passaram 30 s: pergunta de novo, com o ETag (304 não gasta quota)
+            self.assertEqual(len(calls), first + 1)
+            self.assertEqual(calls[-1], 'W/"1"')
+        ran = []
+        with patch.object(gitops.shutil, 'which', lambda n: '/usr/bin/' + n), patch.object(system, 'run', lambda args, **k: ran.append(args) or ''):
+            gitops._restart(lambda m: None)
+        command = ' '.join(ran[0])
+        self.assertIn('--on-active=1', command)
+        self.assertIn('try-restart xdc-screen-data', command)        # o serviço de dados do ecrã também corre o código novo
+        store.set_setting('panel:update', None)
+        store.set_setting('panel:status', None)
+
     def test_password_change_requires_current_password(self):
         r = self.client.post('/api/auth/password', json={'current': 'wrong-password-123', 'new': 'another-password-456'}, headers=self.headers)
         self.assertEqual(r.status_code, 403)
@@ -415,6 +451,8 @@ class FeatureTests(unittest.TestCase):
             info = self.client.get('/api/panel?force=true').json()['update']
             self.assertTrue(info['available'])
             self.assertFalse(info['dismissed'])
+            from server import features
+            features.invalidate()        # os avisos ficam 15 s em cache: começar sem os de outros testes
             notes = [n for n in self.client.get('/api/notifications').json() if n['kind'] == 'panel-update']
             self.assertEqual(notes[0]['sha'], 'b' * 40)
             self.assertEqual(self.client.post('/api/panel/dismiss', json={'sha': 'b' * 40}, headers=self.headers).status_code, 200)

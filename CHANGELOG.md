@@ -6,6 +6,15 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.3 · 2026-12-03
+
+**Atualizações rápidas e ecrã do monitor mais leve**
+- **Atualizações detetadas em segundos:** o painel pergunta ao GitHub de 30 em 30 s (com ETag, as respostas «sem novidades» não gastam quota) em vez de de 5 em 5 minutos.
+- **Reinício em 1 segundo (antes até 45 s):** o fluxo em direto prendia o reinício até ao limite do systemd; agora fecha-se ao receber o pedido para parar. O painel já aberto recarrega-se sozinho quando vê a versão nova, e volta a ligar-se de segundo a segundo.
+- O serviço de dados do ecrã reinicia com o painel e a página do monitor recarrega-se sozinha; a instalação do ecrã gráfico deixou de apagar o monitor enquanto instala o Chromium (o ecrã antigo mantém-se até o novo estar pronto).
+- **Ecrã do monitor em no máximo duas páginas:** a primeira com tudo o que importa de relance (CPU, memória, disco, rede, sites, serviços, o que mais pesa, backups, avisos, segurança e sistema) e a segunda com o detalhe (núcleos, discos, rede, containers, aplicações, certificados, sessões, atividade). Alterna de 10 em 10 s.
+- **Menos memória:** o Chromium do monitor corre com o GPU e a rede no processo principal e em modo de pouca memória; um vigia mede a memória real (PSS) e reinicia o navegador se passar de 700 MB; a página recarrega-se de hora a hora. Sem placa gráfica o ecrã passa a «leve» (sem desfoque).
+
 ## 0.8.2 · 2026-12-03
 
 **Ecrã do monitor: aparece sempre**

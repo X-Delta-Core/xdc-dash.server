@@ -4097,4 +4097,10 @@ const I18N_EN = [
 ["cage (compositor)", "cage (compositor)"],
 ["Instalar ou reparar o ecrã gráfico", "Install or repair the graphical screen"],
 ["Instala o Chromium e o cage (se faltarem), atualiza o serviço do ecrã e reinicia-o. O monitor pode piscar uns segundos.", "Installs Chromium and cage (if missing), updates the screen service and restarts it. The monitor may flicker for a few seconds."],
+["Páginas", "Pages"],
+["Página 1: visão geral (tudo o que importa)", "Page 1: overview (everything that matters)"],
+["Página 2: detalhes (núcleos, discos, containers, sessões…)", "Page 2: details (cores, disks, containers, sessions…)"],
+["Trocar de página a cada", "Switch page every"],
+["Com as duas páginas ligadas, o ecrã alterna sozinho.", "With both pages on, the screen alternates by itself."],
+["Escolhe pelo menos uma página.", "Choose at least one page."],
 ];

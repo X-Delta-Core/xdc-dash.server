@@ -245,6 +245,17 @@ class RunTests(Clean):
         self.assertIn('só de leitura', backupsets.friendly('mkdir: read-only file system'))
         self.assertIn('expirou', backupsets.friendly('oauth2: invalid_grant'))
 
+    def test_databases_are_listed_from_the_restic_find_output(self):
+        sample = json.dumps([{'hits': 1, 'snapshot': 'aa11bb22', 'matches': [
+            {'path': '/data/backup-staging/cccccccc/databases/postgres--host--minhadb.sql', 'type': 'file', 'size': 10},        # sem «name», como o restic 0.18 devolve
+            {'path': '/data/backup-staging/cccccccc/databases/mariadb--loja--shop.sql', 'type': 'file', 'size': 20},
+            {'path': '/srv/outro/dump.sql', 'type': 'file', 'size': 5}]}])
+        dest = {'id': 'aaaaaaaa', 'name': 'x', 'kind': 'local', 'path': '/mnt/x'}
+        with patch.object(backupsets, 'restic', lambda *a, **k: sample):
+            found = backupsets.snapshot_databases(dest, 'aa11bb22')
+        self.assertEqual([(d['engine'], d['instance'], d['database'], d['file']) for d in found],
+                         [('postgres', 'host', 'minhadb', 'postgres--host--minhadb.sql'), ('mariadb', 'loja', 'shop', 'mariadb--loja--shop.sql')])
+
     def test_snapshots_show_which_task_made_them(self):
         store.set_setting('backup:tasks', [{'id': 'main', 'name': 'Cópia completa'}, {'id': 'cccccccc', 'name': 'Bases'}])
         rows = json.dumps([{'short_id': 'aa11bb22', 'time': '2026-01-01T03:00:00Z', 'tags': ['xdc'], 'hostname': 'h'},
@@ -497,9 +508,9 @@ class KioskTests(unittest.TestCase):
 
     def test_config_is_clamped_and_themes_cannot_be_forged(self):
         c = screen.clean_config({'theme': 'neon', 'lang': 'xx', 'views': ['nope'], 'rotate': 9999, 'page': 'abc', 'margin': -3, 'dim_from': '99:99', 'dim_level': 1})
-        self.assertEqual((c['theme'], c['lang'], c['views'], c['rotate'], c['page'], c['margin'], c['dim_from'], c['dim_level']), ('azul', '', ['overview'], 300, 8, 0, '22:00', 20))
+        self.assertEqual((c['theme'], c['lang'], c['views'], c['rotate'], c['page'], c['margin'], c['dim_from'], c['dim_level']), ('azul', '', ['main'], 120, 5, 0, '22:00', 20))
         self.assertEqual(screen.clean_config(None), screen.DEFAULT_CONFIG)
-        self.assertEqual(screen.clean_config({'views': ['security', 'overview']})['views'], ['overview', 'security'])    # sempre pela ordem das vistas
+        self.assertEqual(screen.clean_config({'views': ['details', 'main']})['views'], ['main', 'details'])    # sempre pela ordem das vistas
 
     def test_each_part_refreshes_on_its_own_and_a_failure_only_ages_it(self):
         collector = screen.Collector()

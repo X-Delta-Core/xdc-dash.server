@@ -132,6 +132,8 @@ const App = {
   setLive(data) {
     if (!data) return;
     const firstRev = App.rev === undefined;
+    // O painel foi atualizado enquanto esta página estava aberta: recarrega logo para correr o código novo, sem esperar que alguém o faça.
+    if (data.build) { if (!App.build) App.build = data.build; else if (data.build !== App.build) { App.reloadNew(); return; } }
     App.live = data; App.sites = data.sites || App.sites;
     if (data.rev && data.rev !== App.rev) { const was = App.rev; App.rev = data.rev; if (!firstRev && was !== undefined) App.onRevision(); }
     const m = data.metrics;
@@ -148,10 +150,25 @@ const App = {
     App.stopLive(); App.source = new EventSource('/api/stream');
     App.source.addEventListener('metrics', e => { try { App.connected = true; App.setLive(JSON.parse(e.data)); App.updateFreshness(); } catch (err) { console.error('Snapshot inválido', err); } });
     App.source.addEventListener('expired', () => { App.stopLive(); App.showAuth(false); UI.toast('A sessão expirou. Inicia sessão novamente.', { type: 'warning' }); });
-    App.source.onerror = () => {
-      App.connected = false; App.updateFreshness();
-      if (!App.retry) App.retry = setTimeout(async () => { App.retry = null; try { App.setLive(await api('/live')); } catch { } }, 6000);
+    App.source.onerror = () => { App.connected = false; App.updateFreshness(); App.watchBack(); };
+  },
+  /** O painel caiu (reinício de uma atualização, por exemplo): pergunta de segundo a segundo, sem sessão, e volta a ligar assim que responde. */
+  watchBack() {
+    if (App.watching) return;
+    App.watching = true;
+    const tick = async () => {
+      try {
+        const h = await (await fetch('/api/health', { cache: 'no-store' })).json();
+        if (h.build && App.build && h.build !== App.build) { App.watching = false; App.reloadNew(); return; }
+        if (h.status === 'ok') { App.watching = false; App.stopLive(); App.startLive(); try { App.setLive(await api('/live')); } catch { } return; }
+      } catch { }
+      setTimeout(tick, 1000);
     };
+    tick();
+  },
+  reloadNew() {
+    let last = 0; try { last = Number(sessionStorage.getItem('xdc-reloaded') || 0); sessionStorage.setItem('xdc-reloaded', String(Date.now())); } catch { }
+    if (Date.now() - last > 15000) location.reload();     // no máximo de 15 em 15 s: nunca entra em ciclo
   },
   stopLive() { App.source?.close(); App.source = null; clearTimeout(App.retry); App.retry = null; },
   updateFreshness() {
