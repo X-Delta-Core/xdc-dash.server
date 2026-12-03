@@ -121,7 +121,9 @@ const SiteDetail = {
         alert: behind ? `<a class="app-alert" href="#sites/${esc(s.id)}?tab=git">${icon('download')}<span><strong>Nova versão no GitHub:</strong> ${data.git.compare?.ahead_by || ''} commit(s) em <code>${esc(s.branch)}</code> · <code>${esc(data.git.remote.sha.slice(0, 7))}</code> ${esc(data.git.remote.message)}</span>${icon('chevron')}</a>` : '',
       })
       + `<div class="tabs" role="tablist">${SITE_TABS.filter(([id]) => !(manual && id === 'git')).map(([id, l, i]) => `<a href="#sites/${esc(s.id)}?tab=${id}" role="tab" class="${id === tab ? 'active' : ''}" aria-selected="${id === tab}">${icon(i)}${l}${id === 'git' && behind ? '<span class="count">!</span>' : ''}</a>`).join('')}</div>`;
-    return head + `<div id="site-tab" class="stack">${await SiteTabs[tab](s, data, ctx)}</div>`;
+    const closed = (data.firewall?.ports || []).filter(p => p.blocked).map(p => p.port);
+    const wall = closed.length ? H.notice(`<strong>A firewall bloqueia ${closed.map(p => `<code>${esc(p)}</code>`).join(' ')}:</strong> de fora ninguém consegue abrir este projeto. <button type="button" class="button tiny" data-action="site-firewall" data-id="${esc(s.id)}">Abrir na firewall</button>`, 'warning', 'shield') : '';
+    return head + wall + `<div id="site-tab" class="stack">${await SiteTabs[tab](s, data, ctx)}</div>`;
   },
 };
 const SiteTabs = {

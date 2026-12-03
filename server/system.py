@@ -56,6 +56,10 @@ def run(args, timeout=30, check=True, cwd=None, env=None):
     return output
 
 
+# percentagens do apt/dpkg que só enchem o registo, uma linha por cada 5 %
+PROGRESS_NOISE = re.compile(r'^\((?:A ler a base de dados|Reading database|Lendo banco de dados)[^%]*\d+%\s*$')
+
+
 def run_stream(args, log, timeout=1800, cwd=None, env=None):
     """Como `run`, mas escreve a saída no registo da operação à medida que aparece (instalações e descargas demoradas)."""
     try:
@@ -74,7 +78,7 @@ def run_stream(args, log, timeout=1800, cwd=None, env=None):
     try:
         for line in process.stdout:
             line = line.rstrip()
-            if not line:
+            if not line or PROGRESS_NOISE.match(line):
                 continue
             tail.append(line)
             pending.append(line)
@@ -91,6 +95,11 @@ def run_stream(args, log, timeout=1800, cwd=None, env=None):
     if code:
         raise RuntimeError('\n'.join(tail)[-ERROR_TAIL:] or f'{args[0]} terminou com código {code}')
     return ''
+
+
+def plausible_temperature(value):
+    """Sensores por ligar devolvem -127 °C, 255 °C e afins: não são leituras."""
+    return -30 < value < 150
 
 
 def require_linux():
@@ -313,7 +322,7 @@ def _read_details():
     temps = []
     for chip, entries in (_safe(lambda: psutil.sensors_temperatures(), {}) or {}).items():
         for entry in entries:
-            if entry.current:
+            if entry.current and plausible_temperature(entry.current):
                 temps.append({'chip': chip, 'label': entry.label or chip, 'current': entry.current, 'high': entry.high, 'critical': entry.critical})
     counters = _safe(lambda: psutil.net_io_counters(pernic=True), {}) or {}
     stats = _safe(psutil.net_if_stats, {}) or {}

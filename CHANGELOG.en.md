@@ -6,6 +6,22 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.4 · 2026-12-03
+
+> **After updating, redeploy static sites with internal routes (React, Vue, Angular…)** so that Nginx starts returning `index.html` for those addresses.
+
+**App creation and firewall ports**
+- **Opening ports works:** the panel was sending the port without its number. It now opens the project's port (or 80 and 443 for a domain), confirms it is open, warns on the project page when it is blocked and removes the rules it opened when access changes or the project is removed.
+- **Stack detection:** repositories with only a Dockerfile (the panel creates the Compose file), Next.js static export, Vite output folder, projects inside a subfolder, Python backends in subfolders and the Python start command read from the code.
+- **Deploys:** internal routes of single-page apps, build folder found automatically, Node without a «start» script, the Node version the project asks for (installed side by side, without changing the others), Python dependencies from `requirements.txt` or `pyproject.toml`, the PHP socket that exists on the server and a response check at the end.
+- A project's Nginx configuration is now updated on later deploys.
+
+**Panel**
+- The overview no longer has process lists; they are on each metric's detail page (CPU, memory, disk, network).
+- «Install Docker» button when Docker is missing.
+- Without a linked GitHub account, updates are checked every 5 minutes (30 s exhausted the API limit); with an account they stay at 30 s.
+- Sensors with no reading (-127 °C) are hidden and apt percentages no longer fill the logs.
+
 ## 0.8.3 · 2026-12-03
 
 **Fast updates and a lighter monitor screen**

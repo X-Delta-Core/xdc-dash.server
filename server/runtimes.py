@@ -53,7 +53,7 @@ def node_ready():
     return bool(shutil.which('node') and shutil.which('npm'))
 
 
-def install_node(log, major=DEFAULT_NODE):
+def install_node(log, major=DEFAULT_NODE, link=True):
     system.require_linux()
     arch = ARCH.get(platform.machine().lower())
     if not arch:
@@ -86,20 +86,57 @@ def install_node(log, major=DEFAULT_NODE):
                 else:  # Python < 3.11.4: recusa caminhos e ligações perigosas à mão
                     safe = [t for t in tar.getmembers() if not Path(t.name).is_absolute() and '..' not in Path(t.name).parts and not (t.issym() and (Path(t.linkname).is_absolute() or '..' in Path(t.linkname).parts and not t.linkname.startswith('../lib')))]
                     tar.extractall(NODE_HOME, members=safe)
-    for binary in ('node', 'npm', 'npx', 'corepack'):
-        link, real = Path('/usr/local/bin') / binary, target / 'bin' / binary
+    for binary in ('node', 'npm', 'npx', 'corepack') if link else ():
+        shortcut, real = Path('/usr/local/bin') / binary, target / 'bin' / binary
         if real.exists():
-            link.unlink(missing_ok=True)
-            link.symlink_to(real)
-    log(system.run([str(target / 'bin' / 'node'), '--version']).strip() and f"Node.js {system.run(['node', '--version']).strip()} instalado em {target}")
+            shortcut.unlink(missing_ok=True)
+            shortcut.symlink_to(real)
+    version = system.run([str(target / 'bin' / 'node'), '--version']).strip()
+    log(f'Node.js {version} instalado em {target}')
+    return target
+
+
+def installed_node_major():
+    try:
+        found = re.match(r'v(\d+)\.', system.run(['node', '--version']).strip())
+    except RuntimeError:
+        return None
+    return int(found[1]) if found else None
+
+
+def _own_node(major):
+    """Pasta `bin` de uma versão major já descarregada pelo painel em /opt/node."""
+    found = sorted(NODE_HOME.glob(f'node-v{major}.*/bin/node')) if NODE_HOME.is_dir() else []
+    return str(found[-1].parent) if found else None
+
+
+def node_bin_for(spec):
+    """Pasta `bin` a usar quando o Node do sistema não serve ao projeto; None quando o do sistema serve."""
+    if not spec or not node_ready():
+        return None
+    current = installed_node_major()
+    if current is None or _satisfies(current, spec):
+        return None
+    return _own_node(pick_node_major(spec))
 
 
 def ensure_node(log, spec=None):
-    if node_ready():
-        return
-    install_node(log, pick_node_major(spec))
+    """Garante um Node.js que sirva o projeto. Se o do sistema for de outra versão major, descarrega a certa para o lado,
+    sem trocar a que os outros projetos usam, e devolve a pasta `bin` dela (None: usar a do sistema)."""
     if not node_ready():
-        raise RuntimeError('O Node.js foi instalado mas não está no PATH (/usr/local/bin).')
+        install_node(log, pick_node_major(spec))
+        if not node_ready():
+            raise RuntimeError('O Node.js foi instalado mas não está no PATH (/usr/local/bin).')
+        return None
+    current = installed_node_major() if spec else None
+    if current is None or _satisfies(current, spec):
+        return None
+    wanted = pick_node_major(spec)
+    if not _satisfies(wanted, spec):
+        log(f'Aviso: o projeto pede Node «{spec}», que não corresponde a nenhuma versão LTS suportada; uso a {current}.')
+        return None
+    log(f'O projeto pede Node «{spec}» e o servidor tem a versão {current}: a preparar a {wanted} só para este projeto.')
+    return _own_node(wanted) or str(install_node(log, wanted, link=False) / 'bin')
 
 
 def ensure_nginx(log, site=None):

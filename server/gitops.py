@@ -31,6 +31,7 @@ PANEL_DEFAULT = {'repository': 'https://github.com/X-Delta-Core/xdc-dash.server.
 _TAR_FILTER = {'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}  # Python 3.14 passa a exigir o filtro; versões antigas não o conhecem
 PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'README.en.md', 'CONTRIBUTING.en.md', 'CHANGELOG.en.md']
 _lock = threading.Lock()
+ANONYMOUS_WINDOW = 300
 
 
 class GitError(RuntimeError):
@@ -192,11 +193,12 @@ def verify(repository, branch=None, credential=None):
             'candidates': _safe_candidates(files, owner, repo, branch, token)}
 
 
-def analyze_from(names, read):
+def analyze_from(names, read, paths=None):
     """Analisa a raiz de um repositório e devolve os tipos de projeto possíveis, do mais provável para o menos provável.
     `names` são os nomes na raiz; `read(path)` devolve o texto de um ficheiro (ou None). Cada candidato traz tudo o que o
     assistente precisa: runtime, build, pasta pública, comando de arranque, confiança, motivo e avisos."""
     n = set(names)
+    paths = list(paths or names)
     out = []
 
     def add(**c):
@@ -215,7 +217,10 @@ def analyze_from(names, read):
         scripts = pkg.get('scripts') or {}
         has = lambda *k: any(x in deps for x in k)
         build = 'npm' if 'build' in scripts else 'none'
-        if has('next'):
+        config = next((c for c in ('next.config.js', 'next.config.mjs', 'next.config.ts') if c in n), None)
+        if has('next') and config and re.search(r'output\s*:\s*[\'"]export[\'"]', read(config) or ''):
+            add(id='next-export', label='Next.js (exportação estática)', runtime='static', build='npm', public_dir='out', confidence=95, reason='«output: export» na configuração do Next')
+        elif has('next'):
             add(id='nextjs', label='Next.js', runtime='node', build='npm', confidence=95, reason='«next» em package.json', notes=['Corre com npm start e escuta na porta PORT.'])
         elif has('nuxt', 'nuxt3'):
             add(id='nuxt', label='Nuxt', runtime='node', build='npm', confidence=92, reason='«nuxt» em package.json', notes=['Usa o preset node-server; corre com npm start.'])
@@ -232,10 +237,11 @@ def analyze_from(names, read):
             add(id='cra', label='React (Create React App)', runtime='static', build='npm', public_dir='build', confidence=92, reason='«react-scripts» em package.json')
         elif has('vite'):
             label = 'React (Vite)' if has('react') else 'Vue (Vite)' if has('vue') else 'Svelte (Vite)' if has('svelte') else 'Vite'
-            add(id='vite', label=label, runtime='static', build='npm', public_dir='dist', confidence=92, reason='«vite» em package.json')
+            add(id='vite', label=label, runtime='static', build='npm', public_dir=stack.vite_output(n, read) or 'dist', confidence=92, reason='«vite» em package.json',
+                notes=['As rotas internas da aplicação funcionam: o servidor devolve o index.html.'] if stack.is_spa(deps) else [])
         elif has('express', 'fastify', 'koa', '@nestjs/core', 'hono', '@hapi/hapi', 'restify'):
             add(id='node-server', label='Node.js (servidor)', runtime='node', build=build, confidence=88, reason='Framework de servidor em package.json',
-                notes=['O servidor deve escutar em process.env.PORT (127.0.0.1).'] + ([] if 'start' in scripts else ['Falta o script «start» em package.json.']))
+                notes=['O servidor deve escutar em process.env.PORT (127.0.0.1).'] + ([] if 'start' in scripts else ['Sem script «start»: o painel procura server.js, index.js, app.js ou o ficheiro «main».']))
         elif 'start' in scripts:
             add(id='node', label='Node.js', runtime='node', build=build, confidence=70, reason='Script «start» em package.json')
         else:
@@ -254,14 +260,15 @@ def analyze_from(names, read):
         add(id='php', label='PHP', runtime='php', confidence=85, reason='index.php na raiz')
     py = ((read('requirements.txt') or '') + '\n' + (read('pyproject.toml') or '') + '\n' + (read('Pipfile') or '')).lower() if {'requirements.txt', 'pyproject.toml', 'Pipfile'} & n else ''
     if py or 'manage.py' in n:
-        need = lambda pkg: [] if pkg in py else [f'Acrescenta «{pkg}» ao requirements.txt.']
+        need = lambda pkg: [] if pkg in py else [f'«{pkg}» não está no requirements.txt: o painel instala-o na publicação.']
         if 'django' in py or 'manage.py' in n:
-            add(id='django', label='Django', runtime='python', start_command='.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:$PORT', confidence=90, reason='manage.py / django nas dependências',
-                notes=['Troca «config» pelo nome do teu projeto Django (a pasta com wsgi.py).', 'Define ALLOWED_HOSTS e DJANGO_SETTINGS_MODULE em Ambiente.'] + need('gunicorn'))
+            command, found = stack.python_command('django', paths, read)
+            add(id='django', label='Django', runtime='python', start_command=command, confidence=90, reason='manage.py / django nas dependências',
+                notes=([] if found else ['Troca «config» pelo nome do teu projeto Django (a pasta com wsgi.py).']) + ['Define ALLOWED_HOSTS e DJANGO_SETTINGS_MODULE em Ambiente.'] + need('gunicorn'))
         elif 'fastapi' in py:
-            add(id='fastapi', label='FastAPI', runtime='python', start_command='.venv/bin/uvicorn main:app --host 127.0.0.1 --port $PORT', confidence=90, reason='«fastapi» nas dependências', notes=need('uvicorn'))
+            add(id='fastapi', label='FastAPI', runtime='python', start_command=stack.python_command('fastapi', paths, read)[0], confidence=90, reason='«fastapi» nas dependências', notes=need('uvicorn'))
         elif 'flask' in py:
-            add(id='flask', label='Flask', runtime='python', start_command='.venv/bin/gunicorn app:app --bind 127.0.0.1:$PORT', confidence=90, reason='«flask» nas dependências', notes=need('gunicorn'))
+            add(id='flask', label='Flask', runtime='python', start_command=stack.python_command('flask', paths, read)[0], confidence=90, reason='«flask» nas dependências', notes=need('gunicorn'))
         else:
             add(id='python', label='Python', runtime='python', start_command='.venv/bin/gunicorn app:app --bind 127.0.0.1:$PORT', confidence=60, reason='Dependências Python', notes=['Confirma o comando de arranque.'])
     compose = next((c for c in ('docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml') if c in n), None)
@@ -269,7 +276,10 @@ def analyze_from(names, read):
         add(id='docker', label='Docker Compose', runtime='docker', compose_file=compose, confidence=90 if not out else 72, reason=f'{compose} na raiz',
             notes=['Publica a porta como 127.0.0.1:${PORT}:porta-do-container.', 'Privilégios elevados e o socket do Docker são recusados.'])
     elif 'Dockerfile' in n:
-        add(id='dockerfile', label='Dockerfile (sem Compose)', runtime='docker', confidence=35, reason='Dockerfile sem docker-compose.yml', notes=['Acrescenta um docker-compose.yml que use este Dockerfile.'])
+        inner = stack.docker_expose(read('Dockerfile'))
+        add(id='dockerfile', label='Dockerfile', runtime='docker', compose_file=stack.GENERATED_COMPOSE, confidence=86 if not out else 60, reason='Dockerfile na raiz',
+            notes=['O painel cria o Compose sozinho e publica o container só em 127.0.0.1.',
+                   f'Porta do container: {inner} (EXPOSE).' if inner else 'O Dockerfile não tem EXPOSE: a aplicação tem de escutar na porta da variável PORT.'])
     if 'index.html' in n:
         add(id='static', label='Site estático (HTML)', runtime='static', confidence=82 if not out else 40, reason='index.html na raiz')
     elif not out:
@@ -277,7 +287,9 @@ def analyze_from(names, read):
         if folder:
             add(id='static-folder', label=f'Site estático (pasta {folder})', runtime='static', public_dir=folder, confidence=45, reason=f'Pasta «{folder}» na raiz')
     if not out:
-        add(id='static-unknown', label='Site estático', runtime='static', confidence=25, reason='Nada reconhecido; assumido como ficheiros estáticos', notes=['Confirma a pasta pública depois da primeira publicação.'])
+        other = next((name for file, name in (('go.mod', 'Go'), ('Cargo.toml', 'Rust'), ('pom.xml', 'Java'), ('build.gradle', 'Java'), ('build.gradle.kts', 'Java'), ('Gemfile', 'Ruby'), ('mix.exs', 'Elixir'), ('deno.json', 'Deno')) if file in n), None)
+        add(id='static-unknown', label='Site estático', runtime='static', confidence=25, reason='Nada reconhecido; assumido como ficheiros estáticos',
+            notes=[f'Isto parece um projeto {other}: acrescenta um Dockerfile ao repositório e o painel publica-o como container.'] if other else ['Confirma a pasta pública depois da primeira publicação.'])
     seen, ordered = set(), []
     for c in sorted(out, key=lambda c: -c['confidence']):
         if c['id'] not in seen:
@@ -307,12 +319,15 @@ def _safe_candidates(files, owner, repo, branch, token):
             cache[path] = fetch_text(owner, repo, path, branch, token)
         return cache[path]
     try:
-        out = analyze_from(files, read)
+        tree = gh(f'/repos/{owner}/{repo}/git/trees/{branch}', token, {'recursive': '1'})
+        paths = [t['path'] for t in tree.json().get('tree', []) if t.get('type') == 'blob'] if tree.status_code == 200 else []
+    except (GitError, ValueError, KeyError, AttributeError):
+        paths = []
+    try:
+        out = analyze_from(files, read, paths or None)
     except (GitError, ValueError, OSError):
         out = []
     try:
-        tree = gh(f'/repos/{owner}/{repo}/git/trees/{branch}', token, {'recursive': '1'})
-        paths = [t['path'] for t in tree.json().get('tree', []) if t.get('type') == 'blob'] if tree.status_code == 200 else []
         full = stack.analyze(paths, read)
     except (GitError, ValueError, OSError, KeyError, AttributeError):
         full = None
@@ -392,9 +407,10 @@ def panel_status(force=False):
     cfg = panel_config()
     cached = store.setting('panel:status')
     current = panel_current()
-    # Com a verificação automática ligada pergunta de 30 em 30 s: com o ETag o GitHub responde 304, que não conta para o limite da API,
-    # por isso uma atualização nova aparece em segundos e não ao fim de vários minutos. Desligada, só quando se abre a página.
-    window = (30 if (cached or {}).get('etag') else 60) if cfg.get('auto_check', True) else max(1, cfg['interval']) * 60
+    # Com uma conta ligada pergunta de 30 em 30 s: com o ETag o GitHub responde 304, que só não conta para o limite da API em pedidos
+    # autenticados. Sem conta há 60 pedidos por hora para o IP inteiro (e os 304 contam), por isso pergunta de 5 em 5 minutos.
+    quick = bool(cfg.get('credential')) and bool((cached or {}).get('etag'))
+    window = (30 if quick else ANONYMOUS_WINDOW) if cfg.get('auto_check', True) else max(1, cfg['interval']) * 60
     fresh = cached and time.time() - cached.get('checked', 0) < window and cached.get('current') == current
     if fresh and not force:
         out = cached

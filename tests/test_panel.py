@@ -402,8 +402,8 @@ class FeatureTests(unittest.TestCase):
         def head(repository, branch, token=None, etag=None):
             calls.append(etag)
             return {'sha': sha, 'message': 'x', 'author': 'y', 'date': '', 'not_modified': bool(etag), 'etag': 'W/"1"'}
-        store.set_setting('panel:update', {**gitops.PANEL_DEFAULT, 'auto_check': True, 'interval': 15})
-        with patch.object(gitops, 'head', head), patch.object(gitops, 'panel_current', lambda: sha), patch.object(gitops, 'compare', lambda *a, **k: None):
+        store.set_setting('panel:update', {**gitops.PANEL_DEFAULT, 'auto_check': True, 'interval': 15, 'credential': 'abcabcabcabc'})
+        with patch.object(gitops, 'head', head), patch.object(gitops, 'panel_current', lambda: sha), patch.object(gitops, 'compare', lambda *a, **k: None), patch.object(gitops, 'token_for', lambda c: 'ghp_x' if c else None):
             store.set_setting('panel:status', None)
             gitops.panel_status()
             first = len(calls)
@@ -415,6 +415,12 @@ class FeatureTests(unittest.TestCase):
             gitops.panel_status()                                    # passaram 30 s: pergunta de novo, com o ETag (304 não gasta quota)
             self.assertEqual(len(calls), first + 1)
             self.assertEqual(calls[-1], 'W/"1"')
+            store.set_setting('panel:update', {**gitops.PANEL_DEFAULT, 'auto_check': True, 'interval': 15, 'credential': None})
+            saved = store.setting('panel:status')
+            saved['checked'] = time.time() - 40
+            store.set_setting('panel:status', saved)
+            gitops.panel_status()                                    # sem conta: 60 pedidos/h, por isso espera 5 minutos
+            self.assertEqual(len(calls), first + 1)
         ran = []
         with patch.object(gitops.shutil, 'which', lambda n: '/usr/bin/' + n), patch.object(system, 'run', lambda args, **k: ran.append(args) or ''):
             gitops._restart(lambda m: None)

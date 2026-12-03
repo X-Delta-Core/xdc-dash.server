@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.3'
+VERSION = '0.8.4'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -688,7 +688,8 @@ def site_detail(site_id: str):
     site = store.site(site_id)
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
-    return {'site': site, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site),
+    from . import fwaccess
+    return {'site': site, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site), 'firewall': fwaccess.site_firewall(site),
             'webhook_enabled': bool(store.setting('hook:' + site_id)), 'git': store.setting(f'git:status:site:{site_id}'),
             'jobs': store.query('SELECT * FROM jobs WHERE kind LIKE ? ORDER BY created DESC LIMIT 15', ('site.' + site_id + '.%',))}
 
@@ -722,7 +723,15 @@ def change_access(site_id: str, data: AccessIn):
     store.audit('site.access', f"{site_id} · {cfg['access']} · {cfg['domain'] or cfg['ip_port']}")
     if not cfg.get('deployed_at'):
         return {'ok': True, 'site': cfg, 'applied': False}
-    job = enqueue(f'site.{site_id}.access', lambda log: (deploy.rewrite_nginx(cfg), log('Acesso atualizado. Abre a porta na firewall se for um acesso por IP.')))
+    def apply(log):
+        from . import fwaccess
+        deploy.rewrite_nginx(cfg)
+        # as regras que o painel abriu para o endereço antigo deixam de fazer sentido
+        current = store.site(site_id) or cfg
+        current['fw_opened'] = fwaccess.close_site_ports(current, log, keep=fwaccess.required_ports(current))
+        store.save_site(current)
+        log('Acesso atualizado.')
+    job = enqueue(f'site.{site_id}.access', apply)
     return {'ok': True, 'site': cfg, 'applied': True, **job}
 
 

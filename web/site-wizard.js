@@ -70,15 +70,18 @@ const SiteWizard2 = {
   fqdn(s) { return s.access === 'sub' ? `${(s.sub || '').trim().toLowerCase()}.${s.zone}` : s.access === 'custom' ? (s.domain_raw || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : ''; },
   address(s, ip) { return s.access === 'ip' ? `http://${ip || 'IP-DO-SERVIDOR'}:${s.ip_port || '…'}` : `https://${SiteWizard2.fqdn(s) || '…'}`; },
 
+  /** Portas que o projeto precisa e que a firewall ainda não deixa passar. */
+  blocked(fw, s) { return (s.access === 'ip' ? [Number(s.ip_port)] : [80, 443]).filter(p => p && portBlocked(fw, p)); },
+
   async open() {
-    const [, zonesRes, pkgs] = await Promise.all([GitCheck.load(), api('/zones').catch(() => ({ zones: [], server_ips: [] })), api('/packages', { force: true }).catch(() => ({}))]);
+    const [, zonesRes, pkgs, fw] = await Promise.all([GitCheck.load(), api('/zones').catch(() => ({ zones: [], server_ips: [] })), api('/packages', { force: true }).catch(() => ({})), api('/firewall', { force: true }).catch(() => ({}))]);
     const proxyOwner = pkgs.web_ports_taken;
     ZONES = zonesRes.zones; const ips = zonesRes.server_ips.filter(ip => !ip.includes(':'));
     if (!App.sites.length) { try { App.sites = (await api('/sites')).sites; } catch { } }
     const st = {
       source: 'git', runtime: 'static', build: 'none', branch: 'main', public_dir: '.', port: SiteWizard2.freePort(App.sites.filter(x => PROXIED_RT.includes(x.runtime))), php_socket: '/run/php/php8.3-fpm.sock',
       start_command: RUNTIME_DEFAULTS.python.start_command, compose_file: 'docker-compose.yml', name: '', id: '', repository: '', credential: '', auto_deploy: true, deploy_now: true, touched: false,
-      access: proxyOwner ? 'ip' : ZONES.length ? 'sub' : 'custom', components: null, checks: [], zone: ZONES[0]?.name || '', sub: '', domain_raw: '', ip_port: SiteWizard2.freePort(App.sites, 8100), notes: [], cand: null, override: false,
+      open_fw: true, access: proxyOwner ? 'ip' : ZONES.length ? 'sub' : 'custom', components: null, checks: [], zone: ZONES[0]?.name || '', sub: '', domain_raw: '', ip_port: SiteWizard2.freePort(App.sites, 8100), notes: [], cand: null, override: false,
     };
     UI.wizard({
       title: 'Novo site ou aplicação', eyebrow: 'Assistente de criação', icon: 'rocket', submitLabel: 'Criar projeto', submitIcon: 'rocket', state: st, size: 'lg',
@@ -131,7 +134,8 @@ const SiteWizard2 = {
                 : W.field('ip_port', 'Porta de acesso', W.input(s, 'ip_port', 'type="number" min="1024" max="65535" class="mono"'), `Sugerida e livre: ${SiteWizard2.freePort(App.sites, 8100)}. Podes mudar o acesso mais tarde em Sites → Definições.`, 'wide');
             return (proxyOwner ? H.notice(`As portas 80/443 deste servidor já são usadas por <code>${esc(proxyOwner)}</code>. Publica por <strong>IP e porta</strong> e, no teu proxy, aponta o domínio para essa porta.`, 'warning') : '') + `<h3 class="wtitle">Nome do projeto</h3><div class="form-grid">${W.field('name', 'Nome', W.input(s, 'name', 'maxlength="80" placeholder="Loja online"'))}${W.field('id', 'Identificador / pasta', W.input(s, 'id', 'maxlength="31" class="mono"'), 'Pasta /srv/xdc/sites/&lt;id&gt; e utilizador isolado. Não muda depois.')}</div>`
               + `<h3 class="wtitle mt">Como vão aceder?</h3>${W.cards(s, 'access', cards)}<div class="form-grid mt">${input}<div class="wide"><span class="hud-label">Endereço final</span><div class="url-preview">${icon(s.access === 'ip' ? 'server' : 'lock')}<span data-addr>${esc(SiteWizard2.address(s, ip))}</span></div></div></div>`
-              + (s.access === 'ip' ? `<div class="mt">${H.notice(`Abre a porta <code>${esc(s.ip_port || '…')}</code> em <strong>Rede e firewall</strong> para aceder de fora. O HTTPS não está disponível sem domínio; podes passar para um domínio depois, sem perder nada.`, 'warning', 'shield')}</div>` : '');
+              + (fw.engine && fw.active && SiteWizard2.blocked(fw, s).length ? `<div class="form-grid mt">${W.toggle(s, 'open_fw', s.access === 'ip' ? 'Abrir a porta de acesso na firewall' : 'Abrir as portas 80 e 443 na firewall', 'A firewall está ativa: sem isto o projeto só responde dentro do próprio servidor.')}</div>` : '')
+              + (s.access === 'ip' ? `<div class="mt">${H.notice('Por IP e porta o acesso é só HTTP, sem cifra. Podes passar para um domínio com HTTPS depois, sem perder nada.', 'warning', 'shield')}</div>` : '');
           },
           onInput: (k, s, ctl, el) => {
             if (k === 'id') s.touched = true;
@@ -187,7 +191,8 @@ const SiteWizard2 = {
             s.source === 'git' ? ['Último commit', s.verify?.commit ? `<code>${esc(s.verify.commit.sha.slice(0, 7))}</code> ${esc(s.verify.commit.message)}` : '—'] : null,
             s.runtime === 'app' ? ['Componentes', s.components.map(c => `<code>${esc(c.path)}</code> ${esc(KIND_LABEL[c.kind])} · ${esc(c.dir)}${c.port ? ' · porta ' + esc(c.port) : ''}`).join('<br>')] : PROXIED_RT.includes(s.runtime) ? ['Porta interna', s.port] : ['Pasta pública', `<code>${esc(s.public_dir)}</code>`],
             s.runtime === 'python' ? ['Arranque', `<code>${esc(s.start_command)}</code>`] : s.runtime === 'docker' ? ['Compose', `<code>${esc(s.compose_file)}</code>`] : s.source === 'git' && !['php', 'app'].includes(s.runtime) ? ['Build', s.build === 'npm' ? 'npm ci + npm run build' : 'Sem build'] : null,
-            s.source === 'git' ? ['Deploy automático', s.auto_deploy ? 'Sim' : 'Não'] : null, ['Publicar agora', s.deploy_now ? 'Sim' : 'Não']])}<div data-needs></div>`,
+            s.source === 'git' ? ['Deploy automático', s.auto_deploy ? 'Sim' : 'Não'] : null, ['Publicar agora', s.deploy_now ? 'Sim' : 'Não'],
+            fw.engine && fw.active && SiteWizard2.blocked(fw, s).length ? ['Firewall', s.open_fw ? `Abrir ${SiteWizard2.blocked(fw, s).map(p => `<code>${p}/tcp</code>`).join(' ')}` : 'Portas continuam fechadas'] : null])}<div data-needs></div>`,
           async mount(body, s) {
             const box = $('[data-needs]', body); if (!box) return;
             try {
@@ -207,7 +212,7 @@ const SiteWizard2 = {
         await post('/sites', payload);
         if (s.access === 'sub') { try { const r = await post(`/zones/${encodeURIComponent(s.zone)}/records`, { name: domain }); if (r.message) UI.toast(r.message, { type: 'info', title: 'DNS' }); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'DNS' }); } }
         UI.toast(s.deploy_now ? 'A primeira publicação está em curso.' : 'Já podes fazer o primeiro deploy.', { type: 'success', title: 'Projeto criado' });
-        if (s.access === 'ip') setTimeout(() => askOpenPort(Number(s.ip_port), s.name.trim()), 400);
+        if (s.open_fw && fw.engine && fw.active && SiteWizard2.blocked(fw, s).length) { try { const r = await post('/firewall/site/' + s.id); Jobs.track(r.job_id, 'Abrir portas na firewall'); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Firewall' }); } }
         App.go(`sites/${s.id}${s.source === 'manual' ? '?tab=ficheiros' : ''}`);
         if (s.deploy_now) { try { const r = await post('/sites/' + s.id + '/deploy'); Jobs.track(r.job_id, 'Primeira publicação'); if (s.source === 'git') Jobs.open(r.job_id); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Deploy' }); } }
       },
@@ -216,17 +221,26 @@ const SiteWizard2 = {
 };
 SiteWizard.open = () => SiteWizard2.open();
 
-/** Pergunta se a porta de um projeto com acesso por IP deve ser aberta na firewall (e abre-a se o utilizador aceitar). */
-const askOpenPort = async (port, name) => {
-  let fw; try { fw = await api('/firewall', { force: true }); } catch { return; }
-  if (!fw.engine || !fw.active) { UI.toast(`A firewall está inativa, por isso a porta ${port} já fica acessível.`, { type: 'info', title: 'Porta' }); return; }
-  if (fw.rules.some(r => String(r.to).split(' ')[0].replace('/tcp', '') === String(port) && r.action === 'ALLOW')) return;
-  const yes = await UI.confirm({ title: `Abrir a porta ${port} na firewall?`, icon: 'shield', confirmLabel: 'Abrir a porta', cancelLabel: 'Agora não', message: `O projeto <strong>${esc(name)}</strong> vai responder em <code>IP:${port}</code>. Com a firewall ativa, a porta fica fechada até a abrires. Abrir expõe esta aplicação à Internet (só HTTP, sem cifra).`, action: () => post('/firewall/rules', { action: 'allow', port: `/tcp`, source: 'any', comment: ('Site ' + name).slice(0, 50) }) });
-  if (yes) { UI.toast(`Porta ${port} aberta na firewall.`, { type: 'success', title: 'Firewall' }); if (yes.job_id) Jobs.track(yes.job_id, 'Abrir porta ' + port); } else UI.toast(`Porta ${port} continua fechada: abre-a quando quiseres em Rede e firewall.`, { type: 'info' });
+/** A firewall está ativa e não há regra que deixe entrar nesta porta TCP. */
+const portBlocked = (fw, port) => {
+  if (!fw?.engine || !fw.active || fw.defaults?.incoming === 'allow') return false;
+  const names = { 22: ['ssh', 'OpenSSH'], 80: ['http'], 443: ['https'] }[port] || [];
+  return !fw.rules.some(r => { const to = String(r.to).split(' ')[0].replace('/tcp', ''); return (to === String(port) || names.includes(to)) && ['ALLOW', 'LIMIT'].includes(r.action); });
+};
+
+/** Se a firewall bloquear o projeto, pergunta se abre as portas; o servidor abre-as e confirma que ficaram abertas. */
+const askOpenPorts = async id => {
+  let data; try { data = await api('/sites/' + encodeURIComponent(id), { force: true }); } catch { return; }
+  const fw = data.firewall, blocked = (fw?.ports || []).filter(p => p.blocked).map(p => p.port);
+  if (!fw?.active || !blocked.length) { UI.toast('A firewall já deixa passar as portas deste projeto.', { type: 'info', title: 'Firewall' }); return; }
+  const list = blocked.map(p => `<code>${esc(p)}</code>`).join(' ');
+  const job = await UI.confirm({ title: 'Abrir na firewall?', icon: 'shield', confirmLabel: 'Abrir portas', message: `O projeto <strong>${esc(data.site.name)}</strong> está bloqueado de fora: ${list}. Abrir expõe esta aplicação a quem chegar ao servidor.`, action: () => post('/firewall/site/' + encodeURIComponent(id)) });
+  if (job?.job_id) { Jobs.track(job.job_id, 'Abrir portas na firewall'); Jobs.open(job.job_id); }
 };
 
 /* ---------------- change how a project is reached (domain or IP:port), any time after creation ---------------- */
 Object.assign(ACTIONS, {
+  'site-firewall': el => askOpenPorts(el.dataset.id),
   'site-access': async el => {
     const site = App.ctx.state.site, zonesRes = await api('/zones').catch(() => ({ server_ips: [] })), ip = zonesRes.server_ips.find(i => !i.includes(':'));
     UI.form({
@@ -236,9 +250,9 @@ Object.assign(ACTIONS, {
       fields: [
         { name: 'access', label: 'Como acedem', type: 'choice', wide: true, options: [{ value: 'domain', label: 'Domínio', description: 'Subdomínio ou domínio próprio, com HTTPS.' }, { value: 'ip', label: 'IP + porta', description: ip ? `http://${ip}:porta` : 'Acesso direto por IP, só HTTP.' }] },
         { name: 'domain', label: 'Domínio', mono: true, wide: true, placeholder: 'app.exemplo.pt', showIf: d => d.access === 'domain' },
-        { name: 'ip_port', label: 'Porta de acesso', type: 'number', min: 1024, max: 65535, mono: true, wide: true, showIf: d => d.access === 'ip', help: 'Abre-a em Rede e firewall.' },
+        { name: 'ip_port', label: 'Porta de acesso', type: 'number', min: 1024, max: 65535, mono: true, wide: true, showIf: d => d.access === 'ip', help: 'Se a firewall a bloquear, perguntamos se a queres abrir.' },
       ],
-      async onSubmit(v) { const r = await post(`/sites/${site.id}/access`, { access: v.access, domain: v.domain || '', ip_port: v.access === 'ip' ? Number(v.ip_port) : null }); if (r.job_id) Jobs.track(r.job_id, 'Acesso de ' + site.name); UI.toast('Acesso atualizado.', { type: 'success' }); if (v.access === 'ip') setTimeout(() => askOpenPort(Number(v.ip_port), site.name), 400); App.refreshSoon(); },
+      async onSubmit(v) { const r = await post(`/sites/${site.id}/access`, { access: v.access, domain: v.domain || '', ip_port: v.access === 'ip' ? Number(v.ip_port) : null }); if (r.job_id) Jobs.track(r.job_id, 'Acesso de ' + site.name); UI.toast('Acesso atualizado.', { type: 'success' }); setTimeout(() => askOpenPorts(site.id), 400); App.refreshSoon(); },
     });
   },
 });
