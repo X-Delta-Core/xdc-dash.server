@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.4'
+VERSION = '0.8.5'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -140,6 +140,17 @@ async def screen_autofix():
         logging.exception('Falha ao reparar o ecrã do monitor')
 
 
+async def static_heal():
+    """Depois de uma atualização: acerta os sites já publicados que precisam da configuração nova do Nginx."""
+    import logging
+    await asyncio.sleep(12)
+    try:
+        if system.LINUX and system.capabilities()['privileged']:
+            await asyncio.to_thread(deploy.heal_static_sites, logging.getLogger('uvicorn.error').warning)
+    except Exception:
+        logging.exception('Falha ao acertar os sites publicados')
+
+
 async def warmer():
     """Mantém quentes as leituras lentas que a Visão geral pede (serviços, alertas, firewall, atualizações):
     quando abres o painel já estão prontas, em vez de esperares pelos comandos do sistema."""
@@ -163,7 +174,7 @@ async def lifespan(app):
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
-    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix())]
+    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
     await asyncio.to_thread(system.host)
@@ -689,7 +700,8 @@ def site_detail(site_id: str):
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
     from . import fwaccess
-    return {'site': site, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site), 'firewall': fwaccess.site_firewall(site),
+    from . import tunnel
+    return {'site': site, 'metrics': deploy.site_metrics(site), 'nginx': deploy.nginx_text(site), 'firewall': fwaccess.site_firewall(site), 'addresses': tunnel.site_addresses(site),
             'webhook_enabled': bool(store.setting('hook:' + site_id)), 'git': store.setting(f'git:status:site:{site_id}'),
             'jobs': store.query('SELECT * FROM jobs WHERE kind LIKE ? ORDER BY created DESC LIMIT 15', ('site.' + site_id + '.%',))}
 
@@ -1049,8 +1061,8 @@ def logs(service: str = 'nginx'):
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
 from . import adopt, alerts, backupconnect, backups, backupsets, catalog, containers, dbexplorer, dbusers, files, fwaccess, githublink, hardware, netsec, ops, routing, snapshots, terminal  # noqa: E402
-from . import discovery  # noqa: E402
-for module in (features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
+from . import discovery, tunnel  # noqa: E402
+for module in (tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

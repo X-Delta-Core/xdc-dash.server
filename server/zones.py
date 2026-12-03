@@ -89,7 +89,7 @@ class ZoneIn(BaseModel):
 def zones_list():
     subs = subdomains()
     return {'zones': [{**z, 'subdomains': sum(1 for s in subs if s.get('zone') == z['name'])} for z in zones_all()],
-            'server_ips': _features().server_ips(), 'www_root': str(WWW_ROOT)}
+            'server_ips': _features().server_ips(), 'www_root': str(WWW_ROOT), 'reach': _features().reachability()}
 
 
 @router.post('/zones')
@@ -130,7 +130,7 @@ def zone_detail(name: str):
             records = [{k: r.get(k) for k in ['id', 'type', 'name', 'content', 'proxied', 'ttl']} for r in records]
         except ValueError as exc:
             error = str(exc)
-    return {'zone': z, 'subdomains': subdomains(name), 'records': records, 'error': error, 'server_ips': _features().server_ips()}
+    return {'zone': z, 'subdomains': subdomains(name), 'records': records, 'error': error, 'server_ips': _features().server_ips(), 'reach': _features().reachability()}
 
 
 @router.post('/zones/{name}/check')
@@ -153,9 +153,11 @@ def zone_wildcard(name: str):
     z = get_zone(name)
     if z['mode'] != 'cloudflare':
         raise HTTPException(400, 'No modo wildcard o registo *.domínio é criado no teu fornecedor de DNS.')
+    if z.get('tunnel'):
+        raise HTTPException(409, 'Este domínio já usa o Cloudflare Tunnel: o wildcard aponta para o túnel.')
     ips = [ip for ip in _features().server_ips() if ':' not in ip]
     if not ips:
-        raise HTTPException(409, 'IP público do servidor não detetado. Define XDC_PUBLIC_IPS no panel.env.')
+        raise HTTPException(409, 'Este servidor não tem um IPv4 público. Ativa o Cloudflare Tunnel (ou define XDC_PUBLIC_IPS no panel.env).')
     cf('POST', f"/zones/{z['zone_id']}/dns_records", store.setting('cf:token:' + name, ''),
        json={'type': 'A', 'name': '*.' + name, 'content': ips[0], 'ttl': 1, 'proxied': False, 'comment': 'XDC Control wildcard'})
     z['wildcard'] = True
@@ -178,6 +180,9 @@ def zone_record(name: str, data: RecordIn):
         raise HTTPException(400, 'O nome tem de pertencer a este domínio.')
     if z['mode'] != 'cloudflare':
         return {'ok': True, 'skipped': True, 'message': 'Coberto pelo registo wildcard.' if z.get('wildcard') else f'Cria o registo A {fqdn} no teu fornecedor de DNS.'}
+    from . import tunnel
+    if tunnel.covers(fqdn):
+        return {'ok': True, 'skipped': True, 'message': 'Coberto pelo Cloudflare Tunnel.'}
     if z.get('wildcard') and not data.proxied:
         return {'ok': True, 'skipped': True, 'message': 'Coberto pelo registo wildcard.'}
     created = []
@@ -191,7 +196,8 @@ def zone_record(name: str, data: RecordIn):
 
 @router.delete('/zones/{name}')
 def zone_delete(name: str):
-    get_zone(name)
+    if get_zone(name).get('tunnel'):
+        raise HTTPException(409, 'Desativa primeiro o Cloudflare Tunnel deste domínio.')
     if subdomains(name):
         raise HTTPException(409, 'Remove primeiro os subdomínios deste domínio.')
     store.execute('DELETE FROM zones WHERE name=?', (name,))
@@ -265,6 +271,8 @@ def sub_create(name: str, data: SubIn):
     if not LABEL.fullmatch(sub) or sub == 'www':
         raise HTTPException(400, 'Subdomínio inválido (ex.: loja, api, blog).')
     fqdn = f'{sub}.{name}'
+    if z.get('tunnel') and '.' in sub:
+        raise HTTPException(400, 'Com o túnel usa um só nível (ex.: loja): o certificado da Cloudflare não cobre dois.')
     taken = {d['name'] for d in _features().domains_all()} | {s['domain'] for s in store.sites() if s.get('domain')}
     if fqdn in taken:
         raise HTTPException(409, 'Este subdomínio já existe.')
@@ -296,12 +304,22 @@ def sub_create(name: str, data: SubIn):
     store.execute('INSERT INTO domains VALUES (?,?)', (fqdn, json.dumps(d)))
     store.audit('subdomain.created', f"{fqdn} → {d['target']}")
 
-    def perform(log):
+    def publish(log):
         system.require_linux()
         if not shutil.which('nginx'):
             raise RuntimeError('Instala o Nginx no catálogo de serviços.')
+        from . import tunnel
+        edge = tunnel.covers(fqdn)
+        if edge:
+            d.update(https=True, proxied=True, tunnel=True)
         ips = _features().server_ips()
-        if z['mode'] == 'cloudflare' and (not z.get('wildcard') or d['proxied']):
+        if edge:
+            log(f'DNS e HTTPS: tratados pelo Cloudflare Tunnel de {name} → sem alterações necessárias.')
+        elif z['mode'] == 'cloudflare' and (not z.get('wildcard') or d['proxied']):
+            if not ips:
+                raise RuntimeError('Este servidor não tem um endereço público. Ativa o Cloudflare Tunnel em Domínios e SSL → o teu domínio.')
+            if _features().reachability()['behind_nat']:
+                log('Aviso: o servidor está atrás de um router. Sem encaminhamento das portas 80/443 (ou sem Cloudflare Tunnel) o endereço não abre de fora.')
             token = store.setting('cf:token:' + name, '')
             d['records'] = []
             for ip in ips:
@@ -321,7 +339,9 @@ def sub_create(name: str, data: SubIn):
                 log(f'Pasta criada: {folder}')
         nginx.write(f'xdc-sub--{fqdn}', nginx.server([fqdn], _body(d), f'sub-{fqdn}'))
         log('Virtual host Nginx ativo.')
-        if d['https'] and nginx.cert_paths(fqdn):
+        if edge:
+            log('✓ Online com HTTPS pela Cloudflare.')
+        elif d['https'] and nginx.cert_paths(fqdn):
             nginx.write(f'xdc-sub--{fqdn}', nginx.server([fqdn], _body(d), f'sub-{fqdn}'))
             log('HTTPS ativo com o certificado wildcard do domínio (sem emitir um certificado novo).')
         elif d['https']:
@@ -340,6 +360,15 @@ def sub_create(name: str, data: SubIn):
             log('HTTPS ativo com redirecionamento automático.')
         d['status'] = 'active'
         store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (fqdn, json.dumps(d)))
+
+    def perform(log):
+        try:
+            publish(log)
+        except Exception:
+            if d['status'] == 'pending':   # sem isto ficava «A configurar» para sempre
+                d['status'] = 'failed'
+                store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (fqdn, json.dumps(d)))
+            raise
     return _core().enqueue(f'domain.{fqdn}.create', perform)
 
 
@@ -349,6 +378,8 @@ def zone_wildcard_certificate(name: str):
     z = get_zone(name)
     if z['mode'] != 'cloudflare':
         raise HTTPException(400, 'O certificado wildcard por DNS-01 exige o domínio ligado no modo Cloudflare.')
+    if z.get('tunnel'):
+        raise HTTPException(409, 'Com o Cloudflare Tunnel o certificado é da Cloudflare: não é preciso emitir nenhum no servidor.')
     token = store.setting('cf:token:' + name, '')
     if not token:
         raise HTTPException(409, 'Token Cloudflare em falta. Volta a ligar o domínio.')
@@ -374,7 +405,11 @@ def sub_https(fqdn: str):
         raise HTTPException(404, 'Subdomínio não encontrado.')
 
     def perform(log):
-        nginx.issue([fqdn], '', log)
+        from . import tunnel
+        if tunnel.covers(fqdn):
+            log('O HTTPS deste subdomínio já é feito pela Cloudflare (túnel).')
+        else:
+            nginx.issue([fqdn], '', log)
         d['https'] = True
         nginx.write(f'xdc-sub--{fqdn}', nginx.server([fqdn], _body(d), f'sub-{fqdn}'))
         store.execute('INSERT OR REPLACE INTO domains VALUES (?,?)', (fqdn, json.dumps(d)))

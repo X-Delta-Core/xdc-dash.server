@@ -43,7 +43,11 @@ def server(names, body, log_name, extra_http=''):
     for n in names:
         if not SAFE.fullmatch(n):
             raise ValueError('Nome de domínio inválido para o Nginx.')
-    cert = cert_paths(names[0])
+    from . import tunnel
+    if tunnel.covers(names[0]):   # o HTTPS é feito pela Cloudflare: redirecionar aqui criaria um ciclo sem fim
+        cert, body = None, body.replace('X-Forwarded-Proto $scheme', 'X-Forwarded-Proto https')
+    else:
+        cert = cert_paths(names[0])
     acme = f'    location ^~ /.well-known/acme-challenge/ {{ root {ACME}; default_type text/plain; }}\n'
     logs = f'    access_log /var/log/nginx/xdc-{log_name}.access.log;\n    error_log /var/log/nginx/xdc-{log_name}.error.log;\n'
     common = '    server_tokens off;\n    add_header X-Content-Type-Options nosniff always;\n    add_header Referrer-Policy strict-origin-when-cross-origin always;\n'

@@ -1,200 +1,211 @@
-<p align="right"><b>🇵🇹 Português</b> · <a href="README.en.md">🇬🇧 English</a></p>
+<p align="right"><b>🇬🇧 English</b> · <a href="docs/pt-PT/README.md">🇵🇹 Português</a> · <a href="docs/pt-BR/README.md">🇧🇷 Português (BR)</a> · <a href="docs/es/README.md">🇪🇸 Español</a> · <a href="docs/fr/README.md">🇫🇷 Français</a> · <a href="docs/de/README.md">🇩🇪 Deutsch</a></p>
 
 # XDC Control
 
-**Painel de gestão para servidores Linux, instalado na própria máquina.** Vê o servidor em tempo real, publica sites e aplicações a partir do GitHub, gere domínios e HTTPS, bases de dados, containers e firewall, e até abre um terminal e um navegador de ficheiros no navegador — tudo numa interface leve, em português, que nunca muda nada sem a tua confirmação.
+**A management panel for Linux servers, installed on the machine itself.** Watch your server in real time, deploy sites and apps straight from GitHub, manage domains and HTTPS, databases, containers and the firewall, and even open a terminal and a file browser in your browser — all in a lightweight interface that never changes anything without your confirmation.
 
-![Visão geral do painel](docs/screenshots/01-visao-geral.jpg)
+![Panel overview](docs/screenshots/01-overview.jpg)
 
-> **Estado: versão 0.8.3 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+> **Status: version 0.8.5 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.md).
 
-## Instalar (um comando)
+## Install (one command)
 
-**Requisitos:** um servidor Linux com **systemd**, **Python 3.11 ou superior** e um utilizador com `sudo`. Testado em **Ubuntu Server 24.04** (numa VM e nos testes automáticos do GitHub). O instalador também prepara Debian, Fedora/RHEL/Rocky/Alma, Arch e Alpine, mas essas ainda não foram validadas: se tentares, diz-nos como correu.
+**Requirements:** a Linux server with **systemd**, **Python 3.11 or newer** and a user with `sudo`. Tested on **Ubuntu Server 24.04** (in a VM and in the automated GitHub tests). The installer also prepares Debian, Fedora/RHEL/Rocky/Alma, Arch and Alpine, but those are not validated yet: if you try one, please tell us how it went.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
 ```
 
-> Sem tokens nem contas: o repositório é público. (Só num espelho ou fork privado é preciso um token de leitura: ver [Criar o token](#criar-o-token-de-leitura-só-para-repositórios-privados).)
+> No tokens or accounts needed: the repository is public.
 
-O instalador instala as dependências, cria o ambiente Python, regista o serviço `xdc-panel`, cria a **conta Linux da consola** (`xdcadmin`, com sudo, sem palavra-passe e sem login por SSH), aplica as otimizações seguras do sistema e confirma que o painel responde. Se algo falhar numa atualização, **repõe sozinho a versão anterior**. No fim aparece **«TUDO PRONTO — DASHBOARD ATIVO»** com a versão instalada, o comando de Port Forwarding já preenchido (utilizador e IP do servidor), o endereço a abrir e a **chave de instalação**.
+The installer installs the dependencies, creates the Python environment, registers the `xdc-panel` service, creates the **console Linux account** (`xdcadmin`, with sudo, no password and no SSH login), applies safe system optimisations and checks that the panel responds. If an update fails, it **restores the previous version by itself**. At the end it prints **“TUDO PRONTO — DASHBOARD ATIVO”** (all ready) with the installed version, the port-forwarding command already filled in (user and server IP), the address to open and the **setup key**.
 
-### Abrir o painel (Port Forwarding)
+### Open the panel (port forwarding)
 
-Por segurança o painel **só abre por túnel SSH**. Sem o túnel aberto não é acessível pela rede.
+For security the panel **only opens through an SSH tunnel**. It is not reachable from the network without the tunnel.
 
-1. No **teu computador** abre um terminal e corre (deixa-o aberto):
+1. On **your computer** open a terminal and run (leave it open):
 
    ```bash
-   ssh -L 8095:127.0.0.1:8095 UTILIZADOR@IP-DO-SERVIDOR
+   ssh -L 8095:127.0.0.1:8095 USER@SERVER-IP
    ```
 
-2. Abre **http://127.0.0.1:8095** no navegador.
-3. No ecrã **«Vamos preparar o servidor»** cola a chave de instalação e cria o administrador. A chave deixa de existir e esse ecrã não volta a aparecer. Para a ver outra vez antes de criares o administrador: `sudo cat /var/lib/xdc-panel/setup-token`.
+2. Open **http://127.0.0.1:8095** in your browser.
+3. On the **setup screen** paste the setup key and create the administrator. The key is then deleted and the screen never appears again. To see it again before creating the administrator: `sudo cat /var/lib/xdc-panel/setup-token`.
 
-![Primeira instalação](docs/screenshots/00-instalacao.jpg)
+Prefer to open the panel directly, without a tunnel? In **Settings → Security → Panel access** choose *Direct access* (it asks for your password). Login is always required, and HTTPS plus restricting your IP in the firewall is recommended.
 
-Preferes abrir o painel diretamente, sem túnel? Em **Definições → Segurança → Acesso ao painel** escolhe *Acesso direto* (pede a tua palavra-passe). O login é sempre pedido, e recomenda-se HTTPS e restringir o teu IP na firewall.
+### Read token (private repositories only)
 
-### Criar o token de leitura (só para repositórios privados)
+If you use a private mirror or fork, create a read-only token: GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*, with *Only select repositories* and `Contents: Read-only`. The token is stored **encrypted** on the server, is only used for panel updates and never appears in the interface.
 
-Se usas um espelho ou fork privado:
+### Useful commands
 
-1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
-2. **Resource owner:** a conta ou organização dona do repositório. **Repository access:** *Only select repositories* → o teu repositório.
-3. **Permissions:** `Contents: Read-only`. Validade à tua escolha.
-
-O token é guardado **cifrado** no servidor, só serve para as atualizações do painel e não aparece em lado nenhum da interface. Revoga-o no GitHub se o colares num sítio onde não devias.
-
-### Comandos úteis
-
-| Situação | Comando |
+| Situation | Command |
 |---|---|
-| **Instalar ou atualizar** (dados, sites e definições ficam intactos) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
-| Fixar um commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
-| Sem otimizações do sistema | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
-| Outra porta | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (só na primeira instalação; depois edita `/etc/xdc-panel/panel.env`) |
-| Ver a chave de instalação (antes de criares o administrador) | `sudo cat /var/lib/xdc-panel/setup-token` |
-| Ver o estado do painel | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
-| Remover o painel (mantém dados e sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
-| **Remover tudo** (o servidor volta ao estado anterior, sem painel) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
+| **Install or update** (data, sites and settings stay intact) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
+| Pin a commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
+| Skip system optimisations | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
+| Another port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (first install only; afterwards edit `/etc/xdc-panel/panel.env`) |
+| Show the setup key (before creating the administrator) | `sudo cat /var/lib/xdc-panel/setup-token` |
+| Panel status | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
+| Remove the panel (keeps data and sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
+| **Remove everything** (server returns to its previous state) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
 
-`…/install.sh` é o endereço completo do primeiro comando. Com o painel já instalado também podes usar o ficheiro local: `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall --purge`.
+`…/install.sh` is the full address from the first command. With the panel already installed you can also use the local file: `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall --purge`.
 
-O `--purge` apaga o painel, os dados, os sites e APIs que ele publicou (serviços, vhosts do Nginx, containers `xdc-*`), as contas `xdc-*` e `xdcadmin`, as regras de cron, sudo, SSH, Fail2ban e os ajustes de kernel que escreveu. Ficam os pacotes (Nginx, Docker, PHP, Node…) e a firewall; para repor a firewall: `sudo ufw reset`.
+`--purge` deletes the panel, its data, the sites and APIs it published (services, Nginx vhosts, `xdc-*` containers), the `xdc-*` and `xdcadmin` accounts, and the cron, sudo, SSH, Fail2ban and kernel settings it wrote. Packages (Nginx, Docker, PHP, Node…) and the firewall stay; to reset the firewall: `sudo ufw reset`.
 
-## O que faz
+## Reach your server from anywhere
 
-| Área | Funcionalidades |
+A server at home or in an office usually has **no public IP** (it is behind a router or CGNAT), or you only reach it through Tailscale. A link like `http://192.168.1.20:8100` then works only on that network. XDC Control shows every address of each project and who can open it, and gives you three ways out:
+
+| Way | What you need | Address | Good for |
+|---|---|---|---|
+| **Tailscale** | Tailscale on the server and on your device | `http://100.x.y.z:8100` | Private access for you and your team |
+| **Temporary public link** | Nothing: no account, no domain, no open ports | `https://random-words.trycloudflare.com` | Showing a project right now; the address changes after a restart |
+| **Cloudflare Tunnel** | A domain on Cloudflare | `https://shop.yourdomain.com` | Production: fixed addresses, HTTPS, any new subdomain online at once |
+
+![How to access a project](docs/screenshots/13-how-to-access.jpg)
+
+### Cloudflare Tunnel in four steps
+
+1. In Cloudflare create an API token for your zone with **Zone · DNS · Edit**, **Zone · Zone · Read** and **Account · Cloudflare Tunnel · Edit**.
+2. In the panel: **Domains and SSL → Connect main domain → Cloudflare** and paste the token (stored encrypted on the server). Already connected? Use **Update token**.
+3. On the domain card press **Turn on tunnel**. The panel installs `cloudflared`, creates the tunnel, adds a proxied `*.yourdomain.com` CNAME and rewrites the Nginx hosts. Existing subdomains start working.
+4. To serve the **main domain and `www`** too, deploy that site here first, then press **Include main domain**. The panel lists the records it will replace before doing anything.
+
+Email records (MX, SPF) are never touched. Turning the tunnel off puts the replaced records back. HTTPS is handled by Cloudflare, so no certificate is issued on the server. Prefer to create the tunnel yourself in Cloudflare Zero Trust? Use **Paste tunnel token** and point `*.yourdomain.com` to `http://localhost:80`.
+
+> A private address (`192.168.x.x`, `10.x.x.x`, or a Tailscale `100.64.0.0/10` address) can never be used in public DNS: Cloudflare refuses it behind the proxy, and without the proxy nobody outside your network can open it.
+
+![Domains and Cloudflare Tunnel](docs/screenshots/14-domains-tunnel.jpg)
+
+## What it does
+
+| Area | Features |
 |---|---|
-| **Visão geral** | CPU, memória, disco, rede e carga em gráficos suaves e animados, alertas e atividade recente. |
-| **Servidor** | Resumo, CPU, memória, armazenamento, rede, processos, temperatura, hardware e **Ajustes** de desempenho. Mais **Manutenção**, **Tarefas agendadas**, **Acessos SSH** e **Disponibilidade**. Reiniciar ou desligar o servidor. |
-| **Sites e aplicações** | Estáticos, Node.js, PHP, Python, Docker Compose e **aplicações completas** (frontend + ASP.NET, Node ou Python) a partir do GitHub (ou ficheiros enviados). Mostra o que já corre no servidor e permite ligar uma aplicação Docker Compose existente ao Git. Deteta o tipo, instala sozinho o que falta (Node.js, Nginx, PHP, Docker), releases com rollback, deploy automático, variáveis de ambiente, logs. Acesso por domínio, subdomínio ou IP + porta (pergunta se abre a porta na firewall). |
-| **APIs protegidas** | Gateway com chaves, âmbitos, limites e isolamento por utilizador. |
-| **Bases de dados** | PostgreSQL e MariaDB (no sistema ou no Docker): uma página por base com tabelas, dados editáveis, estrutura, desenho de tabelas, consola SQL, utilizadores, e backups agendados com retenção, cópia externa e restauro. |
-| **Containers e serviços** | Docker, stacks Compose, **catálogo de 16 containers** prontos a instalar, eliminação e limpeza; serviços systemd, catálogo e atualizações do sistema. |
-| **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), subdomínios num passo, Let's Encrypt e wildcard. Mostra e encaminha os domínios dos proxies já instalados (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
-| **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban e uma **configuração recomendada** que analisa o servidor. |
-| **Consola** | Terminal real e navegador de ficheiros estilo SFTP. |
-| **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria e **idioma da interface** (Português de Portugal e do Brasil, English, Español, Français, Deutsch). |
+| **Overview** | CPU, memory, disk, network and load in smooth animated charts, alerts and recent activity. |
+| **Server** | Summary, CPU, memory, storage, network, processes, temperature, hardware and performance **Tuning**. Plus **Maintenance**, **Scheduled tasks**, **SSH access** and **Uptime**. Restart or shut down the server. |
+| **Sites and apps** | Static, Node.js, PHP, Python, Docker Compose and **full applications** (frontend + ASP.NET, Node or Python) from GitHub (or uploaded files). Shows what already runs on the server and can link an existing Docker Compose application to Git. Detects the stack (including Dockerfile-only repositories, monorepo subfolders, SPA routing and the Node version the project asks for), opens the firewall port when you ask, installs what is missing (Node.js, Nginx, PHP, Docker), releases with rollback, automatic deploys, environment variables, logs. Reach them by domain, subdomain or IP + port. |
+| **Protected APIs** | Gateway with keys, scopes, rate limits and per-user isolation. |
+| **Databases** | PostgreSQL and MariaDB (on the host or in Docker): a page per database with tables, editable data, structure, table designer, SQL console, users, and scheduled backups with retention, off-site copy and restore. |
+| **Containers and services** | Docker, Compose stacks, a **catalog of 16 ready-to-install containers**, deletion and cleanup; systemd services, catalog and system updates. |
+| **Domains and SSL** | Main domain (Cloudflare or wildcard), **Cloudflare Tunnel** for servers without a public IP, temporary public links, subdomains in one step, Let's Encrypt and wildcard. Shows and routes the domains of proxies already installed (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
+| **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
+| **Console** | A real terminal and an SFTP-style file browser. |
+| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
 
 ### Interface
 
-Desenho inspirado nas orientações da Apple (vidro líquido na navegação, conteúdo claro de ler). A barra lateral recolhe-se aos ícones, abre ao passar o rato ou com o teclado e pode ficar fixa.
+Design inspired by Apple's guidelines (liquid glass on navigation, easy-to-read content). The sidebar collapses to icons, expands on hover or keyboard focus and can be pinned.
 
-### Idiomas
+### Languages
 
-A interface existe em **inglês (por omissão), português (Portugal e Brasil), espanhol, francês e alemão**. O instalador pergunta o idioma e cada pessoa pode mudar no ecrã de entrada ou em **Definições → Geral**; a escolha fica guardada no navegador. A tradução é feita no navegador. Inglês e português cobrem o painel todo; nos outros idiomas, o que ainda faltar aparece em inglês.
+The interface comes in **English (default), Portuguese (Portugal and Brazil), Spanish, French and German**. The installer asks for the language and each person can change it on the sign-in screen or in **Settings → General**; the choice stays in the browser, where the translation happens. English and Portuguese cover the whole panel; in the other languages, whatever is missing shows in English.
 
-### Gráficos ao vivo
+### Live charts
 
-As curvas são suaves, com gradiente, grelha e eixos. Quando chega uma amostra nova a curva **desliza** para a esquerda e a ponta cresce, como num monitor em tempo real, sem recarregar nem piscar.
+Curves are smooth, with gradient, grid and axes. When a new sample arrives the curve **slides** left and the tip grows, like a real-time monitor, without reloading or flicker.
 
-### Ajustes de desempenho e segurança
+### Performance and security tuning
 
-Perfis prontos (Equilibrado, Sites e APIs, Bases de dados, Segurança máxima), pesquisa, filtros e **valores editáveis com slider**. Cada ajuste mostra o valor atual e o recomendado, aplica-se sem reiniciar e reverte-se individualmente.
+Ready-made profiles (Balanced, Sites and APIs, Databases, Maximum security), search, filters and **values editable with a slider**. Each setting shows the current and recommended value, applies without a reboot and can be reverted individually.
 
-![Ajustes do servidor](docs/screenshots/02-ajustes.jpg)
+### Firewall with recommended setup
 
-### Firewall com configuração recomendada
+A grade from A to D, the state of each layer (firewall, policy, SSH, panel, Fail2ban, ports and kernel) and recommendations by category. SSH is always guaranteed before blocking is enabled, and the panel refuses rules that would lock you out.
 
-Uma nota de A a D, o estado de cada camada (firewall, política, SSH, painel, Fail2ban, portas e kernel) e recomendações por categoria. O SSH é sempre garantido antes de ativar o bloqueio, e o painel recusa regras que te deixariam sem acesso.
+### Console: terminal and SFTP
 
-![Configuração recomendada da firewall](docs/screenshots/04-firewall-recomendada.jpg)
+A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and paste on right-click**. It asks for your password, opens as root or another user, is audited and closes by itself after 20 minutes without keystrokes. The **Files** tab browses every folder, creates folders, uploads, downloads, renames and deletes.
 
-### Consola: terminal e SFTP
+### Maintenance, scheduled tasks, SSH access and uptime
 
-Um terminal completo no navegador (cores, `vim`, `htop`, histórico), com **copiar e colar pelo botão direito**. Pede a tua palavra-passe, abre como root ou outro utilizador, fica na auditoria e fecha sozinho após 20 minutos sem teclas. O separador **Ficheiros** navega por todas as pastas, cria pastas, envia, descarrega, renomeia e apaga.
+- **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images.
+- **Scheduled tasks:** cron with plain-language schedules and a log of every run.
+- **SSH access:** key-only users and turning off password login with anti-lockout safeguards.
+- **Uptime:** site and port monitor with email or Telegram alerts.
 
-![Consola do servidor](docs/screenshots/10-consola.jpg)
+### Panel access security
 
-![Ficheiros do servidor](docs/screenshots/11-ficheiros.jpg)
+In **Settings → Security** you choose how the panel is reached: **SSH tunnel only** (maximum security, port 8095 does not answer the network) or **Direct access**. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
 
-### Manutenção, tarefas agendadas, acessos SSH e disponibilidade
+### Guided tour
 
-| | |
-|---|---|
-| ![Manutenção](docs/screenshots/05-manutencao.jpg) **Manutenção:** espaço por pasta e limpeza segura de caches, logs e imagens Docker. | ![Tarefas agendadas](docs/screenshots/06-tarefas.jpg) **Tarefas agendadas:** cron com horários em linguagem simples e log de cada execução. |
-| ![Acessos SSH](docs/screenshots/07-acessos.jpg) **Acessos SSH:** utilizadores só com chave e desligar a palavra-passe com travões anti-bloqueio. | ![Disponibilidade](docs/screenshots/08-disponibilidade.jpg) **Disponibilidade:** monitor de sites e portas, com aviso por email ou Telegram. |
+The compass button opens a **complete tour**: the whole panel, every page and sub-page, and every dialog (wizards, forms, firewall, console, operation log), with an animated highlight and an explanation of each button, icon and colour. Inside any dialog a **?** button explains what you are looking at.
 
-### Segurança do acesso ao painel
+## Backups
 
-![Acesso ao painel](docs/screenshots/09-acesso-painel.jpg)
+In **Settings → Backups** you connect one or more destinations, all from the panel:
 
-### Tour guiado
+- **Cloud:** for **Google Drive, Dropbox, OneDrive and Box** you sign in on the provider's official page and pick the folder. **MEGA, Amazon S3 and compatibles, Backblaze B2, Nextcloud/WebDAV** and any rclone service are there too.
+- **Another disk:** the panel lists the server's disks, mounts the one you choose (again on every boot) and lets you pick the folder. It never formats disks.
+- **Another server:** over **SFTP**.
 
-O botão da bússola no topo abre um **tour completo**: o painel inteiro, cada página e subpágina e cada janela (assistentes, formulários, firewall, consola, log de operações), com destaque animado e explicação de cada botão, ícone e cor. Dentro de qualquer janela há um botão **?** que explica o que estás a ver.
+Choose what goes in (databases, volumes, sites, panel data and folders), the schedule and retention, or back up on the spot. Only changes are sent, compressed and encrypted (restic). **Export the backup key and keep it off the server:** without it nothing can be restored. The panel has no access to `/home` or `/root`.
 
-![Tour guiado](docs/screenshots/12-tour.jpg)
+## Domains, proxies and firewall
 
-## Cópias de segurança
+**Domains and SSL → On this server** lists the domains the server already serves through Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy or a Cloudflare tunnel, with the target, the folder on the server, the certificate and the DNS state. **Route a domain** connects a domain to a container, a port, a folder or another address, through the system Nginx or Nginx Proxy Manager (with its account connected; the password is stored encrypted). Apache, Caddy and tunnels created outside the panel are read-only.
 
-Em **Definições → Backups** ligas um ou vários destinos, tudo a partir do painel:
+In **Network and firewall → Firewall**, “Who can reach each service” shows every port in use and lets you open it to anyone, to the local network, to your address only, or close it. SSH and your own way into the panel are never cut. Ports published by Docker bypass the firewall and are flagged.
 
-- **Nuvem:** em **Google Drive, Dropbox, OneDrive e Box** entras na página oficial do fornecedor e escolhes a pasta. Também há **MEGA, Amazon S3 e compatíveis, Backblaze B2, Nextcloud/WebDAV** e qualquer serviço do rclone.
-- **Outro disco:** o painel mostra os discos do servidor, monta o que escolheres (volta a montar em cada arranque) e deixa escolher a pasta. Nunca formata discos.
-- **Outro servidor:** por **SFTP**.
+## Fitting your server
 
-Escolhes o que entra (bases de dados, volumes, sites, dados do painel e pastas), o horário e a retenção, ou fazes uma cópia na hora. Só vai o que mudou, comprimido e cifrado (restic). **Exporta a chave das cópias e guarda-a fora do servidor:** sem ela não há reposição. O painel não tem acesso a `/home` nem a `/root`.
+**Server → Hardware** shows what the panel recognised (distribution, virtual or physical machine, Docker, proxy, firewall, sensors, monitor) and what is missing. On Intel Macs with the T2 chip (such as the 2018 Mac mini) you need to allow external boot and relax Secure Boot from macOS Recovery; Wi-Fi, Bluetooth, sound and fans may need the [t2linux](https://t2linux.org) project. The installer blocks sleep on computers without a battery.
 
-## Domínios, proxies e firewall
+If the server has no public IPv4 on a network card (behind a router), the panel finds it with a request to `https://1.1.1.1/cdn-cgi/trace` to check DNS. Set `XDC_NO_PUBLIC_LOOKUP=1` or `XDC_PUBLIC_IPS` to avoid it.
 
-Em **Domínios e SSL → Neste servidor** aparecem os domínios que o servidor já serve através de Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy ou túnel Cloudflare, com o destino, a pasta no servidor, o certificado e o estado do DNS. **Encaminhar domínio** liga um domínio a um container, a uma porta, a uma pasta ou a outro endereço, pelo Nginx do sistema ou pelo Nginx Proxy Manager (com a conta dele ligada; a palavra-passe fica cifrada). Apache, Caddy e Cloudflare Tunnel são só lidos.
+## Status screen on the server's monitor
 
-Em **Rede e firewall → Firewall**, «Quem pode aceder a cada serviço» mostra cada porta em uso e deixa abri-la a todos, só à rede local, só ao teu endereço ou fechá-la. O SSH e o teu acesso ao painel nunca são cortados. Portas publicadas pelo Docker passam por cima da firewall e são assinaladas.
+With a monitor plugged straight into the server, a full-screen graphical page appears on every boot, with no sign-in, in the same look as the panel: **the logo and name you set in the panel**, clock, CPU, memory, disk and network with graphs, system health, disks, processes, sites and monitors, services, warnings, backups and how to reach the panel. It is a static, read-only page that refreshes every 2 seconds and scales to any resolution (1366×768 to 4K). It runs in a kiosk-mode Chromium (the `cage` compositor), both installed by the installer; if the distribution has no Chromium it falls back to the text console. The page is served on `127.0.0.1:8096` only, never on the network. Without a desktop it takes tty1 (`Alt+F2` opens a login prompt); with a desktop it uses tty11 (`Ctrl+Alt+F1` or `F2` returns to the desktop). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` or `status`; `enable window` opens a window after sign-in instead; `enable text` forces the text console; install without it using `XDC_SCREEN=0`. `sudo xdc-screen fit` fits the connected monitor (it runs by itself when you plug in or swap a monitor). Options in `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` and `XDC_KIOSK_FLAGS`.
 
-## Adaptação ao servidor
+## Panel backups
 
-Em **Servidor → Hardware** o painel mostra o que reconheceu (distribuição, máquina virtual ou física, Docker, proxy, firewall, sensores, monitor) e o que falta. Em Mac Intel com chip T2 (por exemplo o Mac mini 2018) é preciso, no macOS Recuperação, permitir o arranque externo e reduzir o Arranque seguro; o Wi-Fi, o Bluetooth, o som e as ventoinhas podem precisar do projeto [t2linux](https://t2linux.org). O instalador bloqueia a suspensão em computadores sem bateria.
+In **Settings → Panel backups** you create, download and restore copies of the panel database (accounts, settings, projects, domains), the encryption key and, optionally, the sites' shared files. They can be password-protected (encrypted). A copy is made automatically before every panel update and the 8 most recent are kept.
 
-Se o servidor não tiver o IP público numa placa de rede (atrás de um router), o painel descobre-o com um pedido a `https://1.1.1.1/cdn-cgi/trace` para verificar o DNS. Define `XDC_NO_PUBLIC_LOOKUP=1` ou `XDC_PUBLIC_IPS` para o evitar.
+## Panel updates
 
-## Ecrã de estado no monitor do servidor
+The panel checks the public repository in the background: every 5 minutes without an account, every 30 seconds with a linked GitHub account (it uses ETag to save the GitHub rate limit). When there are new commits, **Panel update available** appears with the list of changes. When you accept:
 
-Com um monitor ligado diretamente ao servidor aparece, em cada arranque e sem iniciar sessão, uma página gráfica em ecrã inteiro com o mesmo visual do painel: **o logótipo e o nome que definiste no painel**, relógio, CPU, memória, disco e rede com gráficos, saúde do sistema, discos, processos, sites e monitores, serviços, avisos, cópias e como aceder ao painel. É uma página estática, só de leitura, que se atualiza de 2 em 2 segundos e se ajusta a qualquer resolução (de 1366×768 a 4K). Corre num Chromium em modo quiosque (compositor `cage`), instalados pelo instalador; se não houver Chromium para a distribuição, usa a consola de texto. A página é servida só em `127.0.0.1:8096`, nunca na rede. Sem ambiente gráfico ocupa o tty1 (`Alt+F2` abre o início de sessão); com ambiente gráfico usa o tty11 (`Ctrl+Alt+F1` ou `F2` volta ao ambiente gráfico). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` ou `status`; `enable window` abre antes uma janela depois de iniciar sessão; `enable text` força a consola de texto; para instalar sem ele, `XDC_SCREEN=0`. `sudo xdc-screen fit` enquadra o monitor ligado (corre sozinho quando ligas ou trocas um monitor). Opções em `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` e `XDC_KIOSK_FLAGS`.
+1. it downloads the exact commit and **refuses it if the author's signatures are missing**, touching nothing that is running;
+2. it copies the panel data and backs up the code;
+3. it replaces only `server/`, `web/`, `scripts/` and the licence and documentation files;
+4. it installs new dependencies, tests startup, restarts, and **if anything fails it restores the backup by itself**.
 
-## Cópias do painel
+**Data, sites, domains, databases and settings are never touched.** In *Settings → Panel updates* you can pick the channel (branch), require commits with a GitHub-verified signature, roll back to a previous version with one click or, on the server, run the install command again, which does the same.
 
-Em **Definições → Cópias do painel** crias, descarregas e restauras cópias da base de dados do painel (contas, definições, projetos, domínios), da chave de cifra e, se quiseres, dos ficheiros partilhados dos sites. Podes protegê-las com palavra-passe (cifradas). É criada uma cópia automática antes de cada atualização do painel e ficam as 8 mais recentes.
+During the 0.x phase the panel follows the `main` branch: each accepted commit is a new version (the number shows in the footer and in *Settings → Panel updates*). Updating from the panel does not change the systemd unit or `panel.env`; if a version changes them, the [CHANGELOG](CHANGELOG.md) says so and you only need to run the install command again.
 
-## Atualizações do painel
+## Configuration
 
-O painel verifica o repositório público a cada poucos minutos, sem token nem conta (usa ETag para poupar o limite do GitHub). Quando há commits novos aparece **Atualização do painel disponível**, com a lista do que mudou. Ao aceitares:
+File `/etc/xdc-panel/panel.env` (then: `sudo systemctl restart xdc-panel`):
 
-1. descarrega o commit exato e **recusa-o se faltarem as assinaturas do autor**, sem tocar em nada do que está a correr;
-2. copia os dados do painel e faz uma cópia de segurança do código;
-3. substitui só `server/`, `web/`, `scripts/` e os ficheiros de licença e documentação;
-4. instala dependências novas, testa o arranque, reinicia, e **se algo falhar repõe a cópia sozinho**.
-
-**Dados, sites, domínios, bases de dados e definições não são tocados.** Em *Definições → Atualizações do painel* podes escolher o canal (ramo), exigir commits com assinatura verificada pelo GitHub, repor uma versão anterior com um clique ou, no servidor, correr outra vez o comando de instalação, que faz o mesmo.
-
-Durante a fase 0.x o painel acompanha o ramo `main`: cada commit aceite é uma versão nova (o número aparece no rodapé e em *Definições → Atualizações do painel*). A atualização pelo painel não altera o serviço systemd nem o `panel.env`; se uma versão mudar isso, o [CHANGELOG](CHANGELOG.md) avisa e basta correr o comando de instalação outra vez.
-
-## Configuração
-
-Ficheiro `/etc/xdc-panel/panel.env` (depois: `sudo systemctl restart xdc-panel`):
-
-| Variável | Predefinição | Descrição |
+| Variable | Default | Description |
 |---|---|---|
-| `XDC_PORT` | `8095` | Porta do painel. |
-| `XDC_BIND` | `0.0.0.0` | Endereço de escuta. O acesso real é controlado em Definições → Segurança (por omissão, só túnel SSH). |
-| `XDC_ORIGIN` / `XDC_SECURE_COOKIE` | — / `0` | Para publicar atrás de HTTPS (`scripts/nginx-panel.conf.example`). |
-| `XDC_DATA` | `/var/lib/xdc-panel` | Dados do painel (0700). |
-| `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Pastas geridas. |
-| `XDC_PUBLIC_IPS` | detetado | IP público, se estiver atrás de NAT. |
+| `XDC_PORT` | `8095` | Panel port. |
+| `XDC_BIND` | `0.0.0.0` | Listen address. Real access is controlled in Settings → Security (SSH tunnel only by default). |
+| `XDC_ORIGIN` / `XDC_SECURE_COOKIE` | — / `0` | To publish behind HTTPS (`scripts/nginx-panel.conf.example`). |
+| `XDC_DATA` | `/var/lib/xdc-panel` | Panel data (0700). |
+| `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Managed folders. |
+| `XDC_PUBLIC_IPS` | detected | Public IP, if behind NAT. |
 
-## Segurança
+## Security
 
-- Por omissão só responde por **túnel SSH**; acesso direto é opcional e exige a palavra-passe.
-- Cookie HttpOnly, CSRF, tentativas limitadas, 2FA e funções (admin, operador, só leitura). Consola, ficheiros do servidor e reinício só para administradores.
-- Comandos sempre com lista de argumentos (nunca shell) e fila de operações auditada. Em *Definições → Auditoria* exportas o registo completo (CSV) para guardar fora do servidor.
-- Lista de alterações por versão em [CHANGELOG.md](CHANGELOG.md).
-- Sites e APIs correm com utilizadores de sistema isolados; builds nunca correm como root.
-- Tokens, palavras-passe SMTP e segredos 2FA cifrados em repouso; a chave fica fora da base de dados.
-- Erros de operações explicados em português com a causa real e o que fazer.
+- By default it only answers over an **SSH tunnel**; direct access is optional and requires your password.
+- HttpOnly cookie, CSRF, rate-limited attempts, 2FA and roles (admin, operator, read-only). Console, server files and restart are admin-only.
+- Commands are always argument lists (never a shell) and operations go through an audited queue. In *Settings → Audit log* you can export the full record (CSV) to keep off the server.
+- Per-version list of changes in [CHANGELOG.md](CHANGELOG.md).
+- Sites and APIs run as isolated system users; builds never run as root.
+- Tokens, SMTP passwords and 2FA secrets are encrypted at rest; the key lives outside the database.
+- Operation errors are explained with the real cause and what to do.
 
-## Desenvolvimento
+## Documentation in other languages
+
+[Português (Portugal)](docs/pt-PT/README.md) · [Português (Brasil)](docs/pt-BR/README.md) · [Español](docs/es/README.md) · [Français](docs/fr/README.md) · [Deutsch](docs/de/README.md). English is the reference version.
+
+## Development
 
 ```bash
 git clone https://github.com/X-Delta-Core/xdc-dash.server.git && cd xdc-dash.server
@@ -204,14 +215,14 @@ python -m uvicorn server.app:app --port 8095
 python -m unittest discover -s tests
 ```
 
-Se acrescentares ficheiros de código numa contribuição, corre `python scripts/sign.py` para lhes dar a assinatura (`--check` só verifica). No Windows o painel mostra dados reais do computador; as operações de Linux (consola, firewall, cron…) ficam indisponíveis. Estrutura: `server/` (FastAPI), `web/` (HTML, CSS e JS sem build; `xdc.css` + `glass.css` são o design), `scripts/` (instalador, serviço systemd, exemplo Nginx, VM de testes, `sign.py`), `tests/`, `docs/` (imagens deste README), `.github/` (CODEOWNERS e testes/CLA automáticos).
+If you add code files in a contribution, run `python scripts/sign.py` to give them the signature (`--check` only verifies). On Windows the panel shows real data from the computer; Linux operations (console, firewall, cron…) are unavailable. Layout: `server/` (FastAPI), `web/` (HTML, CSS and JS with no build; `xdc.css` + `glass.css` are the design, `i18n.js` the languages), `scripts/` (installer, systemd unit, Nginx example, test VM, `sign.py`), `tests/`, `docs/` (translations and images for this README), `.github/` (CODEOWNERS and automatic tests/CLA).
 
-## Licença e autoria
+## Licence and authorship
 
-O código é **público para qualquer pessoa o ler e usar de graça**, incluindo dentro de uma empresa, sob a [XDC Source-Available License 1.0](LICENSE). Não é open source: **não se pode modificar, revender, redistribuir nem oferecer como serviço**, e as assinaturas do autor não podem ser removidas.
+The code is **public for anyone to read and use for free**, including inside a company, under the [XDC Source-Available License 1.0](LICENSE). It is not open source: it **may not be modified, resold, redistributed or offered as a service**, and the author's signatures may not be removed.
 
-- Cada ficheiro de código leva uma assinatura `XDC-SIG` e o painel confere-as ao arrancar; sem elas **não arranca**.
-- Quem quiser propor melhorias abre um *pull request*: assina o [CLA](CLA.md) uma só vez (um bot pede-o no próprio PR), os testes correm sozinhos e o PR fica pendente até o autor o rever e aceitar (ver [CONTRIBUTING.md](CONTRIBUTING.md)).
-- «X Delta Core», «XDC» e «XDC Control» e o logótipo identificam este produto e não podem ser usados noutro.
+- Every code file carries an `XDC-SIG` signature and the panel checks them at startup; without them it **does not start**.
+- Want to propose an improvement? Open a *pull request*: sign the [CLA](CLA.md) once (a bot asks for it in the PR itself), the tests run automatically and the PR stays pending until the author reviews and accepts it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- “X Delta Core”, “XDC”, “XDC Control” and the logo identify this product and may not be used for another.
 
-© 2026 X Delta Core · autor: [@Leonwardo](https://github.com/Leonwardo).
+© 2026 X Delta Core · author: [@Leonwardo](https://github.com/Leonwardo).

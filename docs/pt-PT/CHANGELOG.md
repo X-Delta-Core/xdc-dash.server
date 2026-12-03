@@ -1,0 +1,274 @@
+<p align="right"><a href="../../CHANGELOG.md">🇬🇧 English</a> · <b>🇵🇹 Português</b></p>
+
+# Alterações
+
+O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. O número segue [SemVer](https://semver.org/lang/pt-BR/): `0.MINOR.PATCH`. Sobe o MINOR quando há funcionalidades novas ou mudanças que merecem atenção, o PATCH nas correções. A versão **1.0** chega quando o instalador e as atualizações estiverem validados em várias distribuições.
+
+A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
+
+## 0.8.5 · 2026-12-03
+
+> **Servidores sem IP público:** abre **Domínios e SSL**, atualiza o token da Cloudflare com **Conta · Cloudflare Tunnel · Editar** e carrega em **Ativar túnel**.
+
+**Acesso de qualquer lugar**
+- **Cloudflare Tunnel:** o painel instala o `cloudflared`, cria o túnel, os registos CNAME com proxy e as regras, reescreve os virtual hosts sem ciclos de redirecionamento HTTPS e corrige os subdomínios que tinham falhado. O domínio principal só muda se pedires; o email nunca é tocado e desativar o túnel repõe o que foi substituído.
+- **Link público temporário** para qualquer projeto publicado (`trycloudflare.com`), sem conta nem domínio.
+- **«Como aceder» em cada projeto:** endereços de Internet, rede local, Tailscale, domínio e link temporário, cada um com quem o consegue abrir.
+- Os endereços do Tailscale e de CGNAT (`100.64.0.0/10`) deixaram de contar como públicos: o painel já não cria registos que a Cloudflare recusa e descobre o IPv4 público atrás do router.
+
+**Correções**
+- Os sites estáticos publicados antes da 0.8.4 recebem sozinhos o encaminhamento de página única depois da atualização.
+- Um subdomínio cuja criação falha passa a mostrar «Falhou» em vez de ficar «A configurar».
+- Textos que ainda apareciam em português com o painel em inglês passam a estar traduzidos.
+
+**Documentação**
+- O inglês passa a ser o idioma por omissão do README, guia de contribuição, changelog e CLA; as traduções vivem em `docs/`, com guias novos em português do Brasil, espanhol, francês e alemão, e imagens novas.
+
+## 0.8.4 · 2026-12-03
+
+> **Depois de atualizar, volta a publicar os sites estáticos com rotas internas (React, Vue, Angular…)** para o Nginx passar a devolver o `index.html` nesses endereços.
+
+**Criação de aplicações e portas na firewall**
+- **Abrir portas funciona:** o painel enviava a porta sem número. Agora abre a porta do projeto (ou 80 e 443 num domínio), confirma que ficou aberta, avisa na página do projeto quando está bloqueada e retira as regras que abriu quando o acesso muda ou o projeto é removido.
+- **Deteção do stack:** repositórios só com Dockerfile (o Compose é criado pelo painel), Next.js com exportação estática, pasta de saída do Vite, projetos numa subpasta, backends Python em subpastas e comando de arranque Python deduzido do código.
+- **Publicação:** rotas internas de aplicações de página única, pasta do build encontrada automaticamente, Node sem script «start», versão de Node pedida pelo projeto (instalada ao lado, sem trocar a dos outros), dependências Python por `requirements.txt` ou `pyproject.toml`, socket PHP existente no servidor e verificação da resposta no fim.
+- A configuração Nginx de um projeto passa a ser atualizada nas publicações seguintes.
+
+**Painel**
+- A visão geral deixou de ter as listas de processos; estão nas páginas de detalhe de cada métrica (CPU, memória, disco, rede).
+- Botão «Instalar Docker» quando o Docker não existe.
+- Sem conta GitHub ligada, as atualizações são verificadas de 5 em 5 minutos (os 30 s esgotavam o limite da API); com conta continuam de 30 em 30 s.
+- Sensores sem leitura (-127 °C) deixam de aparecer e as percentagens do apt deixam de encher os registos.
+
+## 0.8.3 · 2026-12-03
+
+**Atualizações rápidas e ecrã do monitor mais leve**
+- **Atualizações detetadas em segundos:** o painel pergunta ao GitHub de 30 em 30 s (com ETag, as respostas «sem novidades» não gastam quota) em vez de de 5 em 5 minutos.
+- **Reinício em 1 segundo (antes até 45 s):** o fluxo em direto prendia o reinício até ao limite do systemd; agora fecha-se ao receber o pedido para parar. O painel já aberto recarrega-se sozinho quando vê a versão nova, e volta a ligar-se de segundo a segundo.
+- O serviço de dados do ecrã reinicia com o painel e a página do monitor recarrega-se sozinha; a instalação do ecrã gráfico deixou de apagar o monitor enquanto instala o Chromium (o ecrã antigo mantém-se até o novo estar pronto).
+- **Ecrã do monitor em no máximo duas páginas:** a primeira com tudo o que importa de relance (CPU, memória, disco, rede, sites, serviços, o que mais pesa, backups, avisos, segurança e sistema) e a segunda com o detalhe (núcleos, discos, rede, containers, aplicações, certificados, sessões, atividade). Alterna de 10 em 10 s.
+- **Menos memória:** o Chromium do monitor corre com o GPU e a rede no processo principal e em modo de pouca memória; um vigia mede a memória real (PSS) e reinicia o navegador se passar de 700 MB; a página recarrega-se de hora a hora. Sem placa gráfica o ecrã passa a «leve» (sem desfoque).
+
+## 0.8.2 · 2026-12-03
+
+**Ecrã do monitor: aparece sempre**
+- **Causa do monitor não mostrar o ecrã novo:** uma atualização do painel só muda `/opt/xdc-panel`; o script `/usr/local/bin/xdc-screen`, os serviços do ecrã e os pacotes (cage, Chromium) são do sistema e ficavam na versão antiga, por isso o monitor continuava na consola de texto.
+- O painel repara-o sozinho: ao arrancar depois de uma atualização, se o ecrã ficou para trás, atualiza o script e instala o ecrã gráfico em segundo plano (uma vez por versão). Quem escolheu `xdc-screen enable text` fica com texto.
+- **Definições → Ecrã do servidor** mostra o modo do monitor, o monitor ligado e os componentes, com o botão «Instalar ou reparar o ecrã gráfico» (sem precisar de sudo no servidor).
+- A instalação passa a incluir letras (fontes) e os controladores gráficos Mesa, que o Chromium precisa para desenhar, e instala menos pacotes (sem os «recomendados»).
+
+## 0.8.1 · 2026-12-02
+
+> **Depois de atualizar corre outra vez o comando de instalação:** instala o Chromium e o `cage`, atualiza os serviços do ecrã do monitor e o vigia que reinicia o navegador.
+
+**Ecrã do monitor, agora gráfico e completo**
+- O monitor ligado ao servidor mostra uma página gráfica em ecrã inteiro, no mesmo visual do painel, com o **logótipo e o nome** que definiste nele. Corre num Chromium em modo quiosque; sem Chromium usa a consola de texto de antes.
+- **4 vistas que rodam sozinhas** (sem teclado nem rato): visão geral, aplicações e containers, segurança (fail2ban, sessões SSH, ligações externas, certificados, portas abertas) e sistema (CPU por núcleo, rede, disco, relógio, inodes, manutenção).
+- **Sem barras de deslocação em nenhum formato:** as listas compridas passam de página a página e o desenho adapta-se a 4:3, 16:9, ultra-wide e ecrã vertical, de 1024×768 a 4K.
+- Faixa vermelha em todas as vistas quando algo falha (site em baixo, certificado a expirar, disco quase cheio, temperatura crítica, sem internet).
+- Proteção do ecrã: desloca o desenho para não marcar OLED/plasma, escurece à noite, margem de segurança para televisores e IPs parcialmente escondidos.
+- Robustez: cada leitura corre no seu fio (um site que não responde já não atrasa o resto), os blocos desatualizados ficam apagados, a página recarrega-se quando o painel é atualizado e um vigia reinicia o navegador se ele deixar de responder.
+- **Definições → Ecrã do servidor:** tema, idioma, vistas, tempos, margem, escurecer à noite e pré-visualização com dados reais.
+- **Mesma identidade do painel** (Liquid Glass): cabeçalho em vidro, cartões em material calmo, fundo ambiente, cápsulas e o mesmo tema de cores.
+- **Enquadra o monitor sozinho:** `sudo xdc-screen fit` lê o modo do monitor, reinicia o ecrã para o ocupar todo e corre sozinho (regra udev) quando ligas ou trocas um monitor.
+- Navegador leve para caber no 1 GB: um só processo de página, sem extensões nem cache em disco e limites de memória nos serviços.
+- Corrigido: o logótipo personalizado não chegava ao ecrã do monitor.
+
+**Cópias de segurança, refeitas**
+- **Várias tarefas automáticas**, cada uma com o seu horário (de X em X horas, todos os dias, todas as semanas ou todos os meses), o que copiar e os destinos: por exemplo as bases de dados todos os dias e os sites uma vez por semana. Modelos prontos e execução manual de cada tarefa.
+- **Dois ou mais destinos ao mesmo tempo** (disco e nuvem) com envio em paralelo: o disco já não espera pela nuvem. Destinos por categoria: Local, Servidor remoto e Nuvem.
+- **Muito mais rápido:** o `restic` corre fora do limite de memória do painel (era o que o travava), a limpeza (a parte lenta) passa a semanal, os dumps das bases de dados correm em paralelo e há opções de envio mais eficientes.
+- **Menos erros:** a pasta do destino é criada e testada antes de copiar (escrita, espaço livre, disco montado), as falhas de rede repetem-se e os erros vêm explicados em português. Progresso no registo durante o envio e verificação de integridade por destino.
+- Quem vem da versão anterior fica com a tarefa «Cópia completa», com o mesmo histórico.
+
+**Desempenho do painel**
+- **«O que mais pesa»:** a Visão geral e as páginas de CPU, Memória, Disco e Rede listam as aplicações que mais usam cada recurso (somando os processos com o mesmo nome), os serviços do sistema, os containers e quem tem mais ligações.
+- A Visão geral desenha-se logo com as métricas; alertas, serviços e aplicações preenchem-se a seguir. Os pedidos de arranque saem em paralelo com a verificação da sessão.
+- Leituras lentas (serviços, alertas, firewall, fail2ban, atualizações) servem o último valor e renovam-se em segundo plano, e um aquecimento mantém-nas prontas: a página Rede deixou de demorar vários segundos.
+- O CPU por processo passa a ser medido em todos os processos, não só nos 50 com mais memória.
+
+## 0.8.0 · 2026-12-02
+
+> **Depois de atualizar corre outra vez o comando de instalação:** instala o restic e o rclone, ativa o ecrã do monitor e aplica os novos limites do serviço, coisas que a atualização pelo painel não altera.
+
+**Sites e aplicações, redesenhados**
+- Cartões novos: nome, endereço, estado, repositório, versão publicada e aviso de atualização; os teus projetos aparecem primeiro e o que já estava no servidor depois.
+- Página de cada aplicação refeita, com cabeçalho, resumo, tráfego, verificações, atividade do projeto e atalhos. As aplicações detetadas no Docker ganham página própria, com containers, portas, domínios e pastas.
+- A atividade recente da Visão geral passa a lista, sem barras de deslocamento.
+- Corrigidas as bolas de aviso do menu das definições e a janela da cor personalizada, que agora abre junto ao respetivo cartão.
+
+**Cópias de segurança, de raiz**
+- Cópias automáticas (diárias, semanais ou a cada poucas horas) ou quando quiseres, para vários destinos ao mesmo tempo: outro disco, outro servidor por SFTP, Google Drive, Dropbox, OneDrive, S3 e compatíveis, Backblaze B2 ou qualquer serviço do rclone.
+- Entras na conta Google, Dropbox, OneDrive ou Box a partir do painel e escolhes a pasta; MEGA por email e palavra-passe. Escolha do disco com montagem segura (nunca formata).
+- Só vai o que mudou, comprimido e cifrado (restic). Inclui bases de dados, volumes, sites, dados do painel e as pastas que escolheres; retenção automática, teste de ligação por destino e reposição por ficheiros ou bases de dados.
+- A chave das cópias pode ser exportada e importada. `/home` e `/root` ficam de fora: o serviço do painel não lhes tem acesso.
+
+**Ecrã de estado no monitor do servidor**
+- Com um monitor ligado diretamente, o servidor mostra um ecrã fixo com gráficos de CPU, memória, disco e rede, sites e monitores online ou offline, avisos e estado das cópias. Aparece em cada arranque em ecrã inteiro (tty1; com ambiente gráfico, tty11), com saúde do sistema, discos e processos, e letra grande em monitores grandes. Corrige os serviços que não apareciam. `sudo xdc-screen enable|disable|status`.
+
+**Domínios, proxies e firewall**
+- Os domínios de Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy e Cloudflare Tunnel aparecem com destino, pasta, certificado e estado do DNS.
+- «Encaminhar domínio» para um container, porta, pasta ou outro endereço, pelo Nginx ou pelo Nginx Proxy Manager.
+- A firewall mostra quem chega a cada serviço e muda-o num clique; com o UFW desligado as regras guardadas continuam visíveis.
+
+**Adaptação ao servidor**
+- Painel de compatibilidade em *Servidor → Hardware*, com orientações para o Mac mini 2018 e outros Mac com chip T2.
+- Novo ajuste que impede o servidor de suspender (o instalador aplica-o em computadores sem bateria); instala sensores e ferramentas de discos em máquinas físicas.
+- Para verificar o DNS atrás de um router, o painel pergunta o IP público a `1.1.1.1` (desliga-se com `XDC_NO_PUBLIC_LOOKUP=1`).
+
+**Desempenho e definições**
+- Barra lateral imediata, páginas guardadas em cache, respostas comprimidas, gráficos mais leves e modo de efeitos «Leve».
+- Definições reorganizadas por grupos, com pesquisa.
+
+**Idiomas**
+- O inglês passa a ser o idioma por omissão e cobre o painel todo; o instalador pergunta o idioma. Espanhol, francês e alemão usam o inglês no que ainda não têm.
+- Português do Brasil muito melhor: ordens na forma «você», vocabulário e gerúndio.
+- Seletores de idioma e país com bandeiras.
+
+**Interface**
+- A barra lateral, ao abrir, empurra o conteúdo em vez de o tapar, e os textos revelam-se sem se deslocarem.
+- Entrada e criação de conta redesenhadas; página do código do GitHub nova, sem o código a partir em duas linhas.
+- Cor personalizada com escolha de tema escuro, claro ou automático.
+- Gráficos, janelas e separadores afinados; correções em telemóvel e tablet.
+
+**Correções**
+- Tabelas com células muito grandes já abrem e exportam para CSV.
+- Totais de rede sem interfaces virtuais, avisos de firewall e de exposição mais certos e notificações de cópias em falta.
+
+## 0.7.0 · 2026-12-02
+
+**Desenho novo, segundo as orientações da Apple**
+- Vidro líquido só na navegação (barra lateral, barra do topo, janelas, menus e avisos); o conteúdo usa materiais normais, com cantos concêntricos, botões em cápsula e tipografia do sistema. Respeita «reduzir transparência», «reduzir movimento» e «aumentar contraste».
+- A barra lateral recolhe-se aos ícones e abre por cima do conteúdo ao passar o rato ou com o teclado; um botão fixa-a aberta. No tema claro passa a ser clara.
+
+**Bases de dados com página própria**
+- Cada base tem a sua página: tabelas, dados (pesquisa, ordenação, paginação), estrutura, índices e relações, consola SQL com exportação CSV, ligações e utilizadores.
+- Criar, editar e apagar linhas; desenhar tabelas e acrescentar colunas, com pré-visualização do SQL. Eliminar uma tabela faz primeiro uma cópia.
+- Funciona com PostgreSQL e MariaDB instalados no sistema **ou dentro do Docker**, incluindo backups e utilizadores.
+
+**Aplicações Docker ligadas ao Git**
+- Uma aplicação Compose que já existia no servidor pode ser ligada a um repositório: o painel constrói a imagem, recria só esse serviço, confirma que fica de pé e repõe a versão anterior se falhar. Guarda as versões para reverter e pode publicar automaticamente.
+- Desligar do Git não remove nada do servidor.
+
+**Idioma e seletores**
+- Novo idioma: **Português (Brasil)**, escolhido sozinho em navegadores `pt-BR`. Adapta vocabulário, tratamento por «você», datas e números; nomes de tabelas, ficheiros e containers não são alterados.
+- Listas de seleção novas em todo o painel, com marca no escolhido, grupos, pesquisa nas listas longas e teclado; em telemóveis mantém-se o seletor do sistema. Caixas de verificação e opções redesenhadas.
+
+**Limpeza**
+- *Manutenção → Limpeza do servidor* mostra quanto cada item liberta e a lista do que vai ser apagado; as versões antigas de imagens com nome também são removidas (antes só saíam imagens sem nome), escolhendo quantas manter.
+
+**Correções vistas num servidor real**
+- O mesmo disco deixa de aparecer duas vezes (o `/var/tmp` privado do serviço), o tipo de chassis perde o símbolo estranho, o inventário já não diz «há há», «1 ligação» fica no singular e a Visão geral e *Sites e aplicações* contam as aplicações da mesma forma.
+
+**Marca**
+- «X DELTA CORE» no ecrã de entrada, na barra lateral e no rodapé liga a [xdeltacore.com](https://xdeltacore.com).
+
+## 0.6.0 · 2026-12-02
+
+**Adapta-se a um servidor que já está a funcionar**
+- Deteta, só em leitura, o que já corre no servidor: aplicações no Docker (projetos Compose e containers), serviços systemd criados pelo administrador, proxies Nginx (no sistema ou dentro do Docker, incluindo o Nginx Proxy Manager) e etiquetas do Traefik.
+- *Sites e aplicações* mostra essas aplicações, com estado, tecnologia, domínios e ações. *Domínios e SSL* ganha o separador **Neste servidor** e lista os certificados geridos por outros proxies.
+- O painel já não instala o Nginx por cima de um proxy que ocupa as portas 80/443, nem substitui programas instalados por outra via (por exemplo o `docker-ce`).
+
+**Aplicações completas**
+- Novo tipo de projeto: frontend (React, Vite…) e backend (ASP.NET, Node.js ou Python) no mesmo endereço. O assistente analisa o repositório todo, verifica os ficheiros de arranque e cria um serviço por componente.
+- A verificação de saúde espera pelo arranque, aceita APIs sem página inicial e mostra o registo do serviço quando falha. Variáveis como `ConnectionStrings__Default` já são aceites.
+
+**Eliminar e limpar**
+- Eliminar sites (com ou sem ficheiros), aplicações, containers, imagens, volumes, redes e stacks, sempre com confirmação. Limpeza de imagens antigas, mantendo as versões recentes.
+- Remover pacotes instalados pelo painel (mantém configurações e dados).
+
+**Catálogos e operações**
+- *Containers → Catálogo*: 16 aplicações prontas a instalar, com palavras-passe geradas no servidor e, por omissão, publicadas só em `127.0.0.1`.
+- O cartão de cada instalação mostra o progresso, com registo ao vivo; clicar outra vez já não a repete.
+
+**Correções**
+- A saída longa de comandos já não é cortada (faltavam serviços como o Docker na lista).
+- Projetos Node sem `package-lock.json` já podem ser compilados.
+
+## 0.5.0 · 2026-12-01
+
+**Idiomas**
+- A interface passa a existir em **português, inglês, espanhol, francês e alemão** (*Definições → Geral*). A tradução é feita no navegador a partir de uma tabela pequena (`web/i18n.js`): sem pedidos extra, sem bibliotecas e sem peso no servidor. O que ainda não estiver traduzido fica em português.
+
+**Tour guiado**
+- O tour já aparece **por cima de tudo**, também dentro de janelas (antes ficava cortado e desformatado).
+- O tour de cada página percorre agora **todas as subpáginas**: Servidor (CPU, memória, armazenamento, rede, processos, sistema, ajustes, manutenção, tarefas, acessos, disponibilidade), Rede e firewall, Containers, Serviços e Definições.
+
+**Interface**
+- *Manutenção*: o cartão de reiniciar o servidor foi redesenhado (antes aparecia desformatado) e explica o que acontece.
+- Janelas do tour com o mesmo material de vidro do resto do painel.
+- Aviso de nova versão em vidro e bem arrumado no telemóvel (antes o título partia-se uma palavra por linha).
+- Auditoria das 38 páginas e subpáginas em escuro, claro, 1280 px e 390 px: sem transbordos, sem erros na consola e com áreas de toque de 24 px ou mais.
+
+**Documentação**
+- `README`, `CONTRIBUTING` e `CHANGELOG` em português e inglês, com seletor de idioma no topo de cada um, e escritos para quem visita o repositório.
+
+## 0.4.0 · 2026-12-01
+
+**Licença, autoria e contribuições**
+- Licença própria, a [XDC Source-Available License 1.0](../../LICENSE): uso gratuito (também em empresas), sem modificar, revender, redistribuir nem oferecer como serviço. [NOTICE](../../NOTICE) com as marcas.
+- Assinatura `XDC-SIG` em cada ficheiro de código; o painel confere-as ao arrancar e não arranca se faltarem. `scripts/sign.py` assina ficheiros novos e `--check` verifica.
+- Acordo de contribuição ([CLA](CLA.md)) com bot no GitHub, [CONTRIBUTING](CONTRIBUTING.md), `CODEOWNERS` e testes automáticos em cada pull request.
+
+**Interface**
+- Desenho «glass»: fundo com luz ambiente, cartões, barras, janelas e menus translúcidos, separadores em cápsula, botões com relevo e entrada suave das páginas. Respeita «reduzir transparência» e «reduzir movimento».
+- Ecrã de instalação e de login redesenhados: logótipo no topo com «X DELTA CORE» ao lado, cartão ao centro, sem deslizar em portátil ou telemóvel.
+- Auditoria de todas as páginas (escuro, claro, 1024 px e telemóvel): contraste dos botões e textos, áreas de toque de 24 px, cartões de interfaces de rede sem transbordar, caminho do topo com o nome do separador e reticências, editor da marca no telemóvel.
+- Rodapé e *Definições → Atualizações* mostram a versão (`v0.4.0`) além do commit.
+
+**Cópias e auditoria**
+- Cópias do painel (*snapshots*) cifradas e restauráveis, e uma cópia automática antes de cada atualização.
+- *Exportar tudo (CSV)* na auditoria: registo completo (até 100 000 linhas), só administradores, com proteção contra fórmulas em folhas de cálculo.
+
+**Instalador e atualizações**
+- Comando único e público, sem token: `curl -fsSL …/install.sh | sudo bash`. No fim mostra «TUDO PRONTO — DASHBOARD ATIVO» com o comando de Port Forwarding já preenchido, o endereço a abrir e a chave de instalação.
+- `--uninstall` remove o painel; `--uninstall --purge` remove também dados, sites e APIs publicados, contas `xdc-*` e `xdcadmin`, regras de cron, sudo, SSH, Fail2ban e kernel. Pode repetir-se sem erro e funciona por `curl | bash`.
+- As atualizações recusam versões sem as assinaturas do autor antes de tocarem em qualquer ficheiro e levam também `LICENSE`, `NOTICE`, `CLA.md`, `CONTRIBUTING.md` e `CHANGELOG.md`.
+- A extração das atualizações usa o filtro seguro do Python (compatível com 3.14).
+
+**Correções**
+- A página *Manutenção* já não falha em discos grandes (o `du` demorava e a página devolvia erro).
+- Ficheiro de ambiente sem comentários na mesma linha (o systemd tratava-os como parte do valor e o painel não arrancava).
+- Instalador corrigido para `curl | bash` e para servidores sem painel instalado.
+
+## 0.3.0 · 2026-12-01
+
+**Consola e administração**
+- **Consola** no navegador: terminal real (cores, `vim`, `htop`) com copiar e colar pelo botão direito, e navegador de ficheiros estilo SFTP. Só administradores, com palavra-passe, fica na auditoria e fecha após 20 minutos sem teclas.
+- **Manutenção:** espaço por pasta e limpeza segura de caches, logs e imagens Docker.
+- **Tarefas agendadas** (cron) com horários em linguagem simples e log de cada execução.
+- **Acessos SSH:** utilizadores só com chave e desligar a palavra-passe com travões anti-bloqueio.
+- **Disponibilidade:** monitor de sites e portas com aviso por email ou Telegram.
+
+**Segurança e guias**
+- O painel só abre por túnel SSH por defeito (acesso direto opcional, com palavra-passe).
+- Conta Linux própria da consola (`xdcadmin`), sem palavra-passe e sem login por SSH.
+- Instalação automática de Node.js, Nginx, PHP e Docker conforme o tipo de projeto.
+- Ajustes de desempenho e segurança com perfis, valores editáveis e recomendado ao lado do atual; firewall com **configuração recomendada** e nota de A a D.
+- Erros de operações explicados em português, com a causa real e o que fazer.
+- **Tour guiado** completo do painel e botão «?» nas janelas.
+- Escolha do repositório GitHub numa lista; instalação por um único comando com chave de setup.
+
+**Correções:** serviços sem `MainPID`, endereços de loopback classificados como locais, regressões de permissões e caminhos em Linux, script da VM de testes retoma VMs existentes.
+
+## 0.2.0 · 2026-11-30
+
+- **Utilizadores e funções** (administrador, operador, só leitura) e **2FA** por código.
+- Segredos cifrados em repouso (tokens, palavras-passe SMTP, segredos 2FA); a chave fica fora da base de dados.
+- **GitHub:** ligar a conta por OAuth, contas guardadas cifradas e escolha de repositórios.
+- **Projetos:** Python e Docker Compose, envio manual de ficheiros e acesso por IP e porta (com pergunta sobre a firewall) além de domínio.
+- **Bases de dados:** explorador, SQL, utilizadores, backups agendados com retenção e restauro (PostgreSQL e MariaDB).
+- **Containers** e stacks Compose com modelos prontos; firewall UFW e firewalld, Fail2ban e IPs bloqueados.
+- Monitorização de hardware e temperatura, alertas por email e Telegram, gestor de ficheiros, assistente de criação de projetos.
+- Script `dev-vm.ps1` para criar uma VM Ubuntu no Hyper-V de testes.
+
+## 0.1.0 · 2026-11-30
+
+Primeira versão do painel.
+- Visão geral em tempo real (CPU, memória, disco, rede), gráficos suaves e página do servidor com processos, serviços e logs.
+- **Sites e aplicações** a partir do GitHub (estáticos, Node.js e PHP): releases com rollback atómico, deploy automático por webhook assinado, variáveis de ambiente, utilizadores de sistema isolados e builds sem root.
+- **APIs protegidas** com chaves, âmbitos, limites e isolamento.
+- **Domínios e SSL:** domínio principal, subdomínios, Cloudflare e Let's Encrypt.
+- **Atualizações do painel** a partir do repositório, com cópia de segurança, teste de arranque e reversão automática.
+- Instalador `install.sh` idempotente (serviço systemd, ambiente Python, dados em `/var/lib/xdc-panel`), interface em português sem build, cookie HttpOnly, CSRF, tentativas limitadas e fila de operações auditada.

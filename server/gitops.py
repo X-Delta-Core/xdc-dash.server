@@ -29,7 +29,8 @@ PANEL_DEFAULT = {'repository': 'https://github.com/X-Delta-Core/xdc-dash.server.
                  'auto_check': True, 'interval': 5, 'require_verified': False}
 # Só o código do painel é substituído numa atualização; dados, sites, domínios, bases de dados e definições vivem fora (XDC_DATA, /srv/xdc).
 _TAR_FILTER = {'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}  # Python 3.14 passa a exigir o filtro; versões antigas não o conhecem
-PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'README.en.md', 'CONTRIBUTING.en.md', 'CHANGELOG.en.md']
+PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md']
+OBSOLETE_FILES = ['README.en.md', 'CONTRIBUTING.en.md', 'CHANGELOG.en.md']   # o inglês passou a ser o documento principal
 _lock = threading.Lock()
 ANONYMOUS_WINDOW = 300
 
@@ -484,6 +485,8 @@ def _backup(label):
 
 
 def _install_tree(source, log):
+    for name in OBSOLETE_FILES:
+        (PANEL_ROOT / name).unlink(missing_ok=True)
     for name in PANEL_FILES:
         src = source / name
         if not src.exists():
