@@ -31,8 +31,11 @@ ARCHES = {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm
 TOKEN = re.compile(r'[A-Za-z0-9_=+/-]{40,4000}')
 QUICK_URL = re.compile(r'https://[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com')
 ORIGIN = 'http://localhost:80'
+# O cloudflared liga a partir do próprio servidor: o endereço do visitante vem no cabeçalho da Cloudflare. Só se confia
+# nele em ligações locais, por isso quem entra pela rede local não o consegue falsificar.
+REAL_IP = '    set_real_ip_from 127.0.0.1;\n    set_real_ip_from ::1;\n    real_ip_header CF-Connecting-IP;\n'
 PERMISSION = ('O token da Cloudflare não tem permissão para túneis. Na Cloudflare: O meu perfil → Tokens de API → editar o token → '
-              'acrescentar «Conta · Cloudflare Tunnel · Editar» (mantendo «Zona · DNS · Editar») e voltar a ativar o túnel.')
+              'carregar em «Adicionar nova política» → Conta e marcar «Cloudflare Tunnel · Editar» (mantendo «Zona · DNS · Editar»); depois volta a ativar o túnel.')
 
 
 def state():
@@ -59,6 +62,14 @@ def covering_zone(domain):
 
 def covers(domain):
     return covering_zone(domain) is not None
+
+
+def with_www(listen, domain):
+    """No domínio principal entregue ao túnel o www também chega aqui: o virtual host tem de o aceitar."""
+    z = covering_zone(domain)
+    if z and z['name'] == domain and f'server_name {domain};' in listen:
+        return listen.replace(f'server_name {domain};', f'server_name {domain} www.{domain};')
+    return listen
 
 
 # ---------------------------------------------------------------- cloudflared
@@ -381,6 +392,11 @@ def disable(name: str):
         if not record.get('manual'):
             token = _token(name)
             base = f"/zones/{fresh['zone_id']}/dns_records"
+            for host in list(record.get('hosts') or {}):
+                try:
+                    restore_host({**fresh, 'tunnel': record}, host, token, log, save=False)
+                except ValueError as exc:
+                    log(f'Aviso: {host}: {exc}')
             for rid in record.get('created', []):
                 try:
                     call('DELETE', f'{base}/{rid}', token)
@@ -439,6 +455,121 @@ def manual(data: ManualIn):
 
     store.audit('tunnel.token', data.zone or 'sem domínio')
     return zones._core().enqueue('tunnel.token', perform)
+
+
+# ---------------------------------------------------------------- nomes com registo próprio
+def _api_zone(name):
+    z = _cloudflare_zone(name)
+    if not z.get('tunnel') or z['tunnel'].get('manual'):
+        raise HTTPException(409, 'Ativa primeiro o Cloudflare Tunnel deste domínio.')
+    return z
+
+
+def served_here(host):
+    """Há um projeto publicado ou um subdomínio com este nome neste servidor?"""
+    if any(s.get('domain') == host and s.get('access') != 'ip' and s.get('deployed_at') for s in store.sites()):
+        return True
+    return any(d['name'] == host and d.get('status') == 'active' for d in zones.subdomains())
+
+
+def overrides(records, z):
+    """Registos próprios que passam à frente do wildcard do túnel (por exemplo `api` ainda no alojamento antigo)."""
+    name, moved = z['name'], (z.get('tunnel') or {}).get('hosts') or {}
+    found = {}
+    for r in records:
+        host = r['name']
+        if r['type'] not in ('A', 'AAAA', 'CNAME') or not host.endswith('.' + name) or host.startswith(('*.', 'www.')):
+            continue
+        if '.' in host[:-len(name) - 1] or r['content'].endswith('.cfargotunnel.com'):
+            continue
+        found.setdefault(host, []).append(f"{r['type']} {r['content']}")
+    out = [{'host': h, 'records': found[h], 'ready': served_here(h), 'moved': False} for h in sorted(found)]
+    return out + [{'host': h, 'records': [f"{r['type']} {r['content']}" for r in moved[h]['replaced']], 'ready': True, 'moved': True} for h in sorted(moved)]
+
+
+@router.get('/zones/{name}/hosts')
+def hosts(name: str):
+    z = _api_zone(name)
+    try:
+        records = call('GET', f"/zones/{z['zone_id']}/dns_records", _token(name), params={'per_page': 500})
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    return {'hosts': overrides(records, z)}
+
+
+class HostIn(BaseModel):
+    host: str = Field(max_length=253)
+
+
+def _host_of(z, host):
+    host = host.strip().lower()
+    label = host[:-len(z['name']) - 1] if host.endswith('.' + z['name']) else ''
+    if not zones.LABEL.fullmatch(label) or '.' in label or label == 'www':
+        raise HTTPException(400, 'Indica um subdomínio de um nível deste domínio.')
+    return host
+
+
+@router.post('/zones/{name}/hosts')
+def move_host(name: str, data: HostIn):
+    """Passa um nome para este servidor: troca o seu registo pelo do túnel, guardando o antigo para poder voltar atrás."""
+    z = _api_zone(name)
+    host = _host_of(z, data.host)
+    if not served_here(host):
+        raise HTTPException(409, f'Publica primeiro o projeto em {host}: senão o endereço deixava de responder.')
+    token = _token(name)
+
+    def perform(log):
+        fresh = zones.get_zone(name)
+        target = f"{state()['id']}.cfargotunnel.com"
+        records = call('GET', f"/zones/{fresh['zone_id']}/dns_records", token, params={'per_page': 500})
+        existing = [r for r in records if r['name'] == host and r['type'] in ('A', 'AAAA', 'CNAME')]
+        if not existing or all(r['content'] == target for r in existing):
+            log(f'{host} já entra pelo túnel.')
+            return
+        base = f"/zones/{fresh['zone_id']}/dns_records"
+        removed = []
+        try:
+            for record in existing:
+                call('DELETE', f"{base}/{record['id']}", token)
+                removed.append(record)
+                log(f"DNS: retirado {record['type']} {host} → {record['content']}")
+            made = call('POST', base, token, json={'type': 'CNAME', 'name': host, 'content': target, 'ttl': 1, 'proxied': True, 'comment': 'XDC Control tunnel'})
+        except ValueError:
+            for record in removed:
+                call('POST', base, token, json=_original(record))
+            raise
+        fresh['tunnel'].setdefault('hosts', {})[host] = {'created': made['id'], 'replaced': [_original(r) for r in removed]}
+        zones.save_zone(fresh)
+        log(f'✓ {host} passa a entrar pelo túnel deste servidor.')
+
+    store.audit('tunnel.host', host)
+    return zones._core().enqueue(f'tunnel.{host}.move', perform, unique=True)
+
+
+def restore_host(z, host, token, log, save=True):
+    saved = z['tunnel']['hosts'].pop(host)
+    base = f"/zones/{z['zone_id']}/dns_records"
+    call('DELETE', f"{base}/{saved['created']}", token)
+    for original in saved['replaced']:
+        call('POST', base, token, json=original)
+        log(f"DNS reposto: {original['type']} {host} → {original['content']}")
+    if save:
+        zones.save_zone(z)
+
+
+@router.delete('/zones/{name}/hosts/{host}')
+def return_host(name: str, host: str):
+    z = _api_zone(name)
+    host = _host_of(z, host)
+    if host not in ((z['tunnel'].get('hosts')) or {}):
+        raise HTTPException(404, 'Este nome não foi movido pelo painel.')
+    token = _token(name)
+
+    def perform(log):
+        restore_host(zones.get_zone(name), host, token, log)
+
+    store.audit('tunnel.host.restored', host)
+    return zones._core().enqueue(f'tunnel.{host}.restore', perform, unique=True)
 
 
 class TokenIn(BaseModel):

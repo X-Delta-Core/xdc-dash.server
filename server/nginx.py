@@ -45,7 +45,7 @@ def server(names, body, log_name, extra_http=''):
             raise ValueError('Nome de domínio inválido para o Nginx.')
     from . import tunnel
     if tunnel.covers(names[0]):   # o HTTPS é feito pela Cloudflare: redirecionar aqui criaria um ciclo sem fim
-        cert, body = None, body.replace('X-Forwarded-Proto $scheme', 'X-Forwarded-Proto https')
+        cert, body = None, tunnel.REAL_IP + body.replace('X-Forwarded-Proto $scheme', 'X-Forwarded-Proto https')
     else:
         cert = cert_paths(names[0])
     acme = f'    location ^~ /.well-known/acme-challenge/ {{ root {ACME}; default_type text/plain; }}\n'

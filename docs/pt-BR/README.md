@@ -47,6 +47,12 @@ Atualize pelo painel ou repetindo o comando de instalação. Para remover o pain
 curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash -s -- --uninstall
 ```
 
+## Variáveis .env, bancos de dados e ASP.NET
+
+Cada projeto tem a aba **Ambiente** para o `.env` (fica só no servidor, permissões 600; os valores nunca voltam ao navegador), criação de um banco MariaDB ou PostgreSQL com conta própria e importação de `.sql`/`.sql.gz`. Projetos ASP.NET são publicados com `dotnet publish`. Detalhes no [README em inglês](../../README.md#project-configuration-databases-and-aspnet).
+
+No cartão do domínio, **Gerenciar na Cloudflare** reúne token, segurança, cache, DNS, bloqueios, estatísticas e login por e-mail. As permissões do token estão no [README em inglês](../../README.md#managing-cloudflare-from-the-panel).
+
 ## Licença
 
 Código público e de uso gratuito sob a [XDC Source-Available License 1.0](../../LICENSE): não pode ser modificado, revendido ou redistribuído.

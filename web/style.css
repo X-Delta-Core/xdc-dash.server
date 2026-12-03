@@ -329,6 +329,14 @@ button.metric-card { text-align: left; width: 100%; font: inherit; color: inheri
 .search svg { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
 .search input { padding: 7px 10px 7px 32px; min-height: 34px; font-size: .8rem; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.cf-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.cf-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.cf-pick { align-items: flex-start; text-align: left; color: inherit; font: inherit; cursor: pointer; gap: 6px; }
+.cf-pick:hover { border-color: var(--brand); }
+.cf-score { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cf-select { display: block; width: 220px; max-width: 100%; }
+.cf-series { max-height: 320px; overflow-y: auto; }
+.cf-list { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
 .chip { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 20px; padding: 4px 11px; font-size: .75rem; font-weight: 530; display: inline-flex; align-items: center; gap: 6px; transition: all .15s; }
 .chip:hover { border-color: var(--border-strong); }
 .chip.active { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }

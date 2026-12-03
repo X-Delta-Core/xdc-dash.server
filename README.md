@@ -81,6 +81,43 @@ Email records (MX, SPF) are never touched. Turning the tunnel off puts the repla
 
 ![Domains and Cloudflare Tunnel](docs/screenshots/14-domains-tunnel.jpg)
 
+### Managing Cloudflare from the panel
+
+On the domain card, **Manage on Cloudflare** opens:
+
+| Tab | What you do there |
+|---|---|
+| **Overview** | A protection score, each weak point with a **Fix** button, and one-click profiles (recommended, everyday, under attack, developing) |
+| **Security** | HTTPS, TLS and performance settings, each explained and marked when it differs from the recommended value |
+| **Protection** | Firewall rules (block probes, protect an area, allow only some countries), a rate limit, IP and country blocks, and the latest security events with a **Block** button |
+| **Cache** | Purge, automatic purge after every deploy, and cache rules |
+| **DNS** | Create, edit and delete records |
+| **Certificates** | Edge certificates, DNSSEC and HSTS |
+| **Statistics** | 24 hours, 7 or 30 days: requests, visitors, traffic, threats, countries and response codes |
+| **Domain** | Zone status, name servers, tunnel health, registration expiry and a malicious content scan |
+| **Email login** | Cloudflare Access on private addresses |
+| **Token** | What the stored token can do and what is missing |
+
+**Domains and SSL → Create token** opens Cloudflare with the name and most permissions already selected, and lists what to add by hand. Account permissions go in a separate policy (**Add new policy → Account**).
+
+| Scope | Permission | Used for | Needed |
+|---|---|---|---|
+| Zone | Zone · Read | Finding the domain | Yes |
+| Zone | DNS · Edit | Subdomains, records, DNSSEC | Yes |
+| Account | Cloudflare Tunnel · Edit | Going online without a public IP | Yes |
+| Zone | Zone Settings · Edit | HTTPS, TLS, performance, HSTS | Optional |
+| Zone | Cache Purge · Purge | Purging the cache after a deploy | Optional |
+| Zone | Cache Rules · Edit | Cache rules | Optional |
+| Zone | Firewall Services · Edit | Blocking IPs and countries | Optional |
+| Zone | Zone WAF · Edit | Firewall rules and rate limit | Optional |
+| Zone | Analytics · Read | Statistics and security events | Optional |
+| Zone | SSL and Certificates · Edit | Certificates | Optional |
+| Account | Access: Apps and Policies · Edit | Email login on private areas | Optional |
+| Account | Registrar: Domains · Read | Domain expiry | Optional |
+| Account | URL Scanner · Edit | Scanning an address | Optional |
+
+Give the token nothing else: avoid Registrar **Admin** and Zone **Edit**, which can transfer or delete your domain. Limit it to your account and zone, give it an expiry date (the panel warns 15 days before) and paste it only in the panel. Limits of the free Cloudflare plan apply (for example 5 firewall rules and 1 rate limit).
+
 ## What it does
 
 | Area | Features |
@@ -134,6 +171,18 @@ In **Settings → Security** you choose how the panel is reached: **SSH tunnel o
 ### Guided tour
 
 The compass button opens a **complete tour**: the whole panel, every page and sub-page, and every dialog (wizards, forms, firewall, console, operation log), with an animated highlight and an explanation of each button, icon and colour. Inside any dialog a **?** button explains what you are looking at.
+
+## Project configuration, databases and ASP.NET
+
+**Variables (.env).** Every project has an **Environment** tab: add a variable, paste or upload a `.env`, generate a secret on the server, delete or replace. You can also fill it in the creation wizard, before the first deploy. The file stays on the server (`shared/.env`, mode 600, owned by the project's isolated user) and values are never sent back to the browser. Builds only receive public frontend prefixes (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`); anything with those prefixes is visible to visitors. `PORT`, `HOST`, `NODE_ENV` and `ASPNETCORE_URLS` are set by the panel.
+
+**Database.** In the same tab, **Create database** sets up MariaDB or PostgreSQL with a dedicated account and writes `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` and `ConnectionStrings__Default`. Use a prefix (`TIM_`) for a second database. **Import .sql** accepts a `.sql` or `.sql.gz` export, or a SQL file from the repository.
+
+**ASP.NET.** A repository with a `.csproj` is published with `dotnet publish` and runs as a service behind Nginx, alone or next to a frontend (`frontend/` + `backend/`). The application listens on `ASPNETCORE_URLS`, reads secrets from the environment (`ConnectionStrings__Default`) and the SDK version the project targets is installed when missing.
+
+**Projects on the same server.** **Link to another project** writes another project's address into `.env`: use the public address for anything the browser runs, and the internal `http://127.0.0.1:port` one only for requests made server-side. **Test links** checks every address and database from the server. **Server → Maintenance → Check ASP.NET** builds and runs a trial app to prove the server is ready.
+
+**Moving a live domain here.** 1. Create the project and fill in its `.env`. 2. Create the database and import the data. 3. Deploy and check it. 4. Turn on the Cloudflare Tunnel, then **Domains and SSL → Records outside the tunnel → Move to this server** for that name (**Include main domain** for the main site). The previous record is saved and can be restored. No public IP and no open ports are needed: visitors reach the server only through Cloudflare.
 
 ## Backups
 

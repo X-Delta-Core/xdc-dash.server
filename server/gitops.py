@@ -219,6 +219,10 @@ def analyze_from(names, read, paths=None):
         has = lambda *k: any(x in deps for x in k)
         build = 'npm' if 'build' in scripts else 'none'
         config = next((c for c in ('next.config.js', 'next.config.mjs', 'next.config.ts') if c in n), None)
+        # «start» que corre o próprio Node (SSR, SEO, cabeçalhos…): servir só os ficheiros compilados perderia tudo isso
+        if has('vite', 'react-scripts', '@angular/core') and re.match(r'\s*node\s', str(scripts.get('start') or '')):
+            add(id='node-own', label='Frontend com servidor Node próprio', runtime='node', build=build, confidence=95, reason='O script «start» arranca um servidor Node',
+                notes=['O build corre antes de arrancar e o servidor escuta em process.env.PORT (127.0.0.1).'])
         if has('next') and config and re.search(r'output\s*:\s*[\'"]export[\'"]', read(config) or ''):
             add(id='next-export', label='Next.js (exportação estática)', runtime='static', build='npm', public_dir='out', confidence=95, reason='«output: export» na configuração do Next')
         elif has('next'):

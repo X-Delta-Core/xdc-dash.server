@@ -41,6 +41,7 @@ Object.assign(ServerTabs, {
       + (d.privileged ? '' : H.notice('O painel não corre com privilégios de administrador: só consegue mostrar o espaço, não limpar.', 'warning', 'lock'))
       + `<div class="clean-rows">${d.items.map(Maint.row).join('')}</div></section>`
       + `<section class="panel"><div class="panel-head"><div><h2>Pastas que mais ocupam</h2><p>Onde o espaço está a ir (/var, /srv, /opt, /home, /usr, /root)</p></div></div><div class="panel-body">${d.top.length ? `<div class="kv-list">${d.top.map(t => `<div><span class="mono">${esc(t.path)}</span><strong>${fmt.bytes(t.size)}</strong></div>`).join('')}</div>` : '<p class="muted">A calcular… volta a abrir esta página dentro de instantes.</p>'}</div></section>`
+      + `<section class="panel"><div class="panel-head"><div><h2>ASP.NET</h2><p>Instala o SDK .NET 10 se faltar, publica uma aplicação de ensaio, arranca-a e confirma que responde. No fim apaga o ensaio.</p></div>${H.btn('Verificar ASP.NET', 'dotnet-check', 'zap', 'sm')}</div></section>`
       + `<section class="panel restart-card">${H.tile('power', 'warn', 'lg')}<div class="restart-text"><h2>Reiniciar ou desligar o servidor</h2><p>Aplica atualizações do kernel e liberta memória. Os sites e serviços voltam sozinhos quando o sistema arranca, normalmente em 1 a 3 minutos.</p><ul class="restart-facts"><li>${icon('lock')}Pede a tua palavra-passe</li><li>${icon('clock')}Podes cancelar nos 5 segundos antes</li><li>${icon('activity')}O painel espera e volta sozinho</li></ul></div><div class="restart-actions">${H.btn('Reiniciar…', 'power-open', 'power', 'danger')}</div></section>`;
   },
 
@@ -145,4 +146,8 @@ Object.assign(ACTIONS, {
   'uptime-del': el => operation({ title: 'Apagar monitor', danger: true, icon: 'trash', confirmLabel: 'Apagar', message: `<strong>${esc(el.dataset.name)}</strong> deixa de ser vigiado.`, request: () => api('/ops/uptime/' + el.dataset.id, { method: 'DELETE' }), success: 'Monitor apagado.' }),
   'uptime-check': async el => { const r = await post(`/ops/uptime/${el.dataset.id}/check`); UI.toast(r.ok ? `Online · ${r.latency} ms` : `Sem resposta: ${r.detail}`, { type: r.ok ? 'success' : 'error' }); },
   'uptime-sites': async () => { for (const s of App.ctx.state.extra.suggestions.filter(s => !App.ctx.state.extra.monitors.some(m => m.target === s.url))) await post('/ops/uptime', { name: s.name, kind: 'http', target: s.url, interval: 2, enabled: true }); App.ctx.state.extra = await ServerLoad.uptime(); App.rerender(); UI.toast('Sites adicionados ao monitor.', { type: 'success' }); },
+});
+
+Object.assign(ACTIONS, {
+  'dotnet-check': () => operation({ title: 'Verificar ASP.NET', icon: 'zap', confirmLabel: 'Verificar', message: 'Pode descarregar o SDK .NET da Microsoft (cerca de 220 MB) e demorar alguns minutos.', request: () => post('/runtimes/dotnet/check') }),
 });

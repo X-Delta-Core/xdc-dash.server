@@ -6,6 +6,45 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.6 · 2026-12-03
+
+**Gestão na Cloudflare** (Domínios e SSL → **Gerir na Cloudflare**)
+- **Resumo:** pontuação da proteção com correções e perfis de um clique (recomendado, dia a dia, sob ataque, a programar).
+- **Segurança:** definições de HTTPS, TLS e desempenho, explicadas e comparadas com o recomendado.
+- **Proteção:** regras WAF (bloquear sondagens, proteger uma área, só alguns países, avançada), limite de pedidos, bloqueios de IP, país e ASN, e eventos de segurança com bloqueio de IP num clique.
+- **Cache:** limpar tudo ou endereços soltos, limpeza automática depois de publicar, regras de cache.
+- **DNS:** criar, editar e apagar registos; endereços privados com proxy são recusados e o registo do túnel fica protegido.
+- **Certificados:** certificados na Cloudflare, DNSSEC (com o registo DS para copiar) e HSTS.
+- **Estatísticas:** 24 horas, 7 ou 30 dias, com países, códigos de resposta e tipos de conteúdo.
+- **Domínio:** estado da zona, nameservers, saúde do túnel, validade do registo e análise de endereços.
+- **Login por email:** Cloudflare Access em endereços privados.
+- **Token:** **Criar token** abre a Cloudflare com a maior parte das permissões marcadas; o separador Token mostra o que falta e o que podes desmarcar com segurança.
+
+**Projetos a falar uns com os outros**
+- **Ambiente → Ligar a outro projeto** escreve no `.env` o endereço interno ou público de outro projeto.
+- **Testar ligações** pede, a partir do servidor, cada endereço do `.env` e entra em cada base ligada, sem mostrar valores.
+
+**Servidor → Manutenção → Verificar ASP.NET** instala o SDK se faltar, publica uma aplicação de ensaio, arranca-a e faz-lhe um pedido.
+
+> **Depois de atualizar:** um frontend com servidor Node próprio (script `start` que corre `node`) publicado antes como site estático muda-se no projeto: **Definições → Editar → Tipo → Node.js** e depois **Publicar**.
+
+**Variáveis de ambiente (.env) em todos os projetos**
+- Adicionar ou alterar uma variável, colar ou carregar um `.env`, gerar um segredo no servidor, apagar ou substituir tudo, em sites e APIs, **também antes da primeira publicação** e no assistente de criação.
+- O ficheiro fica no servidor (`shared/.env`, permissões 600, do utilizador isolado do projeto). O painel só devolve os nomes ao navegador.
+- Os builds de frontend recebem apenas os prefixos públicos (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`).
+
+**Uma base de dados por projeto**
+- **Criar base de dados** instala MariaDB ou PostgreSQL se faltar, cria a base com uma conta que só a ela chega e escreve `DB_*`, `DATABASE_URL` e `ConnectionStrings__Default` no `.env`. Um prefixo como `TIM_` liga uma segunda base.
+- **Importar** um `.sql` ou `.sql.gz` (por exemplo uma exportação do phpMyAdmin) ou um ficheiro SQL do repositório. As linhas que mudam de base são ignoradas e a importação corre com a conta limitada do projeto.
+
+**Aplicações e runtimes**
+- Frontends com servidor Node próprio são detetados como Node.js; projetos existentes podem alternar entre estático e Node.js.
+- **ASP.NET em Debian:** quando a distribuição não tem o pacote do SDK .NET, é instalado o SDK oficial da Microsoft com a soma SHA-512 verificada.
+
+**Cloudflare Tunnel**
+- As aplicações veem o IP real do visitante e o `www` chega ao site principal.
+- **Registos fora do túnel:** passa para este servidor um nome que ainda aponte para outro lado (como `api`) quando o projeto já estiver publicado aqui, e repõe o registo anterior quando quiseres.
+
 ## 0.8.5 · 2026-12-03
 
 > **Servidores sem IP público:** abre **Domínios e SSL**, atualiza o token da Cloudflare com **Conta · Cloudflare Tunnel · Editar** e carrega em **Ativar túnel**.

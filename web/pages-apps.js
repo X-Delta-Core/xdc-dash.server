@@ -119,6 +119,111 @@ Object.assign(ACTIONS, {
   'site-unshare': el => operation({ title: 'Desligar o link público', icon: 'close', confirmLabel: 'Desligar', message: 'O endereço temporário deixa de funcionar.', request: () => api('/tunnel/quick/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' }), success: 'Link desligado.' }),
 });
 
+/* ---------------- variáveis de ambiente e base de dados do projeto ---------------- */
+const restartField = { name: 'restart', label: 'Reiniciar o projeto para carregar já', type: 'switch', value: true };
+async function saveEnv(id, body) {
+  const r = await post(`/sites/${encodeURIComponent(id)}/environment`, { mode: 'merge', ...body });
+  if (r.job_id) Jobs.track(r.job_id, 'Variáveis de ' + id);
+  UI.toast(r.skipped?.length ? `Ignoradas por serem geridas pelo painel: ${r.skipped.join(', ')}` : 'Guardadas no servidor.', { type: 'success', title: 'Variáveis guardadas' });
+  App.rerender();
+}
+
+const EnvForms = {
+  add: id => UI.form({ title: 'Adicionar variável', eyebrow: id, icon: 'key', submitLabel: 'Guardar',
+    fields: [{ name: 'name', label: 'Nome', required: true, mono: true, pattern: '[A-Za-z_][A-Za-z0-9_]*', patternMessage: 'Letras, números e _.' },
+      { name: 'value', label: 'Valor', type: 'password', required: true, wide: true, mono: true, trim: false, help: 'Se o nome já existir, o valor é substituído.' }, restartField],
+    onSubmit: v => saveEnv(id, { values: { [v.name]: v.value }, restart: !!v.restart }) }),
+  paste: id => UI.form({ title: 'Colar ou carregar .env', eyebrow: id, icon: 'upload', size: 'lg', submitLabel: 'Juntar variáveis',
+    intro: H.notice('As variáveis são juntas às que já existem. <code>PORT</code>, <code>HOST</code>, <code>NODE_ENV</code>: são do painel e são ignoradas.'),
+    fields: [{ type: 'html', name: 'pick', html: `<label class="button sm">${icon('file')}Escolher ficheiro .env<input type="file" hidden data-env-file></label>` },
+      { name: 'dotenv', label: 'Conteúdo do .env', type: 'textarea', rows: 12, wide: true, required: true, trim: false, mono: true, placeholder: 'APP_ORIGIN=https://exemplo.pt\nDATA_ENCRYPTION_KEY=…' }, restartField],
+    onSubmit: v => saveEnv(id, { dotenv: v.dotenv, restart: !!v.restart }) }),
+  generate: id => UI.form({ title: 'Gerar segredo no servidor', eyebrow: id, icon: 'key', submitLabel: 'Gerar',
+    intro: H.notice('O valor é criado no servidor e nunca é mostrado. Se estás a migrar dados já cifrados, não geres: cola a chave que usavas.', 'warning'),
+    fields: [{ name: 'name', label: 'Nome', required: true, mono: true, placeholder: 'DATA_ENCRYPTION_KEY', pattern: '[A-Za-z_][A-Za-z0-9_]*', patternMessage: 'Letras, números e _.' },
+      { name: 'kind', label: 'Formato', type: 'select', options: [{ value: 'hex32', label: '64 caracteres hexadecimais (32 bytes)' }, { value: 'base64', label: 'Texto longo aleatório' }, { value: 'password', label: 'Palavra-passe' }] }, restartField],
+    onSubmit: v => saveEnv(id, { generate: { [v.name]: v.kind }, restart: !!v.restart }) }),
+};
+
+const ProjectLinks = {
+  async connect(id) {
+    const { projects } = await api(`/sites/${encodeURIComponent(id)}/neighbors`, { force: true });
+    const options = projects.flatMap(p => [p.internal ? { value: p.internal, label: `${p.name} · ${I18n.t('interno')} (${p.internal})` } : null, p.public ? { value: p.public, label: `${p.name} · ${I18n.t('público')} (${p.public})` } : null].filter(Boolean));
+    if (!options.length) { UI.toast('Ainda não há outro projeto a que ligar.', { type: 'info' }); return; }
+    UI.form({ title: 'Ligar a outro projeto', eyebrow: id, icon: 'link', size: 'lg', submitLabel: 'Guardar ligação',
+      intro: H.notice('<strong>Público</strong> para tudo o que corre no navegador (e para redirecionamentos). <strong>Interno</strong> só para pedidos feitos pelo próprio servidor do projeto: é mais rápido e não sai da máquina, mas o navegador não o consegue abrir.'),
+      fields: [{ name: 'value', label: 'Destino', type: 'select', wide: true, options },
+        { name: 'name', label: 'Nome da variável', required: true, mono: true, wide: true, placeholder: 'API_INTERNAL_URL', pattern: '[A-Za-z_][A-Za-z0-9_]*', patternMessage: 'Letras, números e _.', help: 'Usa o nome que o teu código lê, por exemplo REACT_APP_API_URL (público) ou API_INTERNAL_URL (interno).' }, restartField],
+      onSubmit: v => saveEnv(id, { values: { [v.name]: v.value }, restart: !!v.restart }) });
+  },
+  async check(id) {
+    const handle = UI.dialog({ title: 'Testar ligações', eyebrow: id, icon: 'activity', size: 'lg', body: '<div class="typing"><i></i><i></i><i></i></div>', footer: '<span class="left"></span><button type="button" class="button" data-close>Fechar</button>' });
+    try {
+      const { results } = await post(`/sites/${encodeURIComponent(id)}/check-links`);
+      handle.setBody(`<div class="stack">${H.notice('Os pedidos saem do próprio servidor, para cada endereço do .env e para cada base de dados ligada. Os valores não são mostrados.')}${results.map(r => `<div class="row wrap">${badge(r.ok ? 'ok' : 'bad', r.ok ? 'Responde' : 'Falhou')}<div class="grow2"><strong class="mono">${esc(I18n.t(r.name))}</strong><br><small class="muted"><span class="mono">${esc(r.target)}</span> · <span>${esc(r.detail)}</span></small></div></div>`).join('') || '<p class="muted">Não há endereços nem bases de dados para testar.</p>'}</div>`);
+    } catch (e) { handle.setBody(H.notice(esc(e.message), 'warning')); }
+  },
+};
+
+document.addEventListener('change', async e => {
+  const input = e.target.closest?.('[data-env-file]');
+  if (!input || !input.files[0]) return;
+  if (input.files[0].size > 200000) { UI.toast('O ficheiro é demasiado grande para um .env.', { type: 'error' }); return; }
+  const area = input.closest('form')?.querySelector('textarea[name="dotenv"]');
+  if (area) { area.value = await input.files[0].text(); area.dispatchEvent(new Event('input', { bubbles: true })); }
+});
+
+const ProjectDb = {
+  async panel(s) {
+    const d = await api('/projectdb/' + encodeURIComponent(s.id), { force: true }).catch(() => null);
+    if (!d) return '';
+    const id = `data-id="${esc(s.id)}"`;
+    const rows = d.links.map(l => `<div class="row wrap"><div class="grow2"><strong class="mono">${esc(l.name)}</strong><br><small class="muted">${l.engine === 'postgresql' ? 'PostgreSQL' : 'MariaDB'} · variáveis ${esc(l.prefix)}DB_*</small></div>${H.btn('Importar .sql', 'db-import', 'upload', 'sm', `${id} data-prefix="${esc(l.prefix)}"`)}${d.files.length ? H.btn('Importar do repositório', 'db-import-repo', 'download', 'sm', `${id} data-prefix="${esc(l.prefix)}"`) : ''}</div>`).join('');
+    return `<section class="panel"><div class="panel-head"><div><h2>Base de dados do projeto</h2><p>O painel cria a base e uma conta só dela, e escreve a ligação no .env. A palavra-passe é gerada no servidor.</p></div>${H.btn('Criar base de dados', 'db-project', 'database', 'primary sm', id)}</div><div class="panel-body stack">${rows || '<p class="muted">Sem base de dados ligada.</p>'}</div></section>`;
+  },
+  create(id) {
+    const name = id.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 30);
+    UI.form({ title: 'Criar base de dados', eyebrow: id, icon: 'database', submitLabel: 'Criar', values: { name },
+      fields: [{ name: 'engine', label: 'Motor', type: 'select', options: [{ value: 'mariadb', label: 'MariaDB (compatível com MySQL)' }, { value: 'postgresql', label: 'PostgreSQL' }] },
+        { name: 'name', label: 'Nome da base', required: true, mono: true, pattern: '[a-z][a-z0-9_]{1,30}', patternMessage: 'Minúsculas, números e _.' },
+        { name: 'prefix', label: 'Prefixo das variáveis (opcional)', mono: true, placeholder: 'TIM_', pattern: '([A-Z][A-Z0-9]{0,20}_)?', patternMessage: 'Maiúsculas terminadas em _.', help: 'Vazio: DB_HOST, DB_NAME… Para uma segunda base usa, por exemplo, TIM_.' },
+        { name: 'overwrite', label: 'Substituir a ligação que já esteja no .env', type: 'switch', value: false }],
+      async onSubmit(v) { const r = await post('/projectdb/' + encodeURIComponent(id), { engine: v.engine, name: v.name, prefix: v.prefix || '', overwrite: !!v.overwrite }); Jobs.track(r.job_id, 'Base de dados de ' + id); Jobs.open(r.job_id); App.refreshSoon(); } });
+  },
+  upload(id, prefix) {
+    UI.form({ title: 'Importar ficheiro SQL', eyebrow: id, icon: 'upload', submitLabel: 'Importar',
+      intro: H.notice('Aceita <code>.sql</code> ou <code>.sql.gz</code>, por exemplo a exportação do phpMyAdmin. Corre só dentro da base deste projeto e para no primeiro erro.'),
+      fields: [{ type: 'html', name: 'pick', html: `<label class="field wide"><span>Ficheiro</span><input type="file" accept=".sql,.gz" data-sql-file required></label>` }],
+      async onSubmit(v, handle) {
+        const file = (handle?.el || document).querySelector('[data-sql-file]')?.files[0];
+        if (!file) throw Error('Escolhe um ficheiro .sql.');
+        const response = await fetch(`/api/projectdb/${encodeURIComponent(id)}/import?prefix=${encodeURIComponent(prefix)}`, { method: 'PUT', body: file, headers: { 'X-CSRF-Token': Net.csrf } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw Error(data.detail || 'Não foi possível enviar o ficheiro.');
+        Jobs.track(data.job_id, 'Importação de ' + id); Jobs.open(data.job_id);
+      } });
+  },
+  async repository(id, prefix) {
+    const d = await api('/projectdb/' + encodeURIComponent(id), { force: true });
+    UI.form({ title: 'Importar do repositório', eyebrow: id, icon: 'download', submitLabel: 'Importar',
+      intro: H.notice('Corre um ficheiro SQL que vem no código (o esquema, por exemplo) na base deste projeto.'),
+      fields: [{ name: 'file', label: 'Ficheiro', type: 'select', options: d.files.map(f => ({ value: f, label: f })) }],
+      async onSubmit(v) { const r = await post(`/projectdb/${encodeURIComponent(id)}/import-repository`, { file: v.file, prefix }); Jobs.track(r.job_id, 'Importação de ' + id); Jobs.open(r.job_id); } });
+  },
+};
+
+Object.assign(ACTIONS, {
+  'env-add': el => EnvForms.add(el.dataset.id),
+  'env-link': el => ProjectLinks.connect(el.dataset.id),
+  'env-check': el => ProjectLinks.check(el.dataset.id),
+  'env-paste': el => EnvForms.paste(el.dataset.id),
+  'env-generate': el => EnvForms.generate(el.dataset.id),
+  'env-remove': el => operation({ title: 'Apagar variável', icon: 'trash', danger: true, confirmLabel: 'Apagar', message: `Apagar <code>${esc(el.dataset.name)}</code> do .env e reiniciar o projeto.`, request: () => post(`/sites/${encodeURIComponent(el.dataset.id)}/environment`, { mode: 'merge', remove: [el.dataset.name], restart: true }), success: 'Variável apagada.' }),
+  'db-project': el => ProjectDb.create(el.dataset.id),
+  'db-import': el => ProjectDb.upload(el.dataset.id, el.dataset.prefix),
+  'db-import-repo': el => ProjectDb.repository(el.dataset.id, el.dataset.prefix),
+});
+
 const SiteDetail = {
   async render(ctx) {
     const data = await api('/sites/' + encodeURIComponent(ctx.id), { force: true });
@@ -196,9 +301,13 @@ const SiteTabs = {
     return `<section class="panel pad stack"><div><h2>Ficheiros partilhados</h2><p class="muted">Pasta <code>shared</code> do projeto: persiste entre releases (uploads, configuração, dados). O código publicado vem sempre do GitHub.</p></div><div id="fm-root"></div></section>`;
   },
   async ambiente(s) {
-    if (s.runtime === 'static') return `<section class="panel">${H.empty('Sem variáveis de ambiente', 'Sites estáticos não executam código no servidor.', 'key')}</section>`;
     const env = await api(`/sites/${s.id}/environment`, { force: true }).catch(e => ({ keys: [], error: e.message }));
-    return `<section class="panel"><div class="panel-head"><div><h2>Variáveis de ambiente</h2><p>Guardadas em <code>shared/.env</code> com permissões 600. Os valores nunca são enviados ao navegador.</p></div>${H.btn('Substituir conjunto', 'environment', 'edit', 'primary sm', `data-id="${esc(s.id)}"`)}</div><div class="panel-body">${env.error ? H.notice(esc(env.error), 'warning') : env.keys.length ? `<div class="g-auto">${env.keys.map(k => `<div class="svc-tile">${icon('key')}<span><strong class="mono">${esc(k)}</strong><small>••••••••</small></span></div>`).join('')}</div>` : H.empty('Nenhuma variável', 'Define DATABASE_URL, chaves de API e outros segredos.', 'key')}</div></section>`;
+    const id = `data-id="${esc(s.id)}"`;
+    const keys = env.keys.length ? `<div class="g-auto">${env.keys.map(k => `<div class="svc-tile">${icon('key')}<span><strong class="mono">${esc(k)}</strong><small>••••••••</small></span><button type="button" class="icon-button sm danger" data-action="env-remove" ${id} data-name="${esc(k)}" aria-label="Apagar ${esc(k)}">${icon('trash')}</button></div>`).join('')}</div>` : H.empty('Nenhuma variável', 'Define DATABASE_URL, chaves de API e outros segredos.', 'key');
+    const buttons = H.btn('Adicionar', 'env-add', 'plus', 'primary sm', id) + H.btn('Ligar a outro projeto', 'env-link', 'link', 'sm', id) + H.btn('Testar ligações', 'env-check', 'activity', 'sm', id) + H.btn('Colar ou carregar .env', 'env-paste', 'upload', 'sm', id) + H.btn('Gerar segredo', 'env-generate', 'key', 'sm', id) + H.btn('Substituir tudo', 'environment', 'edit', 'sm', id);
+    const hint = s.runtime === 'static' ? H.notice('Num site estático não há processo no servidor: só as variáveis <code>VITE_</code>, <code>REACT_APP_</code> e <code>PUBLIC_</code> entram no build, e ficam visíveis no navegador. Nunca metas segredos nelas.', 'warning') : '';
+    const panel = `<section class="panel"><div class="panel-head"><div><h2>Variáveis de ambiente (.env)</h2><p>Ficam só no servidor, em <code>shared/.env</code> com permissões 600, legíveis apenas por este projeto. Os valores nunca são enviados ao navegador nem vão para o GitHub.</p></div><div class="row wrap">${buttons}</div></div><div class="panel-body stack">${env.error ? H.notice(esc(env.error), 'warning') : hint + keys}</div></section>`;
+    return s.runtime === 'static' ? panel : panel + await ProjectDb.panel(s);
   },
   async logs(s, data, ctx) {
     const hasProcess = ['node', 'python', 'app'].includes(s.runtime);

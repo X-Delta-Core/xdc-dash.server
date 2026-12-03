@@ -89,6 +89,43 @@ Os registos de email (MX, SPF) nunca são alterados. Desativar o túnel repõe o
 
 ![Domínios e Cloudflare Tunnel](../screenshots/14-domains-tunnel.jpg)
 
+### Gerir a Cloudflare pelo painel
+
+No cartão do domínio, **Gerir na Cloudflare** abre:
+
+| Separador | O que fazes lá |
+|---|---|
+| **Resumo** | Pontuação da proteção, cada ponto fraco com um botão **Corrigir**, e perfis de um clique (recomendado, dia a dia, sob ataque, a programar) |
+| **Segurança** | Definições de HTTPS, TLS e desempenho, explicadas e assinaladas quando fogem do recomendado |
+| **Proteção** | Regras de firewall (bloquear sondagens, proteger uma área, só alguns países), limite de pedidos, bloqueios de IP e país, e os últimos eventos de segurança com botão **Bloquear** |
+| **Cache** | Limpar, limpeza automática depois de publicar e regras de cache |
+| **DNS** | Criar, editar e apagar registos |
+| **Certificados** | Certificados na Cloudflare, DNSSEC e HSTS |
+| **Estatísticas** | 24 horas, 7 ou 30 dias: pedidos, visitantes, tráfego, ameaças, países e códigos de resposta |
+| **Domínio** | Estado da zona, nameservers, saúde do túnel, validade do registo e análise de conteúdo malicioso |
+| **Login por email** | Cloudflare Access em endereços privados |
+| **Token** | O que o token guardado consegue fazer e o que falta |
+
+**Domínios e SSL → Criar token** abre a Cloudflare com o nome e a maior parte das permissões já marcadas e lista o que juntar à mão. As permissões de conta ficam numa política à parte (**Adicionar nova política → Conta**).
+
+| Âmbito | Permissão | Para quê | Necessária |
+|---|---|---|---|
+| Zona | Zona · Ler | Encontrar o domínio | Sim |
+| Zona | DNS · Editar | Subdomínios, registos, DNSSEC | Sim |
+| Conta | Cloudflare Tunnel · Editar | Ficar online sem IP público | Sim |
+| Zona | Configurações da zona · Editar | HTTPS, TLS, desempenho, HSTS | Opcional |
+| Zona | Limpeza do cache · Limpar | Limpar o cache depois de publicar | Opcional |
+| Zona | Cache Rules · Editar | Regras de cache | Opcional |
+| Zona | Serviços de firewall · Editar | Bloquear IPs e países | Opcional |
+| Zona | WAF da zona · Editar | Regras de firewall e limite de pedidos | Opcional |
+| Zona | Análise · Ler | Estatísticas e eventos de segurança | Opcional |
+| Zona | SSL e certificados · Editar | Certificados | Opcional |
+| Conta | Access: Apps and Policies · Editar | Login por email em áreas privadas | Opcional |
+| Conta | Registrar: Domains · Ler | Validade do domínio | Opcional |
+| Conta | URL Scanner · Editar | Analisar um endereço | Opcional |
+
+Não dês mais nada ao token: evita Registrar **Administrador** e Zona **Editar**, que permitem transferir ou apagar o domínio. Limita-o à tua conta e ao domínio, dá-lhe data de fim (o painel avisa 15 dias antes) e cola-o apenas no painel. Aplicam-se os limites do plano gratuito da Cloudflare (por exemplo 5 regras de firewall e 1 limite de pedidos).
+
 ## O que faz
 
 | Área | Funcionalidades |
@@ -152,6 +189,18 @@ Um terminal completo no navegador (cores, `vim`, `htop`, histórico), com **copi
 O botão da bússola no topo abre um **tour completo**: o painel inteiro, cada página e subpágina e cada janela (assistentes, formulários, firewall, consola, log de operações), com destaque animado e explicação de cada botão, ícone e cor. Dentro de qualquer janela há um botão **?** que explica o que estás a ver.
 
 ![Tour guiado](../screenshots/12-tour.jpg)
+
+## Configuração do projeto, bases de dados e ASP.NET
+
+**Variáveis (.env).** Cada projeto tem o separador **Ambiente**: adicionar uma variável, colar ou carregar um `.env`, gerar um segredo no servidor, apagar ou substituir. Também podes preenchê-lo no assistente de criação, antes da primeira publicação. O ficheiro fica no servidor (`shared/.env`, permissões 600, do utilizador isolado do projeto) e os valores nunca voltam ao navegador. Os builds só recebem os prefixos públicos de frontend (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`); tudo o que tenha esses prefixos é visível aos visitantes. `PORT`, `HOST`, `NODE_ENV` e `ASPNETCORE_URLS` são definidas pelo painel.
+
+**Base de dados.** No mesmo separador, **Criar base de dados** prepara MariaDB ou PostgreSQL com uma conta própria e escreve `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` e `ConnectionStrings__Default`. Usa um prefixo (`TIM_`) para uma segunda base. **Importar .sql** aceita uma exportação `.sql` ou `.sql.gz`, ou um ficheiro SQL do repositório.
+
+**ASP.NET.** Um repositório com um `.csproj` é publicado com `dotnet publish` e corre como serviço atrás do Nginx, sozinho ou ao lado de um frontend (`frontend/` + `backend/`). A aplicação escuta em `ASPNETCORE_URLS`, lê os segredos do ambiente (`ConnectionStrings__Default`) e a versão do SDK que o projeto pede é instalada se faltar.
+
+**Passar um domínio que já está online para aqui.** 1. Cria o projeto e preenche o `.env`. 2. Cria a base de dados e importa os dados. 3. Publica e confirma. 4. Ativa o Cloudflare Tunnel e depois **Domínios e SSL → Registos fora do túnel → Passar para este servidor** nesse nome (**Incluir domínio principal** para o site principal). O registo anterior fica guardado e pode ser reposto. Não é preciso IP público nem portas abertas: os visitantes só chegam ao servidor através da Cloudflare.
+
+**Projetos no mesmo servidor.** **Ligar a outro projeto** escreve no `.env` o endereço de outro projeto: usa o público para tudo o que corre no navegador e o interno `http://127.0.0.1:porta` só para pedidos feitos no servidor. **Testar ligações** verifica cada endereço e base a partir do servidor. **Servidor → Manutenção → Verificar ASP.NET** compila e arranca uma aplicação de ensaio para provar que o servidor está pronto.
 
 ## Cópias de segurança
 
