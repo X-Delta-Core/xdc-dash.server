@@ -102,7 +102,7 @@ def collect(hardware=None, temperatures=None):
 
     attempt('proxies', lambda: list(dict.fromkeys(p['label'] for p in discovery.snapshot()['proxies'] if p.get('running'))))
     try:
-        fw = features.firewall()
+        fw = features.firewall_view()
         facts.update(firewall=fw['engine'], firewall_active=fw['active'])
     except Exception:
         facts.update(firewall=None, firewall_active=False)

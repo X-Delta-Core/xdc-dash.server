@@ -3,18 +3,19 @@
 /* Cópias de segurança: destinos (outro disco e nuvem, em simultâneo), agenda, restauro e chave de recuperação. */
 
 const BACKUP_KINDS = {
-  local: ['Outro disco', 'database', 'Disco USB, segundo disco ou partilha montada'],
-  drive: ['Google Drive', 'globe', 'A tua conta Google'],
-  dropbox: ['Dropbox', 'globe', 'A tua conta Dropbox'],
-  onedrive: ['OneDrive', 'globe', 'Microsoft 365 ou pessoal'],
-  box: ['Box', 'globe', 'A tua conta Box'],
-  mega: ['MEGA', 'globe', 'Com o email e a palavra-passe MEGA'],
-  s3: ['Amazon S3 e compatíveis', 'layers', 'AWS, Cloudflare R2, Wasabi, MinIO…'],
-  b2: ['Backblaze B2', 'layers', 'Armazenamento de baixo custo'],
-  webdav: ['Nextcloud / WebDAV', 'globe', 'Nextcloud, ownCloud ou outro WebDAV'],
-  sftp: ['Outro servidor (SFTP)', 'server', 'Por SSH, com palavra-passe ou chave'],
-  custom: ['Outro serviço', 'settings', 'Qualquer serviço suportado pelo rclone'],
+  local: ['Outro disco', 'database', 'Disco USB, segundo disco ou partilha montada', 'local'],
+  drive: ['Google Drive', 'globe', 'A tua conta Google', 'cloud'],
+  dropbox: ['Dropbox', 'globe', 'A tua conta Dropbox', 'cloud'],
+  onedrive: ['OneDrive', 'globe', 'Microsoft 365 ou pessoal', 'cloud'],
+  box: ['Box', 'globe', 'A tua conta Box', 'cloud'],
+  mega: ['MEGA', 'globe', 'Com o email e a palavra-passe MEGA', 'cloud'],
+  s3: ['Amazon S3 e compatíveis', 'layers', 'AWS, Cloudflare R2, Wasabi, MinIO…', 'cloud'],
+  b2: ['Backblaze B2', 'layers', 'Armazenamento de baixo custo', 'cloud'],
+  webdav: ['Nextcloud / WebDAV', 'globe', 'Nextcloud, ownCloud ou outro WebDAV', 'remote'],
+  sftp: ['Outro servidor (SFTP)', 'server', 'Por SSH, com palavra-passe ou chave', 'remote'],
+  custom: ['Outro serviço', 'settings', 'Qualquer serviço suportado pelo rclone', 'cloud'],
 };
+const BK_CATEGORIES = { local: ['Local', 'database', 'Um disco neste servidor: USB, segundo disco ou partilha montada. O mais rápido.'], remote: ['Servidor remoto', 'server', 'Outro servidor teu, por SFTP ou WebDAV (Nextcloud). Fora deste servidor.'], cloud: ['Nuvem', 'globe', 'Google Drive, Dropbox, OneDrive, S3, Backblaze, MEGA… Sobrevive a qualquer avaria.'] };
 const WEEKDAYS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
 
 const authorizeSteps = (kind, name) => `<ol class="steps-list"><li>No <strong>teu computador</strong>, instala o rclone (<a href="https://rclone.org/downloads/" target="_blank" rel="noopener">rclone.org/downloads</a>).</li><li>Abre um terminal e corre <code>rclone authorize "${kind}"</code>.</li><li>O navegador abre: entra na tua conta ${name} e autoriza.</li><li>Copia o bloco que começa por <code>{"access_token"</code> e cola-o abaixo.</li></ol>`;
@@ -242,34 +243,110 @@ function connectDestination(kind) {
   else connectKeys(kind);
 }
 
+const BK_SOURCES = [['databases', 'Bases de dados', 'database'], ['panel', 'Painel', 'settings'], ['sites', 'Sites e stacks', 'globe'], ['web', 'Nginx e certificados', 'lock'], ['volumes', 'Volumes Docker', 'box']];
+const bkWhen = t => t.every === 'hours' ? `De ${t.hours} em ${t.hours} horas` : t.every === 'hourly' ? 'De hora a hora' : t.every === 'weekly' ? `${WEEKDAYS[t.weekday]}, às ${t.at}` : t.every === 'monthly' ? `No dia ${t.day} de cada mês, às ${t.at}` : `Todos os dias às ${t.at}`;
+const bkWhat = t => [...BK_SOURCES.filter(([k]) => t.include[k]).map(([, l]) => l), ...(t.include.paths?.length ? [`${t.include.paths.length} pasta(s)`] : [])];
+
 function backupHero(data) {
-  const s = data.status, none = !data.destinations.length;
-  const [tone, ico, title] = data.running ? ['info', 'refresh', 'Cópia em curso…'] : s.failed ? ['bad', 'x-circle', 'A última cópia falhou'] : s.overdue ? ['warn', 'warning', 'Há cópias em atraso'] : none ? ['warn', 'warning', 'O servidor ainda não está protegido'] : !data.plan.enabled ? ['warn', 'warning', 'As cópias automáticas estão desligadas'] : s.last ? ['ok', 'shield-check', 'Servidor protegido'] : ['info', 'shield', 'Pronto: a primeira cópia está agendada'];
-  const facts = [s.last ? `Última cópia ${fmt.ago(s.last)}` : 'Ainda sem cópias', data.plan.enabled && s.next ? `Próxima ${fmt.date(s.next)}` : '', `${data.destinations.filter(d => d.enabled).length} destino(s) ativo(s)`].filter(Boolean);
-  return `<section class="panel backup-hero">${H.tile(ico, tone)}<div class="grow2"><h2>${title}</h2><p class="muted">${facts.map(esc).join(' · ')}</p></div>${data.tools.restic && !none ? H.btn('Fazer cópia agora', 'bk-run', 'play', 'primary', data.running ? 'disabled' : '') : ''}</section>`
+  const s = data.status, none = !data.destinations.length, noTasks = !data.tasks.length;
+  const [tone, ico, title] = data.running ? ['info', 'refresh', 'Cópia em curso…'] : s.failed ? ['bad', 'x-circle', 'A última cópia falhou'] : s.overdue ? ['warn', 'warning', 'Há cópias em atraso'] : none ? ['warn', 'warning', 'O servidor ainda não está protegido'] : noTasks ? ['warn', 'warning', 'Falta criar uma tarefa de cópia'] : !s.active_tasks ? ['warn', 'warning', 'Todas as tarefas estão em pausa'] : s.last ? ['ok', 'shield-check', 'Servidor protegido'] : ['info', 'shield', 'Pronto: a primeira cópia está agendada'];
+  const facts = [s.last ? `Última cópia ${fmt.ago(s.last)}` : 'Ainda sem cópias', s.next ? `Próxima ${fmt.date(s.next)}` : '', `${s.active_tasks} tarefa(s) ativa(s)`, `${data.destinations.filter(d => d.enabled).length} destino(s)`].filter(Boolean);
+  return `<section class="panel backup-hero">${H.tile(ico, tone)}<div class="grow2"><h2>${title}</h2><p class="muted">${facts.map(esc).join(' · ')}</p></div>${data.tools.restic && s.active_tasks ? H.btn('Executar todas agora', 'bk-run', 'play', 'primary', data.running ? 'disabled' : '') : ''}</section>`
     + (s.local_only ? H.notice('Todas as cópias ficam no mesmo disco do servidor. Junta outro disco ou uma conta de nuvem para sobreviver a uma avaria.', 'warning') : '');
 }
 
-function destinationCard(d) {
-  const [kind, ico] = BACKUP_KINDS[d.kind] || BACKUP_KINDS.custom, last = d.last;
+function destinationCard(d, data) {
+  const [kind, ico] = BACKUP_KINDS[d.kind] || BACKUP_KINDS.custom, last = d.last, cat = BK_CATEGORIES[d.category] || BK_CATEGORIES.cloud;
   const state = !d.enabled ? badge('mute', 'Em pausa') : !last ? badge('info', 'Sem cópias') : last.ok ? badge('ok', 'Em dia') : badge('bad', 'Falhou');
-  return `<article class="dest-card"><header>${H.tile(ico, last && !last.ok ? 'bad' : 'info', 'sm')}<div class="grow2"><strong translate="no">${esc(d.name)}</strong><small>${esc(kind)}</small></div>${state}</header>`
+  const users = (d.used_by || []).map(id => data.tasks.find(t => t.id === id)?.name).filter(Boolean);
+  return `<article class="dest-card"><header>${H.tile(ico, last && !last.ok ? 'bad' : 'info', 'sm')}<div class="grow2"><strong translate="no">${esc(d.name)}</strong><small>${esc(cat[0])} · ${esc(kind)}</small></div>${state}</header>`
     + `<code class="break">${esc(d.kind === 'local' ? d.path : d.folder)}</code>`
-    + `<p class="muted">${last ? (last.ok ? `${fmt.ago(last.time)} · ${fmt.bytes(last.size || 0)} protegidos · ${fmt.bytes(last.added || 0)} novos` : esc((last.error || '').slice(0, 160))) : 'A primeira cópia envia tudo; as seguintes só o que mudar.'}${d.same_disk ? ' · mesmo disco do sistema' : ''}</p>`
-    + `<footer><button class="button sm" data-action="bk-run" data-id="${d.id}">${icon('play')}Copiar agora</button><button class="button sm" data-action="bk-restore" data-id="${d.id}">${icon('refresh')}Restaurar</button><span class="grow2"></span>${d.kind === 'custom' ? '' : `<button class="icon-button" data-action="bk-folder" data-id="${d.id}" aria-label="Mudar a pasta" title="Mudar a pasta">${icon('folder')}</button>`}<button class="icon-button" data-action="bk-test" data-id="${d.id}" aria-label="Testar ligação" title="Testar ligação">${icon('check-circle')}</button><button class="icon-button" data-action="bk-edit" data-id="${d.id}" aria-label="Editar destino" title="Editar">${icon('edit')}</button><button class="icon-button danger" data-action="bk-remove" data-id="${d.id}" aria-label="Remover destino" title="Remover">${icon('trash')}</button></footer></article>`;
+    + `<p class="muted">${last ? (last.ok ? `${fmt.ago(last.time)} · ${fmt.bytes(last.size || 0)} protegidos · ${fmt.bytes(last.added || 0)} novos${last.seconds ? ` · ${Math.round(last.seconds)} s` : ''}` : esc((last.error || '').slice(0, 200))) : 'A primeira cópia envia tudo; as seguintes só o que mudar.'}${d.same_disk ? ' · mesmo disco do sistema' : ''}${users.length ? `<br>Usado por: ${esc(users.join(', '))}` : '<br>Ainda não é usado por nenhuma tarefa.'}</p>`
+    + `<footer><button class="button sm" data-action="bk-run" data-id="${d.id}" ${users.length ? '' : 'disabled'}>${icon('play')}Copiar agora</button><button class="button sm" data-action="bk-restore" data-id="${d.id}">${icon('refresh')}Restaurar</button><span class="grow2"></span>${d.kind === 'custom' ? '' : `<button class="icon-button" data-action="bk-folder" data-id="${d.id}" aria-label="Mudar a pasta" title="Mudar a pasta">${icon('folder')}</button>`}<button class="icon-button" data-action="bk-test" data-id="${d.id}" aria-label="Testar ligação" title="Testar ligação">${icon('check-circle')}</button><button class="icon-button" data-action="bk-verify" data-id="${d.id}" aria-label="Verificar as cópias" title="Verificar a integridade das cópias">${icon('shield-check')}</button><button class="icon-button" data-action="bk-edit" data-id="${d.id}" aria-label="Editar destino" title="Editar">${icon('edit')}</button><button class="icon-button danger" data-action="bk-remove" data-id="${d.id}" aria-label="Remover destino" title="Remover">${icon('trash')}</button></footer></article>`;
 }
 
-function planPanel(data) {
-  const p = data.plan, inc = p.include;
-  const check = (name, label, help, on) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span><strong>${label}</strong><small>${help}</small></span></label>`;
-  const field = (label, control, hidden = false) => `<label class="field" ${hidden ? 'hidden' : ''}>${label}${control}</label>`;
-  const num = (name, label, value, min, max) => field(label, `<input type="number" name="${name}" min="${min}" max="${max}" value="${value}">`);
-  return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Cópias automáticas</h2><p class="muted">Cifradas, comprimidas e incrementais: depois da primeira, só segue o que mudou.</p></div>${switchBtn(p.enabled, 'bk-master', 'aria-label="Cópias automáticas"')}</div>`
-    + `<form id="bk-plan" class="stack"><div class="form-grid">${field('Frequência', `<select name="every">${[['hourly', 'De hora a hora'], ['daily', 'Todos os dias'], ['weekly', 'Todas as semanas']].map(([v, l]) => `<option value="${v}" ${p.every === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}${field('Hora', `<input type="time" name="at" value="${esc(p.at)}">`)}${field('Dia da semana', `<select name="weekday">${WEEKDAYS.map((l, i) => `<option value="${i}" ${p.weekday === i ? 'selected' : ''}>${l}</option>`).join('')}</select>`, p.every !== 'weekly')}</div>`
-    + `<div class="bk-include">${check('databases', 'Bases de dados', 'Dumps de PostgreSQL e MariaDB, também em containers', inc.databases)}${check('panel', 'Painel', 'Definições, contas, chaves e segredos', inc.panel)}${check('sites', 'Sites e stacks', 'Ficheiros publicados pelo painel', inc.sites)}${check('web', 'Nginx e certificados', 'Virtual hosts, Let’s Encrypt e cron', inc.web)}${check('volumes', 'Volumes Docker', 'Ficheiros dos containers; as bases de dados já vão nos dumps', inc.volumes)}</div>`
-    + field('Outras pastas (uma por linha)', `<textarea name="paths" rows="3" class="mono" placeholder="/srv/app/uploads">${esc((inc.paths || []).join('\n'))}</textarea>`)
-    + `<div class="form-grid">${num('daily', 'Guardar cópias diárias', p.keep.daily, 1, 90)}${num('weekly', 'Semanais', p.keep.weekly, 0, 52)}${num('monthly', 'Mensais', p.keep.monthly, 0, 60)}</div></form>`
-    + `<div class="row end">${H.btn('Guardar agenda', 'bk-plan-save', 'check', 'primary')}</div></section>`;
+function taskCard(t, data) {
+  const st = t.state || {}, runs = st.runs || {};
+  const dests = t.destinations.map(id => data.destinations.find(d => d.id === id)).filter(Boolean).map(d => {
+    const r = runs[d.id], tone = !d.enabled ? 'mute' : !r ? 'info' : r.ok ? 'ok' : 'bad';
+    return `<span class="chip ${tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : ''}" title="${esc(r ? (r.ok ? 'Última cópia ' + fmt.ago(r.time) : r.error || 'Falhou') : 'Ainda sem cópia')}">${icon((BACKUP_KINDS[d.kind] || BACKUP_KINDS.custom)[1])}${esc(d.name)}</span>`;
+  }).join('');
+  const state = !t.enabled ? badge('mute', 'Em pausa') : st.ok === false ? badge('bad', 'Falhou') : st.last_ok ? badge('ok', 'Em dia') : badge('info', 'Agendada');
+  const line = st.last_attempt ? `Última execução ${fmt.ago(st.last_attempt)}${st.seconds ? ` · ${Math.round(st.seconds)} s` : ''}${st.failed_databases?.length ? ` · bases com erro: ${esc(st.failed_databases.join(', '))}` : ''}` : 'Ainda não correu';
+  return `<article class="task-card ${t.enabled ? '' : 'paused'}"><header>${H.tile('clock', st.ok === false ? 'bad' : 'info', 'sm')}<div class="grow2"><strong>${esc(t.name)}</strong><small>${esc(bkWhen(t))}</small></div>${state}${switchBtn(t.enabled, 'bk-task-toggle', `data-id="${t.id}" aria-label="Ativar ou pausar ${esc(t.name)}"`)}</header>`
+    + `<div class="chip-row">${bkWhat(t).map(x => `<span class="chip">${esc(x)}</span>`).join('') || '<span class="muted">Nada escolhido</span>'}</div>`
+    + `<div class="chip-row"><small class="muted">Para:</small> ${dests || '<span class="muted">sem destinos</span>'}</div>`
+    + `<p class="muted">${line}${t.enabled && t.next ? ` · próxima ${esc(fmt.date(t.next))}` : ''}${st.ok === false && Object.values(runs).find(r => r && !r.ok) ? `<br><span class="tone-bad">${esc((Object.values(runs).find(r => r && !r.ok).error || '').slice(0, 220))}</span>` : ''}</p>`
+    + `<footer><button class="button sm" data-action="bk-task-run" data-id="${t.id}" ${data.tools.restic && t.destinations.length ? '' : 'disabled'}>${icon('play')}Executar agora</button><span class="grow2"></span><button class="icon-button" data-action="bk-task-edit" data-id="${t.id}" aria-label="Editar tarefa" title="Editar">${icon('edit')}</button><button class="icon-button danger" data-action="bk-task-remove" data-id="${t.id}" aria-label="Eliminar tarefa" title="Eliminar">${icon('trash')}</button></footer></article>`;
+}
+
+const BK_TEMPLATES = [
+  ['Bases de dados todos os dias', 'database', 'Dumps de PostgreSQL e MariaDB, de madrugada.', { name: 'Bases de dados', every: 'daily', at: '03:00', include: { databases: true, panel: false, sites: false, web: false, volumes: false, paths: [] }, keep: { daily: 14, weekly: 4, monthly: 6 } }],
+  ['Sites e ficheiros todas as semanas', 'globe', 'Sites, stacks, Nginx e certificados, ao domingo.', { name: 'Sites e ficheiros', every: 'weekly', weekday: 6, at: '04:00', include: { databases: false, panel: false, sites: true, web: true, volumes: false, paths: [] }, keep: { daily: 7, weekly: 8, monthly: 6 } }],
+  ['Tudo, todas as noites', 'shield-check', 'Bases de dados, painel, sites e Nginx numa só tarefa.', { name: 'Cópia completa', every: 'daily', at: '03:30', include: { databases: true, panel: true, sites: true, web: true, volumes: false, paths: [] }, keep: { daily: 7, weekly: 4, monthly: 6 } }],
+  ['Painel de hora a hora', 'settings', 'Definições e contas do painel, a cada 6 horas.', { name: 'Painel', every: 'hours', hours: 6, include: { databases: false, panel: true, sites: false, web: false, volumes: false, paths: [] }, keep: { daily: 7, weekly: 2, monthly: 1 } }],
+  ['Personalizada', 'plus', 'Escolhes tudo: o quê, quando e para onde.', {}],
+];
+
+function taskForm(t) {
+  const data = App.backupCenter, inc = t?.include || { databases: true, panel: true, sites: true, web: true, volumes: false, paths: [] }, keep = t?.keep || { daily: 7, weekly: 4, monthly: 6 };
+  const dests = data.destinations;
+  const chosen = new Set(t?.destinations || (dests.length === 1 ? [dests[0].id] : dests.filter(d => d.enabled).map(d => d.id)));
+  const values = { name: t?.name || 'Cópia', enabled: t ? t.enabled : true, every: t?.every === 'hourly' ? 'hours' : t?.every || 'daily', hours: t?.hours || 6, at: t?.at || '03:00', weekday: t?.weekday ?? 6, day: t?.day || 1, databases: inc.databases, panel: inc.panel, sites: inc.sites, web: inc.web, volumes: inc.volumes, paths: (inc.paths || []).join('\n'), daily: keep.daily, weekly: keep.weekly, monthly: keep.monthly };
+  for (const d of dests) values['dest_' + d.id] = chosen.has(d.id);
+  const ev = v => v.every;
+  UI.form({
+    title: t?.id ? 'Editar tarefa' : 'Nova tarefa de cópia', icon: 'clock', size: 'lg', submitLabel: t?.id ? 'Guardar' : 'Criar tarefa', values,
+    fields: [
+      { name: 'name', label: 'Nome da tarefa', required: true, wide: true, maxlength: 60, placeholder: 'Bases de dados' },
+      { type: 'section', label: 'Quando' },
+      { name: 'every', label: 'Repetir', type: 'select', options: [['hours', 'De X em X horas'], ['daily', 'Todos os dias'], ['weekly', 'Todas as semanas'], ['monthly', 'Todos os meses']].map(([value, label]) => ({ value, label })) },
+      { name: 'hours', label: 'A cada', type: 'select', showIf: v => ev(v) === 'hours', options: [1, 2, 3, 4, 6, 8, 12].map(h => ({ value: h, label: h === 1 ? '1 hora' : h + ' horas' })) },
+      { name: 'at', label: 'Hora', type: 'time', showIf: v => ev(v) !== 'hours' },
+      { name: 'weekday', label: 'Dia da semana', type: 'select', showIf: v => ev(v) === 'weekly', options: WEEKDAYS.map((label, i) => ({ value: i, label })) },
+      { name: 'day', label: 'Dia do mês', type: 'number', min: 1, max: 28, showIf: v => ev(v) === 'monthly', help: 'Até ao dia 28, para existir em todos os meses.' },
+      { type: 'section', label: 'O que copiar' },
+      ...BK_SOURCES.map(([k, label]) => ({ name: k, type: 'checkbox', label, wide: false })),
+      { name: 'paths', label: 'Outras pastas (uma por linha)', type: 'textarea', rows: 3, mono: true, wide: true, placeholder: '/srv/app/uploads', trim: false },
+      { type: 'section', label: 'Para onde' },
+      ...(dests.length ? dests.map(d => ({ name: 'dest_' + d.id, type: 'checkbox', label: `${esc(d.name)} <small class="muted">${esc((BK_CATEGORIES[d.category] || BK_CATEGORIES.cloud)[0])}</small>`, wide: false })) : [{ type: 'html', html: H.notice('Ainda não tens destinos. Fecha esta janela e adiciona primeiro um disco ou uma conta de nuvem.', 'warning') }]),
+      { type: 'html', html: '<p class="muted">Podes escolher mais do que um: por exemplo um disco e a nuvem ao mesmo tempo.</p>' },
+      { type: 'section', label: 'Quanto tempo guardar' },
+      { name: 'daily', label: 'Diárias', type: 'number', min: 1, max: 90 }, { name: 'weekly', label: 'Semanais', type: 'number', min: 0, max: 52 }, { name: 'monthly', label: 'Mensais', type: 'number', min: 0, max: 60 },
+      { name: 'enabled', type: 'switch', label: 'Tarefa ativa', wide: true },
+    ],
+    async onSubmit(v) {
+      const body = {
+        id: t?.id || null, name: v.name, enabled: v.enabled, every: v.every, hours: Number(v.hours) || 6, at: v.at || '03:00', weekday: Number(v.weekday) || 0, day: Number(v.day) || 1,
+        include: { databases: v.databases, panel: v.panel, sites: v.sites, web: v.web, volumes: v.volumes, paths: linesOf(v.paths || '') },
+        keep: { daily: Number(v.daily) || 7, weekly: Number(v.weekly) || 0, monthly: Number(v.monthly) || 0 }, destinations: dests.filter(d => v['dest_' + d.id]).map(d => d.id),
+      };
+      await post('/backup/center/tasks', body);
+      UI.toast('Tarefa guardada.', { type: 'success' });
+      App.rerender();
+    },
+  });
+}
+
+function newTask() {
+  const h = UI.dialog({ title: 'Nova tarefa de cópia', icon: 'clock', size: 'lg', body: `<p class="muted">Cada tarefa tem a sua agenda e os seus destinos. Começa por um modelo e ajusta o que quiseres.</p><div class="kind-grid">${BK_TEMPLATES.map(([name, ico, help], i) => `<button type="button" class="kind-card" data-tpl="${i}">${H.tile(ico, 'info', 'sm')}<strong>${name}</strong><small>${help}</small></button>`).join('')}</div>` });
+  h.el.addEventListener('click', e => {
+    const card = e.target.closest('[data-tpl]'); if (!card) return;
+    h.close();
+    after(() => taskForm({ ...BK_TEMPLATES[+card.dataset.tpl][3], id: null, enabled: true, destinations: null }));
+  });
+}
+
+function destinationsPanel(data) {
+  const cat = App.bkCat || 'all', rows = data.destinations.filter(d => cat === 'all' || d.category === cat);
+  const filter = seg([['all', 'Todos'], ...Object.entries(BK_CATEGORIES).map(([k, v]) => [k, v[0]])], cat, 'bk-cat', 'cat');
+  return `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Destinos</h2><p class="muted">Onde ficam as cópias. Escolhe um disco local, um servidor teu ou a nuvem, e usa o mesmo destino em várias tarefas.</p></div>${data.destinations.length ? filter : ''}${H.btn('Adicionar destino', 'bk-add', 'plus', 'primary')}</div>`
+    + `${rows.length ? `<div class="dest-grid">${rows.map(d => destinationCard(d, data)).join('')}</div>` : H.empty(data.destinations.length ? 'Nada nesta categoria' : 'Sem destinos', 'Junta um disco, um servidor ou uma conta de nuvem para começar.', 'database')}</section>`;
+}
+
+function tasksPanel(data) {
+  return `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Tarefas automáticas</h2><p class="muted">Cifradas, comprimidas e incrementais. Cria as que precisares: por exemplo as bases de dados todos os dias e os sites uma vez por semana, cada uma para o disco e para a nuvem.</p></div>${H.btn('Nova tarefa', 'bk-task-new', 'plus', 'primary', data.destinations.length ? '' : 'disabled title="Adiciona primeiro um destino"')}</div>`
+    + `${data.tasks.length ? `<div class="task-grid">${data.tasks.map(t => taskCard(t, data)).join('')}</div>` : H.empty('Sem tarefas', data.destinations.length ? 'Cria a primeira tarefa a partir de um modelo.' : 'Adiciona primeiro um destino e depois cria as tarefas.', 'clock')}</section>`;
 }
 
 SettingsTabs.backups = async function () {
@@ -277,7 +354,6 @@ SettingsTabs.backups = async function () {
   App.backupCenter = data; App.dbList = dbs.databases;
   const missing = ['restic', 'rclone'].filter(t => !data.tools[t]);
   const setup = missing.length ? `<section class="panel pad stack"><div><h2>Preparar o motor de cópias</h2><p class="muted"><code>restic</code> faz cópias cifradas e incrementais; <code>rclone</code> liga à nuvem. São pacotes oficiais da distribuição.</p></div><div class="row wrap">${missing.map(t => `<button type="button" class="button primary" data-action="bk-install" data-name="${t}">${icon('download')}Instalar ${t}</button>`).join('')}</div></section>` : '';
-  const dests = `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Destinos</h2><p class="muted">Podes usar vários ao mesmo tempo, por exemplo outro disco e o Google Drive.</p></div>${H.btn('Adicionar destino', 'bk-add', 'plus', 'primary')}</div>${data.destinations.length ? `<div class="dest-grid">${data.destinations.map(destinationCard).join('')}</div>` : H.empty('Sem destinos', 'Junta um disco ou uma conta de nuvem para começar.', 'database')}</section>`;
   const keyPanel = data.has_key ? `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Chave de recuperação</h2><p class="muted">Sem esta chave ninguém consegue ler as cópias, nem tu. Guarda-a fora deste servidor.</p></div>${data.key_saved ? badge('ok', 'Já consultada') : badge('warn', 'Ainda por guardar')}</div><div class="row wrap">${H.btn('Mostrar chave', 'bk-key', 'key')}${H.btn('Usar uma chave existente', 'bk-key-import', 'upload')}</div></section>`
     : `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Recuperar um servidor antigo</h2><p class="muted">Se já tens cópias feitas pelo XDC Control, importa a chave antes de ligares o destino.</p></div>${H.btn('Usar uma chave existente', 'bk-key-import', 'upload')}</div></section>`;
   const files = legacy.files || [];
@@ -287,17 +363,16 @@ SettingsTabs.backups = async function () {
     { key: 'created', label: 'Criado', render: f => `${fmt.ago(f.created)}<small>${fmt.date(f.created)}</small>` },
     { label: '', sort: false, align: 'right', render: f => `<div class="row-actions"><a class="icon-button" href="/api/backups/${encodeURIComponent(f.name)}" aria-label="Descarregar ${esc(f.name)}">${icon('download')}</a><button class="button tiny" data-action="backup-restore" data-name="${esc(f.name)}">${icon('refresh')}Restaurar</button><button class="icon-button danger" data-action="backup-delete" data-name="${esc(f.name)}" aria-label="Apagar ${esc(f.name)}">${icon('trash')}</button></div>` },
   ] }) : `<div class="panel-body">${H.empty('Sem dumps', 'Cria um backup numa base de dados.', 'database')}</div>`}</section>`;
-  const old = legacy.enabled ? `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Agenda antiga ainda ligada</h2><p class="muted">A agenda só de bases de dados da versão anterior continua a correr. Com as cópias automáticas já não é precisa.</p></div>${H.btn('Desligar agenda antiga', 'bk-legacy-off', 'stop')}</div></section>` : '';
-  return backupHero(data) + setup + dests + planPanel(data) + keyPanel + old + dumps;
+  const old = legacy.enabled ? `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Agenda antiga ainda ligada</h2><p class="muted">A agenda só de bases de dados da versão anterior continua a correr. Com as tarefas automáticas já não é precisa.</p></div>${H.btn('Desligar agenda antiga', 'bk-legacy-off', 'stop')}</div></section>` : '';
+  return backupHero(data) + setup + tasksPanel(data) + destinationsPanel(data) + keyPanel + old + dumps;
 };
-
 async function restoreDrawer(id) {
   const d = App.backupCenter.destinations.find(x => x.id === id);
   const h = UI.dialog({ drawer: true, size: 'lg', title: 'Restaurar', eyebrow: d.name, icon: 'refresh', body: H.skeleton() });
   const fail = e => h.setBody(H.notice(esc(e.message), 'danger'));
   const list = async () => {
     const rows = await api(`/backup/center/destinations/${id}/snapshots`, { force: true });
-    h.setBody(rows.length ? `<p class="muted">Escolhe o momento a que queres voltar.</p><div class="snap-list">${rows.map(s => `<button type="button" class="snap-row" data-snap="${esc(s.id)}">${icon('clock')}<span><strong>${esc(new Date(s.time).toLocaleString(LOCALE))}</strong><small translate="no">${esc(s.id)} · ${esc(s.host || '')}${s.size ? ' · ' + fmt.bytes(s.size) : ''}</small></span>${icon('chevron')}</button>`).join('')}</div>` : H.empty('Ainda sem cópias', 'Faz a primeira cópia para este destino.', 'database'));
+    h.setBody(rows.length ? `<p class="muted">Escolhe o momento a que queres voltar.</p><div class="snap-list">${rows.map(s => `<button type="button" class="snap-row" data-snap="${esc(s.id)}">${icon('clock')}<span><strong>${esc(new Date(s.time).toLocaleString(LOCALE))}</strong><small translate="no">${esc(s.task || '')} · ${esc(s.id)} · ${esc(s.host || '')}${s.size ? ' · ' + fmt.bytes(s.size) : ''}</small></span>${icon('chevron')}</button>`).join('')}</div>` : H.empty('Ainda sem cópias', 'Faz a primeira cópia para este destino.', 'database'));
   };
   const open = async snap => {
     h.setBody(H.skeleton());
@@ -330,28 +405,39 @@ async function restoreDrawer(id) {
   try { await list(); } catch (e) { fail(e); }
 }
 
-document.addEventListener('change', e => {
-  if (e.target.matches('#bk-plan [name=every]')) e.target.form.elements.weekday.closest('.field').hidden = e.target.value !== 'weekly';
-});
+function addDestination() {
+  const rclone = App.backupCenter.tools.rclone;
+  const h = UI.dialog({ title: 'Para onde copiar?', icon: 'database', size: 'lg', body: '' });
+  const categories = () => {
+    h.setBody(`<p class="muted">Escolhe o tipo de destino. Podes juntar vários e usar cada um em várias tarefas.</p><div class="kind-grid cat-grid">${Object.entries(BK_CATEGORIES).map(([k, [name, ico, help]]) => `<button type="button" class="kind-card" data-cat="${k}" ${k !== 'local' && !rclone ? 'disabled' : ''}>${H.tile(ico, 'info', 'sm')}<strong>${name}</strong><small>${help}</small></button>`).join('')}</div>${rclone ? '' : H.notice('Para servidores remotos e nuvem, instala primeiro o rclone.', 'warning')}`);
+  };
+  const services = cat => {
+    h.setBody(`<button type="button" class="button sm" data-back>${icon('arrow-left')}Tipos de destino</button><h3 class="wtitle">${esc(BK_CATEGORIES[cat][0])}</h3><div class="kind-grid">${Object.entries(BACKUP_KINDS).filter(([, v]) => v[3] === cat).map(([k, [name, ico, help]]) => `<button type="button" class="kind-card" data-kind="${k}">${H.tile(ico, 'info', 'sm')}<strong>${name}</strong><small>${help}</small></button>`).join('')}</div>`);
+  };
+  h.el.addEventListener('click', e => {
+    const cat = e.target.closest('[data-cat]'), card = e.target.closest('[data-kind]');
+    if (cat && !cat.disabled) services(cat.dataset.cat);
+    else if (e.target.closest('[data-back]')) categories();
+    else if (card) { h.close(); after(() => connectDestination(card.dataset.kind)); }
+  });
+  categories();
+}
 
 Object.assign(ACTIONS, {
   'bk-install': el => operation({ title: 'Instalar ' + el.dataset.name, icon: 'download', confirmLabel: 'Instalar', message: `Instala o pacote <code>${esc(el.dataset.name)}</code> com o gestor da distribuição.`, request: () => post('/packages/' + el.dataset.name) }),
-  'bk-master': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
-  'bk-plan-save': async () => {
-    const f = $('#bk-plan'), n = k => Number(f.elements[k].value) || 0, c = k => f.elements[k].checked;
-    await post('/backup/center/plan', { enabled: $('[data-action="bk-master"]').classList.contains('on'), every: f.elements.every.value, at: f.elements.at.value || '03:00', weekday: n('weekday'), include: { databases: c('databases'), panel: c('panel'), sites: c('sites'), web: c('web'), volumes: c('volumes'), paths: linesOf(f.elements.paths.value) }, keep: { daily: n('daily') || 7, weekly: n('weekly'), monthly: n('monthly') } });
-    UI.toast('Agenda de cópias guardada.', { type: 'success' }); App.rerender();
-  },
-  'bk-add': () => {
-    const rclone = App.backupCenter.tools.rclone;
-    const h = UI.dialog({ title: 'Para onde copiar?', icon: 'database', size: 'lg', body: `<div class="kind-grid">${Object.entries(BACKUP_KINDS).map(([k, [name, ico, help]]) => `<button type="button" class="kind-card" data-kind="${k}" ${k !== 'local' && !rclone ? 'disabled' : ''}>${H.tile(ico, 'info', 'sm')}<strong>${name}</strong><small>${help}</small></button>`).join('')}</div>${rclone ? '' : H.notice('Para a nuvem, instala primeiro o rclone.', 'warning')}` });
-    h.el.addEventListener('click', e => { const card = e.target.closest('[data-kind]'); if (card && !card.disabled) { h.close(); after(() => connectDestination(card.dataset.kind)); } });
-  },
+  'bk-cat': el => { App.bkCat = el.dataset.cat; App.rerender(); },
+  'bk-add': addDestination,
+  'bk-task-new': newTask,
+  'bk-task-edit': el => taskForm(App.backupCenter.tasks.find(x => x.id === el.dataset.id)),
+  'bk-task-toggle': async el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); try { await post(`/backup/center/tasks/${el.dataset.id}/toggle`, { enabled: on }); App.rerender(); } catch (e) { UI.toast(e.message, { type: 'error' }); App.rerender(); } },
+  'bk-task-run': el => { const t = App.backupCenter.tasks.find(x => x.id === el.dataset.id); operation({ title: 'Executar «' + t.name + '»', icon: 'play', confirmLabel: 'Executar', message: `Corre já esta tarefa para ${t.destination_names.map(esc).join(' e ') || 'os destinos escolhidos'}.`, request: () => post(`/backup/center/tasks/${t.id}/run`, {}) }); },
+  'bk-task-remove': el => { const t = App.backupCenter.tasks.find(x => x.id === el.dataset.id); operation({ title: 'Eliminar «' + t.name + '»', danger: true, icon: 'trash', confirmLabel: 'Eliminar', message: 'A tarefa deixa de correr. As cópias que já existem nos destinos não são apagadas.', request: () => api('/backup/center/tasks/' + t.id, { method: 'DELETE' }), success: 'Tarefa eliminada.' }); },
   'bk-folder': el => changeFolder(App.backupCenter.destinations.find(x => x.id === el.dataset.id)),
   'bk-edit': el => { const d = App.backupCenter.destinations.find(x => x.id === el.dataset.id); destinationForm(d.kind, d); },
-  'bk-remove': el => { const d = App.backupCenter.destinations.find(x => x.id === el.dataset.id); operation({ title: 'Remover ' + d.name, danger: true, icon: 'trash', confirmLabel: 'Remover', message: 'O painel deixa de copiar para este destino. As cópias que já lá estão não são apagadas.', request: () => api('/backup/center/destinations/' + d.id, { method: 'DELETE' }), success: 'Destino removido.' }); },
+  'bk-remove': el => { const d = App.backupCenter.destinations.find(x => x.id === el.dataset.id); operation({ title: 'Remover ' + d.name, danger: true, icon: 'trash', confirmLabel: 'Remover', message: 'O painel deixa de copiar para este destino e as tarefas que só o usavam ficam em pausa. As cópias que já lá estão não são apagadas.', request: () => api('/backup/center/destinations/' + d.id, { method: 'DELETE' }), success: 'Destino removido.' }); },
   'bk-test': async el => { const r = await post(`/backup/center/destinations/${el.dataset.id}/test`); Jobs.track(r.job_id, 'Teste de ligação'); Jobs.open(r.job_id); },
-  'bk-run': el => operation({ title: 'Fazer cópia agora', icon: 'database', confirmLabel: 'Copiar', message: el.dataset.id ? 'Cria já uma cópia para este destino.' : 'Cria já uma cópia para todos os destinos ativos.', request: () => post('/backup/center/run', { destination: el.dataset.id || null }) }),
+  'bk-verify': async el => { const r = await post(`/backup/center/destinations/${el.dataset.id}/verify`); Jobs.track(r.job_id, 'Verificação das cópias'); Jobs.open(r.job_id); },
+  'bk-run': el => operation({ title: 'Executar agora', icon: 'database', confirmLabel: 'Executar', message: el.dataset.id ? 'Corre já as tarefas que usam este destino.' : 'Corre já todas as tarefas ativas, uma a seguir à outra.', request: () => post('/backup/center/run', { destination: el.dataset.id || null }) }),
   'bk-restore': el => restoreDrawer(el.dataset.id),
   'bk-key': () => UI.form({
     title: 'Mostrar chave de recuperação', icon: 'key', submitLabel: 'Mostrar', fields: [{ name: 'password', label: 'A tua palavra-passe', type: 'password', required: true, wide: true, autocomplete: 'current-password' }],

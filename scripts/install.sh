@@ -300,7 +300,7 @@ if [[ $UI_LANG != pt* ]]; then
     echo
     line "${D}Termius / PuTTY: create a local port forward, port $PORT, destination 127.0.0.1:$PORT.${N}"
     line "${D}Direct access without tunnel: Settings → Security → Panel access (asks for your password).${N}"
-    line "${D}Server monitor: full-screen status page (to log in: Alt+F2; with a desktop: Ctrl+Alt+F1 or F2). Control: sudo xdc-screen enable|disable${N}"
+    line "${D}Server monitor: full-screen graphical status page with your logo and name (to log in: Alt+F2; with a desktop: Ctrl+Alt+F1 or F2). Control: sudo xdc-screen enable|disable${N}"
     line "${D}Status: systemctl status xdc-panel   ·   Remove everything: sudo bash $TARGET/scripts/install.sh --uninstall --purge${N}"
     echo
     exit 0
@@ -332,6 +332,6 @@ fi
 echo
 line "${D}Termius / PuTTY: cria um Port Forwarding local, porta $PORT, destino 127.0.0.1:$PORT.${N}"
 line "${D}Acesso direto sem túnel: Definições → Segurança → Acesso ao painel (pede a tua palavra-passe).${N}"
-line "${D}Monitor do servidor: ecrã de estado em ecrã inteiro (entrar: Alt+F2; com ambiente gráfico: Ctrl+Alt+F1 ou F2). Controlo: sudo xdc-screen enable|disable${N}"
+line "${D}Monitor do servidor: página gráfica de estado em ecrã inteiro, com o teu logótipo e nome (entrar: Alt+F2; com ambiente gráfico: Ctrl+Alt+F1 ou F2). Controlo: sudo xdc-screen enable|disable${N}"
 line "${D}Ver o estado: systemctl status xdc-panel   ·   Remover tudo: sudo bash $TARGET/scripts/install.sh --uninstall --purge${N}"
 echo

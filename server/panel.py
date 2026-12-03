@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import gitops, store, system
+from . import gitops, screen, store, system
 
 router = APIRouter(prefix='/api')
 BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE'}  # o subtítulo é fixo
@@ -117,6 +117,64 @@ def branding_logo_delete():
         (store.DATA / 'branding' / f'logo.{ext}').unlink(missing_ok=True)
     store.audit('branding.logo.removed')
     return branding()
+
+
+# ---------------------------------------------------------------- ecrã do monitor do servidor
+class ScreenIn(BaseModel):
+    theme: str = 'azul'
+    lang: str = ''
+    views: list[str] = Field(default_factory=lambda: list(screen.KIOSK_VIEWS))
+    rotate: int = Field(20, ge=8, le=300)
+    page: int = Field(8, ge=4, le=60)
+    margin: int = Field(0, ge=0, le=8)
+    shift: bool = True
+    mask_ips: bool = True
+    dim_enabled: bool = True
+    dim_from: str = Field('22:00', pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
+    dim_to: str = Field('07:00', pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
+    dim_level: int = Field(55, ge=20, le=100)
+
+
+def _screen_online():
+    import socket
+    try:
+        with socket.create_connection(('127.0.0.1', screen.KIOSK_PORT), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+@router.get('/screen')
+def screen_get():
+    """Opções do ecrã do monitor e se o serviço dele está a responder."""
+    return {'config': screen.screen_config(), 'defaults': screen.DEFAULT_CONFIG, 'themes': list(screen.KIOSK_THEMES), 'views': list(screen.KIOSK_VIEWS),
+            'online': _screen_online(), 'port': screen.KIOSK_PORT, 'theme_locked': bool(os.environ.get('XDC_SCREEN_THEME'))}
+
+
+@router.post('/screen')
+def screen_set(data: ScreenIn):
+    if data.views and any(v not in screen.KIOSK_VIEWS for v in data.views):
+        raise HTTPException(400, 'Vista desconhecida.')
+    if data.lang not in screen.KIOSK_LANGS:
+        raise HTTPException(400, 'Idioma desconhecido.')
+    if data.theme not in screen.KIOSK_THEMES:
+        raise HTTPException(400, 'Tema desconhecido.')
+    config = screen.clean_config(data.model_dump())
+    store.set_setting('screen', config)
+    store.audit('screen.updated', ','.join(config['views']))
+    return screen_get()
+
+
+@router.get('/screen/status.json')
+def screen_status():
+    """Os mesmos dados que o monitor recebe, para a pré-visualização no painel (a página do monitor só escuta em 127.0.0.1)."""
+    import httpx
+    try:
+        reply = httpx.get(f'http://127.0.0.1:{screen.KIOSK_PORT}/status.json', timeout=4, headers={'X-XDC-Preview': '1'})
+        reply.raise_for_status()
+    except Exception:
+        raise HTTPException(503, 'O serviço do ecrã não responde. Ativa-o no servidor com: sudo xdc-screen enable')
+    return Response(reply.content, media_type='application/json', headers={'Cache-Control': 'no-store'})
 
 
 # ---------------------------------------------------------------- password

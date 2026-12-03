@@ -39,5 +39,7 @@ jobs:
           PY
           fi
           exit $code
-      - name: Sintaxe do instalador
-        run: bash -n scripts/install.sh
+      - name: Sintaxe do instalador e do ecrã do monitor
+        run: |
+          bash -n scripts/install.sh
+          bash -n scripts/xdc-screen

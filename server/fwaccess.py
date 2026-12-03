@@ -110,7 +110,7 @@ def level(rules, port, proto, active, incoming, networks):
 @router.get('/firewall/services')
 def services(request: Request):
     features = _features()
-    fw, networks = features.firewall(), local_networks()
+    fw, networks = features.firewall_view(), local_networks()
     containers = {}
     for app in discovery.snapshot()['apps']:
         for c in app['containers']:

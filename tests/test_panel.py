@@ -345,6 +345,49 @@ class FeatureTests(unittest.TestCase):
         self.client.delete('/api/branding/logo', headers=self.headers)
         self.client.post('/api/branding', json={'name': 'XDC Control', 'subtitle': 'X DELTA CORE'}, headers=self.headers)
 
+    def test_screen_settings_are_validated_saved_and_reach_the_monitor(self):
+        from server import screen
+        first = self.client.get('/api/screen')
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json()['config']['views'], list(screen.KIOSK_VIEWS))
+        bad = [{'views': ['overview', 'nope']}, {'theme': 'neon'}, {'lang': 'xx'}, {'rotate': 1}, {'margin': 40}, {'dim_from': '25:99'}, {'dim_level': 5}]
+        for body in bad:
+            self.assertEqual(self.client.post('/api/screen', json=body, headers=self.headers).status_code in (400, 422), True, body)
+        r = self.client.post('/api/screen', json={'theme': 'rubi', 'lang': 'en', 'views': ['security', 'overview'], 'rotate': 30, 'page': 6, 'margin': 3, 'shift': False,
+                                                   'mask_ips': False, 'dim_enabled': True, 'dim_from': '23:30', 'dim_to': '06:15', 'dim_level': 40}, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        saved = screen.screen_config()
+        self.assertEqual((saved['theme'], saved['views'], saved['rotate'], saved['margin'], saved['dim_to'], saved['shift']), ('rubi', ['overview', 'security'], 30, 3, '06:15', False))
+
+        class Fake:
+            def view(self):
+                return {'lang': 'pt'}, {'cpu': [], 'mem': [], 'rx': [], 'tx': []}
+        payload = screen.kiosk_payload(Fake())
+        self.assertEqual((payload['theme'], payload['data']['lang'], payload['config']['page']), ('rubi', 'en', 6))   # o idioma do ecrã pode ser diferente do do painel
+        self.client.post('/api/screen', json={}, headers=self.headers)
+        self.assertEqual(screen.screen_config(), screen.DEFAULT_CONFIG)
+
+    def test_screen_branding_uses_the_panel_logo_through_its_own_route(self):
+        import base64
+        from server import screen
+        good = base64.b64encode(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#36f"/></svg>').decode()
+        self.client.post('/api/branding', json={'name': 'Acme Cloud'}, headers=self.headers)
+        self.assertIsNone(screen.current_brand()['logo'])
+        self.client.post('/api/branding/logo', json={'data': 'data:image/svg+xml;base64,' + good}, headers=self.headers)
+        brand = screen.current_brand()
+        self.assertEqual(brand['name'], 'Acme Cloud')
+        self.assertRegex(brand['logo'], r'^/logo\?v=\d+$')       # o ecrã serve o logótipo em /logo, não em /api/branding/logo
+        self.assertEqual(screen.brand_logo()[1], 'image/svg+xml')
+        self.client.delete('/api/branding/logo', headers=self.headers)
+        self.client.post('/api/branding', json={'name': 'XDC Control'}, headers=self.headers)
+
+    def test_screen_preview_needs_the_monitor_service_and_a_login(self):
+        with TestClient(module.app) as anonymous:
+            self.assertEqual(anonymous.get('/api/screen/status.json').status_code, 401)
+            self.assertEqual(anonymous.post('/api/screen', json={}).status_code, 401)
+        r = self.client.get('/api/screen/status.json')
+        self.assertIn(r.status_code, (200, 503))      # 503 quando o serviço do ecrã não corre (como aqui)
+
     def test_password_change_requires_current_password(self):
         r = self.client.post('/api/auth/password', json={'current': 'wrong-password-123', 'new': 'another-password-456'}, headers=self.headers)
         self.assertEqual(r.status_code, 403)

@@ -62,8 +62,7 @@ def _jails():
     return [j.strip() for j in (m[1].split(',') if m else []) if j.strip()]
 
 
-@router.get('/fail2ban')
-def fail2ban():
+def _fail2ban():
     jails = _jails()
     if jails is None:
         return {'installed': False, 'jails': []}
@@ -74,6 +73,13 @@ def fail2ban():
         out.append({'jail': jail, 'banned': int(g('Currently banned') or 0), 'total': int(g('Total banned') or 0),
                     'failed': int(g('Currently failed') or 0), 'ips': g('Banned IP list').split()[:200]})
     return {'installed': True, 'jails': out}
+
+
+@router.get('/fail2ban')
+def fail2ban():
+    """`fail2ban-client` é lento (um comando por jail): fica 10 s em cache; as operações (banir, desbanir) limpam-no ao terminar."""
+    from . import features
+    return features.cached('fail2ban', 10, _fail2ban)
 
 
 class BanIn(BaseModel):

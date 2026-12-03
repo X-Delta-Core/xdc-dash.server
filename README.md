@@ -6,7 +6,7 @@
 
 ![Visão geral do painel](docs/screenshots/01-visao-geral.jpg)
 
-> **Estado: versão 0.8.0 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+> **Estado: versão 0.8.1 (fase 0.x).** Já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições. O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
 
 ## Instalar (um comando)
 
@@ -152,7 +152,7 @@ Se o servidor não tiver o IP público numa placa de rede (atrás de um router),
 
 ## Ecrã de estado no monitor do servidor
 
-Com um monitor ligado diretamente ao servidor aparece, em cada arranque e sem iniciar sessão, um ecrã inteiro com os gráficos de desempenho, saúde do sistema, discos, processos, sites e monitores, serviços, avisos e cópias. Sem ambiente gráfico ocupa o tty1 (`Alt+F2` abre o início de sessão); com ambiente gráfico usa o tty11 (`Ctrl+Alt+F1` ou `F2` volta ao ambiente gráfico). `sudo xdc-screen enable`, `disable` ou `status`; `enable window` abre antes uma janela depois de iniciar sessão; para instalar sem ele, `XDC_SCREEN=0`.
+Com um monitor ligado diretamente ao servidor aparece, em cada arranque e sem iniciar sessão, uma página gráfica em ecrã inteiro com o mesmo visual do painel: **o logótipo e o nome que definiste no painel**, relógio, CPU, memória, disco e rede com gráficos, saúde do sistema, discos, processos, sites e monitores, serviços, avisos, cópias e como aceder ao painel. É uma página estática, só de leitura, que se atualiza de 2 em 2 segundos e se ajusta a qualquer resolução (de 1366×768 a 4K). Corre num Chromium em modo quiosque (compositor `cage`), instalados pelo instalador; se não houver Chromium para a distribuição, usa a consola de texto. A página é servida só em `127.0.0.1:8096`, nunca na rede. Sem ambiente gráfico ocupa o tty1 (`Alt+F2` abre o início de sessão); com ambiente gráfico usa o tty11 (`Ctrl+Alt+F1` ou `F2` volta ao ambiente gráfico). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` ou `status`; `enable window` abre antes uma janela depois de iniciar sessão; `enable text` força a consola de texto; para instalar sem ele, `XDC_SCREEN=0`. `sudo xdc-screen fit` enquadra o monitor ligado (corre sozinho quando ligas ou trocas um monitor). Opções em `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` e `XDC_KIOSK_FLAGS`.
 
 ## Cópias do painel
 

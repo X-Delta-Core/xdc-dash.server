@@ -108,10 +108,10 @@ const Brand = {
 };
 
 /* ---------------- settings ---------------- */
-const SETTINGS = [['geral', 'Geral', 'settings'], ['aparencia', 'Aparência e marca', 'palette'], ['atualizacoes', 'Atualizações do painel', 'download'], ['copias', 'Cópias do painel', 'archive'], ['github', 'GitHub', 'github'], ['seguranca', 'Segurança e sessões', 'lock'], ['logs', 'Logs do sistema', 'terminal'], ['auditoria', 'Auditoria', 'shield'], ['tarefas', 'Tarefas e operações', 'clock'], ['instalacao', 'Instalação', 'server']];
-const SETTINGS_GROUPS = [['Painel', ['geral', 'aparencia', 'atualizacoes', 'copias']], ['Acesso e segurança', ['utilizadores', 'seguranca', 'github']], ['Proteção e avisos', ['backups', 'alertas']], ['Sistema', ['logs', 'auditoria', 'tarefas', 'instalacao']]];
+const SETTINGS = [['geral', 'Geral', 'settings'], ['aparencia', 'Aparência e marca', 'palette'], ['ecra', 'Ecrã do servidor', 'monitor'], ['atualizacoes', 'Atualizações do painel', 'download'], ['copias', 'Cópias do painel', 'archive'], ['github', 'GitHub', 'github'], ['seguranca', 'Segurança e sessões', 'lock'], ['logs', 'Logs do sistema', 'terminal'], ['auditoria', 'Auditoria', 'shield'], ['tarefas', 'Tarefas e operações', 'clock'], ['instalacao', 'Instalação', 'server']];
+const SETTINGS_GROUPS = [['Painel', ['geral', 'aparencia', 'ecra', 'atualizacoes', 'copias']], ['Acesso e segurança', ['utilizadores', 'seguranca', 'github']], ['Proteção e avisos', ['backups', 'alertas']], ['Sistema', ['logs', 'auditoria', 'tarefas', 'instalacao']]];
 const SETTINGS_ABOUT = {
-  geral: ['Idioma, sessão, certificados e monitorização.', 'slate'], aparencia: ['Tema de cor, marca do painel e movimento.', 'purple'],
+  geral: ['Idioma, sessão, certificados e monitorização.', 'slate'], aparencia: ['Tema de cor, marca do painel e movimento.', 'purple'], ecra: ['Página gráfica do monitor ligado ao servidor: vistas, tema e proteção do ecrã.', 'teal'],
   atualizacoes: ['Versão instalada, novidades e canal de atualização.', 'blue'], copias: ['Instantâneos das contas, definições e projetos do painel.', 'teal'],
   utilizadores: ['Contas, funções e verificação em dois passos.', 'indigo'], seguranca: ['Sessões abertas e proteção do acesso.', 'red'], github: ['Contas ligadas para repositórios privados e atualizações.', 'slate'],
   backups: ['Cópias do servidor para outro disco e para a nuvem.', 'green'], alertas: ['Quando e para onde o painel avisa.', 'orange'],
@@ -193,6 +193,34 @@ const SettingsTabs = {
       const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
       try { Brand.data = await post('/branding/logo', { data }); Brand.apply(); UI.toast('Logótipo atualizado.', { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); }
     });
+  },
+  async ecra() {
+    const s = await api('/screen', { force: true }), c = s.config;
+    const opt = (list, cur, suffix = '') => list.map(v => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(v)}${suffix}</option>`).join('');
+    const toggle = (name, on, label) => `<label class="check"><span class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span></span></span><span>${label}</span></label>`;
+    const VIEW_LABELS = [['overview', 'Visão geral'], ['apps', 'Aplicações e containers'], ['security', 'Segurança'], ['system', 'Sistema']];
+    const status = s.online ? `${badge('ok', 'Em funcionamento')} <span class="muted">porta ${s.port}, só neste servidor</span>` : `${badge('warn', 'Sem resposta')} <span class="muted">no servidor: <code>sudo xdc-screen enable</code></span>`;
+    return setCard('Estado', [
+      setRow('Serviço do ecrã', 'Corre no próprio servidor e mostra esta página em ecrã inteiro quando há um monitor ligado. Não aceita teclado nem rato.', status),
+      setRow('Pré-visualizar', 'Abre o mesmo desenho num novo separador, com os dados reais.', `<a class="button" href="/assets/screen/index.html?src=/api/screen/status.json" target="_blank" rel="noopener">${icon('external')}Abrir pré-visualização</a>`),
+    ]) + `<form id="screen-form" class="stack">`
+      + setCard('Aspeto', [
+        setRow('Tema de cor', s.theme_locked ? 'Fixado pela variável XDC_SCREEN_THEME no servidor.' : 'O ecrã usa a cor que escolheres aqui, independente do tema do teu navegador.', `<select name="theme" aria-label="Tema de cor" ${s.theme_locked ? 'disabled' : ''}>${THEMES.map(([id, l]) => `<option value="${id}" ${id === c.theme ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`),
+        setRow('Idioma do ecrã', 'Por omissão segue o idioma do painel.', `<select name="lang" aria-label="Idioma do ecrã"><option value="" ${c.lang === '' ? 'selected' : ''}>Igual ao do painel</option>${Object.entries(I18N_LANGS).map(([k, l]) => `<option value="${k}" ${k === c.lang ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`),
+        setRow('Margem de segurança', 'Afasta o conteúdo das bordas: útil em televisores que cortam a imagem.', `<select name="margin" aria-label="Margem de segurança">${[0, 1, 2, 3, 4, 5, 6].map(v => `<option value="${v}" ${v === c.margin ? 'selected' : ''}>${v === 0 ? 'Nenhuma' : v + ' %'}</option>`).join('')}</select>`),
+      ])
+      + setCard('Vistas', [
+        `<div class="set-block">${VIEW_LABELS.map(([id, l]) => toggle('view_' + id, c.views.includes(id), l)).join('')}</div>`,
+        setRow('Trocar de vista a cada', 'Com mais do que uma vista, o ecrã roda sozinho.', `<select name="rotate" aria-label="Trocar de vista a cada">${[10, 15, 20, 30, 60, 120].map(v => `<option value="${v}" ${v === c.rotate ? 'selected' : ''}>${v} segundos</option>`).join('')}</select>`),
+        setRow('Passar de página a cada', 'Listas compridas mostram-se por páginas, sem barras de deslocação.', `<select name="page" aria-label="Passar de página a cada">${[6, 8, 12, 20, 30].map(v => `<option value="${v}" ${v === c.page ? 'selected' : ''}>${v} segundos</option>`).join('')}</select>`),
+      ], '', 'Quando algo falha (um site em baixo, um certificado a expirar, o disco quase cheio), aparece uma faixa vermelha em todas as vistas.')
+      + setCard('Proteção do ecrã e privacidade', [
+        setRow('Deslocar o desenho', 'Move-o uns milímetros de vez em quando para não marcar ecrãs OLED ou de plasma.', toggle('shift', c.shift, 'Ativado')),
+        setRow('Esconder parte dos IPs', 'Mostra 203.0.113.• em vez do endereço completo de quem se liga ao servidor.', toggle('mask_ips', c.mask_ips, 'Ativado')),
+        setRow('Escurecer à noite', 'Baixa o brilho entre estas horas.', `${toggle('dim_enabled', c.dim_enabled, 'Ativado')}<div class="row wrap"><input type="time" name="dim_from" value="${esc(c.dim_from)}" aria-label="Escurecer a partir das"><span class="muted">até</span><input type="time" name="dim_to" value="${esc(c.dim_to)}" aria-label="Escurecer até às"></div>`),
+        setRow('Brilho à noite', '', `<select name="dim_level" aria-label="Brilho à noite">${[25, 40, 55, 70, 85, 100].map(v => `<option value="${v}" ${v === c.dim_level ? 'selected' : ''}>${v} %</option>`).join('')}</select>`),
+      ], H.btn('Repor predefinições', 'screen-reset', 'refresh') + H.btn('Guardar', 'screen-save', 'check', 'primary'), 'As alterações chegam ao monitor em poucos segundos, sem reiniciar.')
+      + `</form>`;
   },
   async atualizacoes() {
     const [p, creds] = await Promise.all([api('/panel', { force: true }), GitCheck.load(true)]);
@@ -374,6 +402,14 @@ Object.assign(ACTIONS, {
   'session-end': el => operation({ title: 'Terminar sessão', danger: true, confirmLabel: 'Terminar', icon: 'logout', message: 'Esse dispositivo terá de iniciar sessão novamente.', request: () => api('/sessions/' + el.dataset.id, { method: 'DELETE' }), success: 'Sessão terminada.' }),
   fx: el => { XdcTheme.setEffects(el.dataset.v); App.rerender(); },
   'general-save': async () => { const f = $('#general-form').elements; await post('/settings/general', { acme_email: f.acme_email.value.trim(), session_hours: Number(f.session_hours.value) }); UI.toast('Preferências guardadas.', { type: 'success' }); },
+  'screen-save': async () => {
+    const f = $('#screen-form').elements, views = ['overview', 'apps', 'security', 'system'].filter(v => f['view_' + v].checked);
+    if (!views.length) { UI.toast('Escolhe pelo menos uma vista.', { type: 'warning' }); return; }
+    const body = { lang: f.lang.value, views, rotate: Number(f.rotate.value), page: Number(f.page.value), margin: Number(f.margin.value), shift: f.shift.checked, mask_ips: f.mask_ips.checked, dim_enabled: f.dim_enabled.checked, dim_from: f.dim_from.value || '22:00', dim_to: f.dim_to.value || '07:00', dim_level: Number(f.dim_level.value) };
+    if (!f.theme.disabled) body.theme = f.theme.value;
+    try { await post('/screen', body); UI.toast('Ecrã do servidor atualizado.', { type: 'success' }); } catch (err) { UI.toast(err.message, { type: 'error' }); }
+  },
+  'screen-reset': async () => { try { await post('/screen', {}); UI.toast('Predefinições repostas.', { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); } },
   'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
   'brand-reset': async () => { Brand.data = await post('/branding', { name: 'XDC Control' }); Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); App.rerender(); },
   'logo-remove': async () => { Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo reposto.', { type: 'success' }); App.rerender(); },

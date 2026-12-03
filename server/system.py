@@ -202,29 +202,65 @@ def partitions(**options):
     return list(found.values())
 
 
+_process_io = {}
+CONSUMERS = {'time': 0, 'memory': [], 'cpu': [], 'io': []}
+
+
+def _groups(rows):
+    """Soma os processos com o mesmo nome (um navegador ou um Postgres são dezenas de processos): é o que responde a «quem pesa?»."""
+    found = {}
+    for r in rows:
+        g = found.setdefault(r['name'], {'name': r['name'], 'count': 0, 'memory': 0, 'cpu': 0.0, 'io': 0.0})
+        g['count'] += 1
+        g['memory'] += r['memory']
+        g['cpu'] += r['cpu']
+        g['io'] += r['io']
+    return list(found.values())
+
+
 def processes():
-    rows = []
-    for p in psutil.process_iter(['pid', 'name', 'memory_info']):
+    """Uma só passagem por todos os processos: memória, CPU e I/O de cada um, e os totais por aplicação em CONSUMERS."""
+    rows, cores, now = [], psutil.cpu_count() or 1, time.monotonic()
+    for p in psutil.process_iter(['pid', 'name', 'memory_info', 'cpu_times']):
         try:
             i = p.info
-            rows.append({'pid': i['pid'], 'name': i['name'], 'user': '', 'cpu': 0,
+            if i['pid'] == 0:       # «System Idle Process» (Windows) é tempo livre, não uma aplicação
+                continue
+            t = i['cpu_times']
+            cpu_time = (t.user + t.system) if t else 0
+            prior = _process_cpu.get(i['pid'])
+            cpu = min(100, max(0, (cpu_time - prior[1]) / max(.01, now - prior[0]) * 100 / cores)) if prior and cpu_time >= prior[1] else 0
+            _process_cpu[i['pid']] = (now, cpu_time)
+            io = 0.0
+            try:
+                counters = p.io_counters()
+                total = counters.read_bytes + counters.write_bytes
+                before = _process_io.get(i['pid'])
+                if before and total >= before[1]:
+                    io = (total - before[1]) / max(.01, now - before[0])
+                _process_io[i['pid']] = (now, total)
+            except (AttributeError, psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+                pass
+            rows.append({'pid': i['pid'], 'name': i['name'] or '?', 'user': '', 'cpu': cpu, 'io': io,
                          'memory': i['memory_info'].rss if i['memory_info'] else 0, 'status': '—'})
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
-    top = sorted(rows, key=lambda r: r['memory'], reverse=True)[:60]
+    groups = _groups(rows)
+    CONSUMERS.update(time=time.time(), memory=sorted(groups, key=lambda g: g['memory'], reverse=True)[:10],
+                     cpu=[g for g in sorted(groups, key=lambda g: g['cpu'], reverse=True)[:10] if g['cpu'] > 0],
+                     io=[g for g in sorted(groups, key=lambda g: g['io'], reverse=True)[:10] if g['io'] > 0])
+    # Os 50 com mais memória e ainda os mais ativos em CPU e disco, para a lista nunca esconder quem está a trabalhar.
+    by_memory = sorted(rows, key=lambda r: r['memory'], reverse=True)
+    top = by_memory[:50]
+    chosen = {r['pid'] for r in top}
+    for key in ('cpu', 'io'):
+        for r in sorted(rows, key=lambda r: r[key], reverse=True)[:12]:
+            if r[key] > 0 and r['pid'] not in chosen:
+                top.append(r)
+                chosen.add(r['pid'])
+    top.sort(key=lambda r: r['memory'], reverse=True)
     # Username lookup is expensive on Windows. Resolve only visible processes, once per minute.
-    now = time.monotonic()
     for index, row in enumerate(top):
-        try:
-            process = psutil.Process(row['pid'])
-            times = process.cpu_times()
-            cpu_time = times.user + times.system
-            prior = _process_cpu.get(row['pid'])
-            if prior and cpu_time >= prior[1]:
-                row['cpu'] = min(100, max(0, (cpu_time - prior[1]) / max(.01, now - prior[0]) * 100 / (psutil.cpu_count() or 1)))
-            _process_cpu[row['pid']] = (now, cpu_time)
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            pass
         if index >= 10:
             row['user'] = '—'
             continue
@@ -237,12 +273,10 @@ def processes():
             except (psutil.AccessDenied, psutil.NoSuchProcess):
                 row['user'] = '—'
             _process_users[row['pid']] = (now, row['user'])
-    for pid in list(_process_users):
-        if now - _process_users[pid][0] > 120:
-            del _process_users[pid]
-    for pid in list(_process_cpu):
-        if now - _process_cpu[pid][0] > 120:
-            del _process_cpu[pid]
+    for table in (_process_users, _process_cpu, _process_io):
+        for pid in list(table):
+            if now - table[pid][0] > 120:
+                del table[pid]
     return top
 
 

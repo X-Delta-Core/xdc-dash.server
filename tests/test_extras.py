@@ -1030,8 +1030,10 @@ class TuningAndFirewallDepthTests(unittest.TestCase):
 
         class Req:
             client = type('c', (), {'host': '127.0.0.1'})()
+        features.invalidate()        # a leitura da firewall fica 6 s em cache: começar sem valores de outros testes
         with patch.object(features, 'firewall', lambda: fake), patch.object(features, 'ports', lambda: []), patch.object(features.shutil, 'which', lambda n: None):
             out = features.firewall_recommendations(Req())
+        features.invalidate()
         ids = {r['id']: r for r in out['recommendations']}
         self.assertIn('unsafe-3306', ids)
         self.assertEqual(ids['unsafe-3306']['level'], 'critical')
@@ -1462,7 +1464,7 @@ class LanguageAndDocsTests(unittest.TestCase):
         self.assertGreater(len(rows), 90)
         for row in rows:                      # cada linha tem pt, en, es, fr e de
             self.assertEqual(len(re.findall(r"'(?:[^'\\]|\\.)*'", row)), 5, row[:60])
-        self.assertLess(len(js), 40000)       # o motor continua pequeno e sem bibliotecas
+        self.assertLess(len(js), 44000)       # o motor continua pequeno e sem bibliotecas (subiu de 40000 com a página «Ecrã do servidor»)
         for name, minimum in (('lang-en.js', 3000), ('lang-br.js', 300)):
             self.assertLess(html.index(name), html.index('/assets/i18n.js'))
             self.assertGreater((self.root / 'web' / name).read_text(encoding='utf-8').count('\n["'), minimum)

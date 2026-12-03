@@ -1,13 +1,17 @@
 # XDC Control - (c) 2026 X Delta Core - XDC-SIG:212d64ea8f481a6e - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
-"""Cópias de segurança do servidor inteiro, para vários destinos ao mesmo tempo (outro disco e/ou nuvem).
+"""Cópias de segurança do servidor, em tarefas independentes e para vários destinos (local, servidor remoto e nuvem).
 
 Motor: `restic` — só envia o que mudou (deduplicação), comprime, cifra tudo antes de sair do servidor e permite
 voltar a qualquer data. A nuvem é alcançada através do `rclone` (Google Drive, Dropbox, OneDrive, S3, Backblaze,
 Nextcloud/WebDAV, SFTP e qualquer outro serviço que o rclone conheça).
 
-O que entra numa cópia: dumps de todas as bases de dados, a base e as chaves do painel, sites e stacks,
-configuração do Nginx e certificados, e as pastas que o administrador juntar. Dependências que se voltam a
-instalar (node_modules, caches) ficam de fora, para a cópia ser o mais leve possível."""
+Uma TAREFA diz o que copiar (bases de dados, painel, sites, Nginx, volumes, pastas), quando (de X em X horas, todos os dias,
+todas as semanas ou todos os meses), para que destinos e quanto tempo guardar. Há quantas tarefas fizer falta: por exemplo as
+bases de dados todos os dias e os sites uma vez por semana, cada uma para o disco e para a nuvem ao mesmo tempo.
+
+Velocidade e segurança: os dumps das bases de dados e o envio para cada destino correm em paralelo; o `restic` corre fora do
+limite de memória do serviço do painel (num «scope» do systemd, com prioridade baixa); a limpeza (prune), que é a parte lenta,
+só corre de tempos a tempos; o destino é verificado antes de copiar (pasta, escrita e espaço) e as falhas de rede repetem-se."""
 import configparser
 import io
 import json
@@ -19,6 +23,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -31,11 +36,18 @@ router = APIRouter(prefix='/api/backup/center')
 ID = re.compile(r'[0-9a-f]{8}')
 SNAP = re.compile(r'[0-9a-f]{8,64}')
 KINDS = ('local', 'drive', 'dropbox', 'onedrive', 'box', 'mega', 's3', 'b2', 'webdav', 'sftp', 'custom')
-EXCLUDES = ('node_modules', '.cache', '__pycache__', '.npm', '.venv', 'vendor/bundle', '*.tmp', '*.partial', '*.sock')
-DEFAULT = {'enabled': False, 'every': 'daily', 'at': '03:00', 'weekday': 6,
+CATEGORIES = {'local': 'local', 'sftp': 'remote', 'webdav': 'remote'}      # tudo o resto é nuvem
+EXCLUDES = ('node_modules', '.cache', '__pycache__', '.npm', '.venv', 'vendor/bundle', '*.tmp', '*.partial', '*.sock', '.Trash-*', 'lost+found')
+EVERY = ('hours', 'hourly', 'daily', 'weekly', 'monthly')
+PRUNE_EVERY = 7 * 86400          # a limpeza reescreve ficheiros no destino: uma vez por semana chega
+READY_FOR = 12 * 3600            # um destino que já abriu bem não precisa de ser reaberto a cada cópia
+MIN_FREE = 512 * 1024 * 1024
+DEFAULT = {'enabled': False, 'every': 'daily', 'hours': 6, 'at': '03:00', 'weekday': 6, 'day': 1,
            'include': {'databases': True, 'panel': True, 'sites': True, 'web': True, 'volumes': False, 'paths': []},
-           'keep': {'daily': 7, 'weekly': 4, 'monthly': 6}}
+           'keep': {'daily': 7, 'weekly': 4, 'monthly': 6}, 'destinations': []}
 _busy = threading.Lock()
+_scope = {'ok': True}
+_version = {}
 
 
 def _core():
@@ -43,9 +55,45 @@ def _core():
     return app
 
 
-def plan():
-    saved = store.setting('backup:plan', {}) or {}
-    return {**DEFAULT, **saved, 'include': {**DEFAULT['include'], **saved.get('include', {})}, 'keep': {**DEFAULT['keep'], **saved.get('keep', {})}}
+def category(kind):
+    return CATEGORIES.get(kind, 'cloud')
+
+
+# ---------------------------------------------------------------- tarefas, destinos e estado
+def normalize(task):
+    out = {**DEFAULT, **task}
+    out['include'] = {**DEFAULT['include'], **(task.get('include') or {})}
+    out['keep'] = {**DEFAULT['keep'], **(task.get('keep') or {})}
+    out['destinations'] = list(task.get('destinations') or [])
+    out['name'] = (task.get('name') or 'Cópia').strip()[:60] or 'Cópia'
+    out['tag'] = task.get('tag') or ('xdc' if task.get('id') == 'main' else 'xdc-' + str(task.get('id', 'x')))
+    return out
+
+
+def tasks():
+    """As tarefas guardadas. Quem vem da versão com uma só agenda recebe a tarefa «Cópia completa», com as mesmas opções,
+    todos os destinos e o mesmo histórico (as cópias antigas continuam a ser reconhecidas e limpas pela etiqueta «xdc»)."""
+    saved = store.setting('backup:tasks')
+    if saved is not None:
+        return [normalize(t) for t in saved]
+    legacy = store.setting('backup:plan')
+    if not legacy:
+        return []
+    main = normalize({**legacy, 'id': 'main', 'name': 'Cópia completa', 'tag': 'xdc', 'destinations': [d['id'] for d in destinations() if d.get('enabled', True)]})
+    store.set_setting('backup:tasks', [main])
+    current = state()
+    carry = {k: current[k] for k in ('last_attempt', 'last_ok', 'armed', 'ok', 'failed_databases') if k in current}
+    if carry:
+        current.setdefault('tasks', {})['main'] = carry
+        store.set_setting('backup:state', current)
+    return [main]
+
+
+def task(task_id):
+    found = next((t for t in tasks() if t['id'] == task_id), None)
+    if not found:
+        raise HTTPException(404, 'Tarefa não encontrada.')
+    return found
 
 
 def destinations():
@@ -61,6 +109,11 @@ def destination(dest_id):
     if not found:
         raise HTTPException(404, 'Destino não encontrado.')
     return found
+
+
+def task_destinations(t, only=None):
+    wanted = [d for d in destinations() if d['id'] in t['destinations'] and d.get('enabled', True)]
+    return [d for d in wanted if only is None or d['id'] == only]
 
 
 # ---------------------------------------------------------------- chave e ferramentas
@@ -83,8 +136,9 @@ def rclone_config():
 def environment(dest):
     cache = store.DATA / 'cache'
     cache.mkdir(mode=0o700, exist_ok=True)
+    # GOGC/GOMEMLIMIT: o restic é feito em Go e, sem teto, deixa a memória crescer; assim fica dentro do orçamento do servidor.
     return {**os.environ, 'RESTIC_REPOSITORY': repository(dest), 'RESTIC_PASSWORD': key(), 'RCLONE_CONFIG': str(rclone_config()),
-            'XDG_CACHE_HOME': str(cache), 'RESTIC_PROGRESS_FPS': '0'}
+            'XDG_CACHE_HOME': str(cache), 'RESTIC_PROGRESS_FPS': '0.1', 'GOGC': '60', 'GOMEMLIMIT': '400MiB'}
 
 
 def repository(dest):
@@ -93,23 +147,111 @@ def repository(dest):
     return f"rclone:xdc{dest['id']}:{dest.get('folder') or 'xdc-backups'}"
 
 
-def execute(args, env=None, timeout=3600, stdin=None):
-    """Ponto único de execução (sem shell); os testes substituem-no."""
+def execute(args, env=None, timeout=3600, stdin=None, on_line=None):
+    """Ponto único de execução (sem shell); os testes substituem-no. Com `on_line` lê a saída à medida que sai (progresso)."""
     try:
-        result = subprocess.run(args, env=env, input=stdin, capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f'{args[0]} excedeu o tempo limite.')
+        if on_line is None:
+            result = subprocess.run(args, env=env, input=stdin, capture_output=True, timeout=timeout)
+            return result.returncode, result.stdout.decode(errors='replace'), result.stderr.decode(errors='replace')
+        proc = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as exc:
         raise RuntimeError(f'Não foi possível executar {args[0]}: {exc}')
-    return result.returncode, result.stdout.decode(errors='replace'), result.stderr.decode(errors='replace')
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f'{args[0]} excedeu o tempo limite.')
+    errors, expired = [], []
+    reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
+    reader.start()
+    timer = threading.Timer(timeout, lambda: (expired.append(1), proc.kill()))
+    timer.start()
+    kept = []
+    try:
+        for raw in proc.stdout:
+            line = raw.decode(errors='replace').rstrip()
+            if not on_line(line):
+                kept.append(line)
+        proc.wait()
+    finally:
+        timer.cancel()
+    reader.join(5)
+    if expired:
+        raise RuntimeError(f'{args[0]} excedeu o tempo limite.')
+    return proc.returncode, '\n'.join(kept), (errors[0] if errors else b'').decode(errors='replace')
 
 
-def restic(dest, *args, timeout=3600):
-    code, out, err = execute(['restic', *args], environment(dest), timeout)
+def restic_version():
+    if 'v' not in _version:
+        code, out, _ = execute(['restic', 'version'], dict(os.environ), 20)
+        found = re.search(r'restic (\d+)\.(\d+)', out) if code == 0 else None
+        _version['v'] = (int(found[1]), int(found[2])) if found else (0, 0)
+    return _version['v']
+
+
+def speed_options(dest):
+    """Opções que aceleram o envio. Só as que esta versão do restic conhece; se alguma falhar, repete-se sem elas."""
+    version, options = restic_version(), []
+    if version >= (0, 14):
+        options += ['--pack-size', '64' if category(dest['kind']) == 'cloud' else '32']
+    if version >= (0, 15) and category(dest['kind']) != 'local':
+        options += ['-o', 'rclone.connections=8']
+    return options
+
+
+def scoped(args):
+    """O restic corre à parte do serviço do painel: não herda o seu limite de memória (que o deixava lento) e leva prioridade baixa."""
+    if _scope['ok'] and system.LINUX and shutil.which('systemd-run') and hasattr(os, 'geteuid') and os.geteuid() == 0:
+        return ['systemd-run', '--scope', '--quiet', '--collect', '-p', 'MemoryHigh=640M', '-p', 'MemoryMax=800M', '-p', 'CPUWeight=40', '-p', 'IOWeight=40', '--', 'nice', '-n', '10', *args]
+    return args
+
+
+def friendly(text):
+    """Põe em português o que costuma correr mal, antes do texto técnico."""
+    low = (text or '').lower()
+    hints = (
+        (('no space left', 'disk quota', 'enospc'), 'Sem espaço no destino ou no disco do servidor.'),
+        (('read-only file system', 'erofs'), 'O disco do destino está só de leitura (verifica se foi montado corretamente).'),
+        (('permission denied', 'operation not permitted', 'eacces'), 'Sem permissão para escrever na pasta do destino.'),
+        (('not a mountpoint', 'no such file or directory'), 'A pasta do destino não existe ou o disco não está montado.'),
+        (('invalid_grant', 'token expired', 'unauthorized_client', '401 unauthorized'), 'A autorização da conta expirou: volta a ligar o destino.'),
+        (('quota', 'storagequotaexceeded', 'rate limit', 'ratelimit', '429'), 'A conta de nuvem atingiu o limite de espaço ou de pedidos.'),
+        (('connection reset', 'i/o timeout', 'no such host', 'network is unreachable', 'timeout', 'tls'), 'Falha de rede a falar com o destino.'),
+        (('wrong password', 'no key found'), 'O destino foi criado com outra chave de recuperação.'),
+    )
+    for words, hint in hints:
+        if any(w in low for w in words):
+            return hint + ' ' + (text or '').strip()[-500:]
+    return (text or '').strip()[-900:]
+
+
+def restic(dest, *args, timeout=3600, on_line=None, fast=False):
+    command = ['restic', *(speed_options(dest) if fast else []), *args]
+    for attempt in range(3):
+        code, out, err = execute(scoped(command), environment(dest), timeout, on_line=on_line) if on_line else execute(scoped(command), environment(dest), timeout)
+        text = (err or out).lower()
+        if code and ('transient scope' in text or 'failed to connect to bus' in text) and _scope['ok']:
+            _scope['ok'] = False                    # sem systemd-run utilizável: corre diretamente, como antes
+            continue
+        if code and fast and command[1] != args[0] and any(w in text for w in ('unknown flag', 'unknown option', 'unknown shorthand', 'unknown extended option')):
+            command = ['restic', *args]             # esta versão não conhece as opções de velocidade
+            continue
+        break
     # 3 = cópia criada, mas algum ficheiro não pôde ser lido
     if code not in (0, 3):
-        raise RuntimeError(f'restic {args[0]}: ' + (err or out).strip()[-1500:])
+        raise RuntimeError(f'restic {args[0]}: ' + friendly(err or out))
     return out
+
+
+# ---------------------------------------------------------------- verificar o destino antes de copiar
+def mount_of(path):
+    """Sistema de ficheiros em que a pasta vive (para avisar de FAT/NTFS, que não guardam permissões Linux)."""
+    best = ('', '')
+    try:
+        for line in Path('/proc/mounts').read_text().splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and (path == parts[1] or path.startswith(parts[1].rstrip('/') + '/')) and len(parts[1]) >= len(best[0]):
+                best = (parts[1], parts[2])
+    except OSError:
+        pass
+    return best
 
 
 def check_mounted(dest):
@@ -121,23 +263,73 @@ def check_mounted(dest):
         raise RuntimeError(f'O disco montado em {mount} não está ligado. Liga-o e monta-o antes de copiar.')
 
 
-def ensure_repository(dest, log):
+def prepare_local(dest, log):
+    """Cria a pasta, prova que se consegue escrever e confirma o espaço: os erros de «não consigo criar pastas» aparecem aqui, claros."""
     check_mounted(dest)
-    code, out, err = execute(['restic', 'cat', 'config'], environment(dest), 300)
+    target = Path(dest['path'])
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        probe = target / '.xdc-write-test'
+        with probe.open('wb') as handle:
+            handle.write(b'xdc')
+            handle.flush()
+            os.fsync(handle.fileno())
+        probe.unlink()
+    except PermissionError:
+        raise RuntimeError(f'Sem permissão para escrever em {target}. Se for um disco externo, monta-o com as permissões certas (ou usa uma pasta em /mnt ou /srv).')
+    except OSError as exc:
+        raise RuntimeError(f'Não consegui criar ou escrever em {target}: {friendly(str(exc))}')
+    try:
+        free = shutil.disk_usage(target).free
+    except OSError:
+        free = None
+    if free is not None and free < MIN_FREE:
+        raise RuntimeError(f'Só há {_size(free)} livres em {target}: liberta espaço (mínimo 512 MB) antes de copiar.')
+    fstype = mount_of(str(target.resolve()))[1]
+    if fstype in ('vfat', 'exfat', 'ntfs', 'ntfs3', 'fuseblk', 'msdos'):
+        log(f'Aviso: {target} está em {fstype}, que não guarda permissões Linux. Funciona, mas um disco ext4 é mais rápido e fiável.')
+
+
+def ensure_repository(dest, log, force=False):
+    ready = state().get('ready', {})
+    if dest['kind'] == 'local':
+        prepare_local(dest, log)
+    if not force and time.time() - ready.get(dest['id'], 0) < READY_FOR:
+        return
+    code, out, err = execute(scoped(['restic', 'cat', 'config']), environment(dest), 300)
     if code == 0:
+        _remember(dest['id'], 'ready')
         return
     text = (err or out).lower()
     if 'wrong password' in text or 'no key found' in text:
         raise RuntimeError('Este destino já tem cópias feitas com outra chave. Importa a chave de recuperação dessas cópias.')
     if not any(sign in text for sign in ('is there a repository', 'unable to open config', 'does not exist', 'not found')):
-        raise RuntimeError('Não foi possível aceder ao destino: ' + (err or out).strip()[-800:])
+        raise RuntimeError('Não foi possível aceder ao destino: ' + friendly(err or out))
     log(f"A preparar o destino «{dest['name']}» pela primeira vez…")
     restic(dest, 'init', timeout=600)
+    _remember(dest['id'], 'ready')
+
+
+_write = threading.Lock()
+
+
+def _remember(dest_id, bucket, value=None):
+    with _write:
+        current = state()
+        current.setdefault(bucket, {})[dest_id] = value if value is not None else time.time()
+        store.set_setting('backup:state', current)
+
+
+def _forget_ready(dest_id):
+    with _write:
+        current = state()
+        current.get('ready', {}).pop(dest_id, None)
+        store.set_setting('backup:state', current)
 
 
 # ---------------------------------------------------------------- o que entra na cópia
-def staging():
-    return store.DATA / 'backup-staging'
+def staging(task_id='main'):
+    return store.DATA / 'backup-staging' / _safe_name(task_id)
 
 
 def _safe_name(value):
@@ -145,13 +337,12 @@ def _safe_name(value):
 
 
 def dump_databases(folder, log):
-    """Nomes estáveis e SQL sem compressão: assim o restic só guarda as linhas que mudaram."""
+    """Nomes estáveis e SQL sem compressão (o restic só guarda as linhas que mudaram). Vários dumps ao mesmo tempo."""
     folder.mkdir(parents=True, exist_ok=True)
-    made, failed = [], []
-    for d in system.databases() if system.LINUX else []:
-        name = d.get('name', '')
-        if not backups.NAME.fullmatch(name):
-            continue
+    rows = [d for d in (system.databases() if system.LINUX else []) if backups.NAME.fullmatch(d.get('name', ''))]
+
+    def one(d):
+        name = d['name']
         engine = 'postgres' if d['engine'] == 'PostgreSQL' else 'mariadb'
         file = folder / f"{engine}--{_safe_name(d.get('instance') or 'host')}--{name}.sql"
         try:
@@ -159,11 +350,15 @@ def dump_databases(folder, log):
                 result = subprocess.run(backups.dump_command(d['engine'], name, d.get('container'), d.get('user')), stdout=handle, stderr=subprocess.PIPE, timeout=1800)
             if result.returncode:
                 raise RuntimeError(result.stderr.decode(errors='replace').strip()[-600:])
-            made.append(file.name)
+            return file.name, None
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
             file.unlink(missing_ok=True)
-            failed.append(name)
-            log(f'✗ Base de dados {name}: {exc}')
+            log(f'✗ Base de dados {name}: {friendly(str(exc))}')
+            return None, name
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(one, rows))
+    made = [m for m, _ in results if m]
+    failed = [f for _, f in results if f]
     log(f'Bases de dados copiadas: {len(made)}' + (f' · falharam: {", ".join(failed)}' if failed else ''))
     return made, failed
 
@@ -210,16 +405,25 @@ def file_paths(include):
     return seen
 
 
-def prepare(include, log):
-    folder = staging()
+def prepare(t, log):
+    """Prepara só o que esta tarefa leva: dumps e cópia do painel numa pasta própria da tarefa, mais as pastas escolhidas."""
+    include, folder = t['include'], staging(t['id'])
     shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(mode=0o700)
-    failed = []
-    if include['databases']:
-        failed = dump_databases(folder / 'databases', log)[1]
-    if include['panel']:
-        copy_panel(folder / 'panel', log)
-    return [str(folder), *file_paths(include)], failed
+    failed, paths = [], []
+    try:
+        folder.mkdir(mode=0o700, parents=True)
+        if include['databases']:
+            failed = dump_databases(folder / 'databases', log)[1]
+        if include['panel']:
+            copy_panel(folder / 'panel', log)
+    except OSError as exc:
+        raise RuntimeError(f'Não consegui preparar a cópia em {folder}: {friendly(str(exc))}')
+    if include['databases'] or include['panel']:
+        paths.append(str(folder))
+    paths += file_paths(include)
+    if not paths:
+        raise RuntimeError('Esta tarefa não tem nada para copiar. Escolhe o que incluir.')
+    return paths, failed
 
 
 # ---------------------------------------------------------------- execução
@@ -234,7 +438,27 @@ def summary(output):
     return {}
 
 
-def copy_to(dest, paths, keep, log):
+def progress(log, label):
+    """Escreve no registo, de 20 em 20 segundos, quanto já foi analisado; as outras linhas ficam para o resumo final."""
+    last = [0.0]
+
+    def handle(line):
+        if line.startswith('{') and '"message_type":"status"' in line.replace(' ', ''):
+            if time.time() - last[0] > 20:
+                last[0] = time.time()
+                try:
+                    s = json.loads(line)
+                    log(f"  {label}: {round(100 * float(s.get('percent_done', 0)))}% · {s.get('files_done', 0)} ficheiros · {_size(s.get('bytes_done'))}")
+                except (ValueError, TypeError):
+                    pass
+            return True
+        return False
+    return handle
+
+
+def copy_to(t, dest, paths, log):
+    """Uma tarefa num destino: verifica, envia (repete se a rede falhar), apaga o que passou do prazo e, de vez em quando, limpa."""
+    started = time.time()
     ensure_repository(dest, log)
     log(f"A enviar para «{dest['name']}»…")
     restic(dest, 'unlock', timeout=300)
@@ -242,11 +466,30 @@ def copy_to(dest, paths, keep, log):
     own = ['--exclude', str(store.DATA / 'cache'), '--exclude', str(store.DATA / 'backups'), '--exclude', str(store.DATA / 'restores')]
     if dest['kind'] == 'local':
         own += ['--exclude', repository(dest)]
-    done = summary(restic(dest, 'backup', '--json', '--tag', 'xdc', '--exclude-caches', *excludes, *own, *paths, timeout=6 * 3600))
+    attempts = 1 if dest['kind'] == 'local' else 3
+    for attempt in range(1, attempts + 1):
+        try:
+            out = restic(dest, 'backup', '--json', '--tag', t['tag'], '--exclude-caches', '--exclude-if-present', '.nobackup', *excludes, *own, *paths,
+                         timeout=8 * 3600, on_line=progress(log, dest['name']), fast=True)
+            break
+        except RuntimeError as exc:
+            if attempt == attempts or not any(w in str(exc).lower() for w in ('rede', 'timeout', 'connection', 'reset', 'tls', '429', 'rate limit', 'temporar')):
+                _forget_ready(dest['id'])
+                raise
+            wait = 20 * attempt
+            log(f"  «{dest['name']}»: falhou ({str(exc)[:120]}). Nova tentativa em {wait} s ({attempt}/{attempts - 1})…")
+            time.sleep(wait)
+    done = summary(out)
     log(f"✓ «{dest['name']}»: {done.get('total_files_processed', '?')} ficheiros, {_size(done.get('total_bytes_processed'))} analisados, só {_size(done.get('data_added'))} novos.")
-    restic(dest, 'forget', '--tag', 'xdc', '--group-by', 'host,tags', '--prune',
-           '--keep-daily', str(keep['daily']), '--keep-weekly', str(keep['weekly']), '--keep-monthly', str(keep['monthly']), '--keep-last', '3', timeout=3 * 3600)
-    return {'snapshot': (done.get('snapshot_id') or '')[:8], 'size': done.get('total_bytes_processed'), 'added': done.get('data_added'), 'files': done.get('total_files_processed')}
+    keep = t['keep']
+    restic(dest, 'forget', '--tag', t['tag'], '--group-by', 'host,tags',
+           '--keep-daily', str(keep['daily']), '--keep-weekly', str(keep['weekly']), '--keep-monthly', str(keep['monthly']), '--keep-last', '3', timeout=3600)
+    if time.time() - state().get('prune', {}).get(dest['id'], 0) > PRUNE_EVERY:
+        log(f"A limpar «{dest['name']}» (uma vez por semana)…")
+        restic(dest, 'prune', '--max-unused', '10%', timeout=4 * 3600)
+        _remember(dest['id'], 'prune')
+    return {'snapshot': (done.get('snapshot_id') or '')[:8], 'size': done.get('total_bytes_processed'), 'added': done.get('data_added'),
+            'files': done.get('total_files_processed'), 'seconds': round(time.time() - started, 1)}
 
 
 def _size(n):
@@ -259,62 +502,117 @@ def _size(n):
         n /= 1024
 
 
-def run(log=print, only=None):
-    if not tools()['restic']:
-        raise RuntimeError('O restic não está instalado. Instala-o em Definições → Backups.')
-    targets = [d for d in destinations() if d.get('enabled', True) and (only is None or d['id'] == only)]
+def run_task(t, log=print, only=None):
+    """Executa uma tarefa. Devolve True se tudo correu bem em todos os destinos."""
+    targets = task_destinations(t, only)
     if not targets:
-        raise RuntimeError('Não há nenhum destino ativo. Adiciona um disco ou uma conta de nuvem.')
-    if not _busy.acquire(blocking=False):
-        raise RuntimeError('Já há uma cópia de segurança a correr.')
+        raise RuntimeError(f"A tarefa «{t['name']}» não tem nenhum destino ativo.")
     started = time.time()
-    results, failed_db = {}, []
+    results, failed_db, paths = {}, [], []
+    log(f"▶ Tarefa «{t['name']}» → {', '.join(d['name'] for d in targets)}")
     try:
-        paths, failed_db = prepare(plan()['include'], log)
-        for dest in targets:
+        paths, failed_db = prepare(t, log)
+
+        def one(dest):
+            def say(message):
+                log(message if len(targets) == 1 else f"[{dest['name']}] {message}")
             try:
-                results[dest['id']] = {'time': time.time(), 'ok': True, **copy_to(dest, paths, plan()['keep'], log)}
+                return dest['id'], {'time': time.time(), 'ok': True, **copy_to(t, dest, paths, say)}
             except (RuntimeError, OSError) as exc:
                 log(f"✗ «{dest['name']}»: {exc}")
-                results[dest['id']] = {'time': time.time(), 'ok': False, 'error': str(exc)[:600]}
+                return dest['id'], {'time': time.time(), 'ok': False, 'error': str(exc)[:600]}
+        # um destino lento (nuvem) não faz esperar o outro (disco)
+        with ThreadPoolExecutor(max_workers=min(3, len(targets))) as pool:
+            results = dict(pool.map(one, targets))
+    except RuntimeError as exc:
+        log(f'✗ {exc}')
+        results = {d['id']: {'time': time.time(), 'ok': False, 'error': str(exc)[:600]} for d in targets}
     finally:
-        shutil.rmtree(staging(), ignore_errors=True)   # os dumps em claro não ficam no disco
-        _busy.release()
-        current = state()
+        shutil.rmtree(staging(t['id']), ignore_errors=True)   # os dumps em claro não ficam no disco
         good = bool(results) and all(r['ok'] for r in results.values()) and not failed_db
-        current.update(last_attempt=started, ok=good, failed_databases=failed_db, destinations={**current.get('destinations', {}), **results})
-        if any(r['ok'] for r in results.values()):
-            current['last_ok'] = started
-        store.set_setting('backup:state', current)
+        with _write:
+            current = state()
+            mine = current.setdefault('tasks', {}).setdefault(t['id'], {})
+            mine.update(last_attempt=started, ok=good, failed_databases=failed_db, seconds=round(time.time() - started, 1), runs={**mine.get('runs', {}), **results})
+            if any(r['ok'] for r in results.values()):
+                mine['last_ok'] = started
+            current['destinations'] = {**current.get('destinations', {}), **results}
+            current.update(last_attempt=started, ok=good)        # resumo global (ecrã do servidor e avisos)
+            if any(r['ok'] for r in results.values()):
+                current['last_ok'] = started
+            store.set_setting('backup:state', current)
         if not good:
-            _warn(results, failed_db)
-    if not good:
+            _warn(t, results, failed_db)
+    log(f"{'✓' if good else '✗'} «{t['name']}» {'concluída' if good else 'terminou com falhas'} em {int(time.time() - started)} s.")
+    return good
+
+
+def run(log=print, only=None, task_id=None):
+    """Corre uma tarefa (ou todas as ativas, uma a seguir à outra). Levanta erro se alguma falhar."""
+    if not tools()['restic']:
+        raise RuntimeError('O restic não está instalado. Instala-o em Definições → Backups.')
+    chosen = [task(task_id)] if task_id else [t for t in tasks() if t['enabled']]
+    if not chosen:
+        raise RuntimeError('Não há nenhuma tarefa de cópia. Cria uma tarefa e escolhe os destinos.')
+    if not _busy.acquire(blocking=False):
+        raise RuntimeError('Já há uma cópia de segurança a correr.')
+    try:
+        outcomes = [run_task(t, log, only) for t in chosen]
+    finally:
+        _busy.release()
+    if not all(outcomes):
         raise RuntimeError('A cópia de segurança terminou com falhas. Consulta o registo acima.')
-    log(f'Cópia de segurança concluída em {int(time.time() - started)} s.')
 
 
-def _warn(results, failed_db):
+def _warn(t, results, failed_db):
     try:
         from . import alerts
         cfg = alerts.config()
         if cfg.get('enabled'):
             bad = [r.get('error', '') for r in results.values() if not r['ok']]
-            alerts.dispatch('Falha na cópia de segurança', '\n'.join(bad + failed_db) or 'Consulta o painel.', cfg)
+            alerts.dispatch(f"Falha na cópia de segurança «{t['name']}»", '\n'.join(bad + failed_db) or 'Consulta o painel.', cfg)
     except Exception:
         pass
 
 
+def verify(dest, log):
+    """Lê uma parte das cópias e confirma que estão íntegras (a verificação completa de um destino na nuvem custaria muito tráfego)."""
+    ensure_repository(dest, log, force=True)
+    log(f"A verificar «{dest['name']}»…")
+    restic(dest, 'unlock', timeout=300)
+    restic(dest, 'check', '--read-data-subset=3%', timeout=3 * 3600)
+    log(f"✓ «{dest['name']}»: estrutura íntegra e uma amostra de 3% dos dados lida sem erros.")
+
+
 # ---------------------------------------------------------------- agenda
+def _at(p):
+    return (int(x) for x in p['at'].split(':'))
+
+
 def slots(p, now):
     """O último momento agendado que já passou e o próximo."""
-    if p['every'] == 'hourly':
+    every = p['every']
+    t = time.localtime(now)
+    if every == 'hourly':
         base = now - now % 3600
         return base, base + 3600
-    hh, mm = (int(x) for x in p['at'].split(':'))
-    t = time.localtime(now)
+    hh, mm = _at(p)
+    if every == 'hours':
+        step = max(1, int(p.get('hours', 6))) * 3600
+        midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+        last = midnight + ((now - midnight) // step) * step
+        return last, last + step
+    if every == 'monthly':
+        day = min(28, max(1, int(p.get('day', 1))))
+        this = time.mktime((t.tm_year, t.tm_mon, day, hh, mm, 0, 0, 0, -1))
+        before = (t.tm_year, t.tm_mon - 1, day, hh, mm, 0, 0, 0, -1)
+        after = (t.tm_year, t.tm_mon + 1, day, hh, mm, 0, 0, 0, -1)
+        if this <= now:
+            return this, time.mktime(after)
+        return time.mktime(before), this
     today = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hh, mm, 0, 0, 0, -1))
     step = 86400
-    if p['every'] == 'weekly':
+    if every == 'weekly':
         today -= ((t.tm_wday - p['weekday']) % 7) * 86400
         step = 7 * 86400
     last = today if today <= now else today - step
@@ -329,29 +627,52 @@ def due(p, current, now=None):
 
 
 def tick():
-    """Chamado a cada minuto pelo ciclo de fundo."""
-    p, current = plan(), state()
-    if not system.LINUX or not due(p, current):
+    """Chamado a cada minuto pelo ciclo de fundo: põe na fila as tarefas que chegaram à hora."""
+    if not system.LINUX:
         return False
-    current['last_attempt'] = time.time()
-    store.set_setting('backup:state', current)
-    _core().enqueue('backup.run', run, unique=True)
-    return True
+    queued = False
+    for t in tasks():
+        current = state()
+        mine = current.get('tasks', {}).get(t['id'], {})
+        if not due(t, mine):
+            continue
+        before = mine.get('last_attempt')
+        current.setdefault('tasks', {}).setdefault(t['id'], {})['last_attempt'] = time.time()
+        store.set_setting('backup:state', current)
+        try:
+            _core().enqueue(f"backup.task.{t['id']}", lambda log, t=t: _run_scheduled(t, log), unique=True)
+            queued = True
+        except HTTPException:                       # fila cheia: volta a tentar no minuto seguinte
+            current = state()
+            current['tasks'][t['id']]['last_attempt'] = before or 0
+            store.set_setting('backup:state', current)
+    return queued
+
+
+def _run_scheduled(t, log):
+    run(log, task_id=t['id'])
 
 
 def status(now=None):
     """Resumo para o painel, os avisos e o ecrã do servidor. Considera também a agenda antiga só de bases de dados."""
     now = now or time.time()
-    p, current = plan(), state()
+    rows, current = tasks(), state()
     legacy, legacy_last = backups.config(), store.setting('backup:last') or {}
-    last = current.get('last_ok') or (legacy_last.get('time') if legacy_last.get('count') else None)
-    out = {'enabled': bool(p['enabled'] or legacy['enabled']), 'last': last, 'failed': current.get('ok') is False, 'overdue': False, 'next': None, 'local_only': False}
-    if p['enabled']:
-        previous, following = slots(p, now)
-        gap = following - previous
-        reference = current.get('last_ok') or current.get('armed') or now
-        out.update(next=following, overdue=now - reference > gap + 6 * 3600)
-    active = [d for d in destinations() if d.get('enabled', True)]
+    live = [t for t in rows if t['enabled']]
+    mine = {t['id']: current.get('tasks', {}).get(t['id'], {}) for t in rows}
+    last = max([m.get('last_ok', 0) for m in mine.values()] + [0]) or (legacy_last.get('time') if legacy_last.get('count') else None)
+    out = {'enabled': bool(live or legacy['enabled']), 'last': last, 'failed': any(mine[t['id']].get('ok') is False for t in live),
+           'overdue': False, 'next': None, 'local_only': False, 'tasks': len(rows), 'active_tasks': len(live)}
+    upcoming = []
+    for t in live:
+        previous, following = slots(t, now)
+        reference = mine[t['id']].get('last_ok') or mine[t['id']].get('armed') or now
+        upcoming.append(following)
+        if now - reference > (following - previous) + 6 * 3600:
+            out['overdue'] = True
+    out['next'] = min(upcoming) if upcoming else None
+    used = {d for t in live for d in t['destinations']}
+    active = [d for d in destinations() if d.get('enabled', True) and d['id'] in used]
     out['local_only'] = bool(active) and all(d['kind'] == 'local' and d.get('same_disk') for d in active)
     return out
 
@@ -424,6 +745,7 @@ def token(value):
 def remote_settings(kind, fields, previous=None):
     """Converte o formulário na secção rclone do destino. Campos secretos em branco mantêm o valor anterior."""
     previous = previous or {}
+
     def need(name, label):
         value = _one_line(fields.get(name), label)
         if not value:
@@ -510,25 +832,38 @@ def write_remote(dest_id, section):
 
 
 # ---------------------------------------------------------------- restauro
+def tag_names():
+    """etiqueta → nome da tarefa, para mostrar de que tarefa é cada cópia."""
+    return {t['tag']: t['name'] for t in tasks()}
+
+
 def snapshots(dest):
     check_mounted(dest)
-    rows = json.loads(restic(dest, 'snapshots', '--json', '--tag', 'xdc', timeout=600) or '[]')
-    return [{'id': r['short_id'], 'time': r['time'], 'host': r.get('hostname'), 'paths': r.get('paths', []),
-             'size': (r.get('summary') or {}).get('total_bytes_processed')} for r in reversed(rows)]
+    names = tag_names()
+    rows = json.loads(restic(dest, 'snapshots', '--json', timeout=600) or '[]')
+    found = []
+    for r in reversed(rows):
+        mine = [x for x in (r.get('tags') or []) if x == 'xdc' or x.startswith('xdc-')]
+        if not mine:
+            continue
+        found.append({'id': r['short_id'], 'time': r['time'], 'host': r.get('hostname'), 'paths': r.get('paths', []), 'task': names.get(mine[0]) or 'Cópia',
+                      'size': (r.get('summary') or {}).get('total_bytes_processed')})
+    return found
 
 
 def snapshot_databases(dest, snap):
-    out = restic(dest, 'ls', '--json', snap, (staging() / 'databases').as_posix(), timeout=600)
+    out = restic(dest, 'find', '--json', '-s', snap, '*.sql', timeout=600)
     found = []
-    for line in out.splitlines():
-        try:
-            node = json.loads(line)
-        except ValueError:
-            continue
-        if node.get('type') == 'file' and node.get('name', '').endswith('.sql'):
-            parts = node['name'][:-4].split('--')
-            if len(parts) == 3:
-                found.append({'file': node['name'], 'path': node['path'], 'engine': parts[0], 'instance': parts[1], 'database': parts[2], 'size': node.get('size')})
+    try:
+        blocks = json.loads(out or '[]')
+    except ValueError:
+        blocks = []
+    for block in blocks:
+        for node in block.get('matches', []):
+            if node.get('type') == 'file' and node.get('name', '').endswith('.sql') and '/databases/' in node.get('path', ''):
+                parts = node['name'][:-4].split('--')
+                if len(parts) == 3:
+                    found.append({'file': node['name'], 'path': node['path'], 'engine': parts[0], 'instance': parts[1], 'database': parts[2], 'size': node.get('size')})
     return found
 
 
@@ -576,13 +911,18 @@ class KeepIn(BaseModel):
     monthly: int = Field(6, ge=0, le=60)
 
 
-class PlanIn(BaseModel):
-    enabled: bool = False
-    every: str = Field('daily', pattern=r'^(hourly|daily|weekly)$')
+class TaskIn(BaseModel):
+    id: str | None = Field(None, pattern=r'^([0-9a-f]{8}|main)$')
+    name: str = Field('Cópia', min_length=1, max_length=60)
+    enabled: bool = True
+    every: str = Field('daily', pattern=r'^(hours|hourly|daily|weekly|monthly)$')
+    hours: int = Field(6, ge=1, le=12)
     at: str = Field('03:00', pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
     weekday: int = Field(6, ge=0, le=6)
+    day: int = Field(1, ge=1, le=28)
     include: IncludeIn = IncludeIn()
     keep: KeepIn = KeepIn()
+    destinations: list[str] = Field([], max_length=8)
 
 
 class DestinationIn(BaseModel):
@@ -598,9 +938,15 @@ class DestinationIn(BaseModel):
 
 def overview():
     current = state()
-    return {'plan': plan(), 'destinations': [{**d, 'last': current.get('destinations', {}).get(d['id']), 'repository': repository(d)} for d in destinations()],
+    rows = tasks()
+    names = {d['id']: d['name'] for d in destinations()}
+    return {'tasks': [{**t, 'state': current.get('tasks', {}).get(t['id'], {}), 'next': slots(t, time.time())[1] if t['enabled'] else None,
+                       'destination_names': [names[i] for i in t['destinations'] if i in names]} for t in rows],
+            'destinations': [{**d, 'category': category(d['kind']), 'last': current.get('destinations', {}).get(d['id']), 'repository': repository(d),
+                              'used_by': [t['id'] for t in rows if d['id'] in t['destinations']]} for d in destinations()],
             'state': {k: current.get(k) for k in ('last_attempt', 'last_ok', 'ok', 'failed_databases')}, 'status': status(), 'tools': tools(), 'disks': disks(),
-            'running': _core().running_job('backup.run'), 'has_key': bool(store.setting('backup:key')), 'key_saved': bool(store.setting('backup:key_saved'))}
+            'running': _core().running_job('backup.run') or next((j for t in rows if (j := _core().running_job(f"backup.task.{t['id']}"))), None),
+            'has_key': bool(store.setting('backup:key')), 'key_saved': bool(store.setting('backup:key_saved'))}
 
 
 @router.get('')
@@ -608,24 +954,81 @@ def center():
     return overview()
 
 
-@router.post('/plan')
-def plan_save(data: PlanIn):
-    value = data.model_dump()
+def _check_task(value):
     for p in value['include']['paths']:
         if not re.fullmatch(r'/[^\x00\n]{0,250}', p) or p.rstrip('/') in ('', '/proc', '/sys', '/dev', '/run'):
             raise HTTPException(400, f'Pasta inválida: {p[:80]}')
         if hidden_from_service(p):
             raise HTTPException(400, 'O painel não tem acesso a /home nem a /root. Move os ficheiros para /srv ou /var/www.')
-    if value['enabled'] and not any(d.get('enabled', True) for d in destinations()):
-        raise HTTPException(409, 'Adiciona primeiro um destino: outro disco ou uma conta de nuvem.')
-    before = plan()
-    store.set_setting('backup:plan', value)
-    if value['enabled'] and (not before['enabled'] or any(before[k] != value[k] for k in ('every', 'at', 'weekday'))):
+    known = {d['id'] for d in destinations()}
+    if any(i not in known for i in value['destinations']):
+        raise HTTPException(400, 'Um dos destinos escolhidos já não existe.')
+    inc = value['include']
+    if not (inc['databases'] or inc['panel'] or inc['sites'] or inc['web'] or inc['volumes'] or inc['paths']):
+        raise HTTPException(400, 'Escolhe pelo menos uma coisa para copiar.')
+    if value['enabled'] and not value['destinations']:
+        raise HTTPException(409, 'Escolhe pelo menos um destino para esta tarefa (outro disco, um servidor ou a nuvem).')
+    if value['enabled'] and not any(d.get('enabled', True) and d['id'] in value['destinations'] for d in destinations()):
+        raise HTTPException(409, 'Os destinos escolhidos estão em pausa. Ativa um deles.')
+
+
+@router.post('/tasks')
+def task_save(data: TaskIn):
+    value = data.model_dump()
+    rows = tasks()
+    old = next((t for t in rows if t['id'] == data.id), None) if data.id else None
+    if data.id and not old:
+        raise HTTPException(404, 'Tarefa não encontrada.')
+    if not old and len(rows) >= 12:
+        raise HTTPException(400, 'Máximo de 12 tarefas.')
+    _check_task(value)
+    item = normalize({**value, 'id': old['id'] if old else secrets.token_hex(4), 'tag': old['tag'] if old else None})
+    if not old:
+        item['tag'] = 'xdc-' + item['id']
+    store.set_setting('backup:tasks', [item if t['id'] == item['id'] else t for t in rows] if old else rows + [item])
+    schedule_changed = not old or any(old.get(k) != item[k] for k in ('every', 'hours', 'at', 'weekday', 'day', 'enabled'))
+    if item['enabled'] and schedule_changed:
         current = state()
-        current['armed'] = time.time()   # a primeira cópia é na próxima hora marcada, não já
+        current.setdefault('tasks', {}).setdefault(item['id'], {})['armed'] = time.time()   # a primeira cópia é na próxima hora marcada, não já
         store.set_setting('backup:state', current)
-    store.audit('backup.plan', f"{'ativa' if value['enabled'] else 'desativada'} · {value['every']} {value['at']}")
+    store.audit('backup.task', f"{item['name']} · {'ativa' if item['enabled'] else 'em pausa'} · {item['every']} {item['at']}")
+    return {**overview(), 'saved': item['id']}
+
+
+@router.delete('/tasks/{task_id}')
+def task_delete(task_id: str):
+    item = task(task_id)
+    store.set_setting('backup:tasks', [t for t in tasks() if t['id'] != task_id])
+    current = state()
+    current.get('tasks', {}).pop(task_id, None)
+    store.set_setting('backup:state', current)
+    store.audit('backup.task.delete', item['name'])
     return overview()
+
+
+class ToggleIn(BaseModel):
+    enabled: bool
+
+
+@router.post('/tasks/{task_id}/toggle')
+def task_toggle(task_id: str, data: ToggleIn):
+    item = task(task_id)
+    return task_save(TaskIn(**{**{k: item[k] for k in ('id', 'name', 'every', 'hours', 'at', 'weekday', 'day', 'include', 'keep', 'destinations')}, 'enabled': data.enabled}))
+
+
+class RunIn(BaseModel):
+    destination: str | None = Field(None, pattern=r'^[0-9a-f]{8}$')
+    task: str | None = Field(None, pattern=r'^([0-9a-f]{8}|main)$')
+
+
+@router.post('/tasks/{task_id}/run')
+def task_run(task_id: str, data: RunIn | None = None):
+    system.require_linux()
+    task(task_id)
+    only = data.destination if data else None
+    if only:
+        destination(only)
+    return _core().enqueue(f'backup.task.{task_id}', lambda log: run(log, only, task_id), unique=True)
 
 
 @router.post('/destinations')
@@ -667,6 +1070,7 @@ def destination_save(data: DestinationIn):
             write_remote(item['id'], remote_settings(data.kind, data.fields, previous))
     key()   # a chave existe a partir do primeiro destino
     store.set_setting('backup:destinations', [item if d['id'] == item['id'] else d for d in rows] if old else rows + [item])
+    _forget_ready(item['id'])
     store.audit('backup.destination', f"{item['name']} · {item['kind']}")
     return {**overview(), 'saved': item['id']}
 
@@ -679,9 +1083,17 @@ def destination_delete(dest_id: str):
         write_remote(dest_id, None)
     current = state()
     current.get('destinations', {}).pop(dest_id, None)
+    for bucket in ('ready', 'prune'):
+        current.get(bucket, {}).pop(dest_id, None)
     store.set_setting('backup:state', current)
-    if not any(d.get('enabled', True) for d in destinations()):
-        store.set_setting('backup:plan', {**plan(), 'enabled': False})
+    # as tarefas deixam de apontar para ele; uma que fique sem nenhum destino pára, em vez de escolher outros por conta própria
+    fixed = []
+    for t in tasks():
+        t = {**t, 'destinations': [i for i in t['destinations'] if i != dest_id]}
+        if not t['destinations']:
+            t['enabled'] = False
+        fixed.append(t)
+    store.set_setting('backup:tasks', fixed)
     store.audit('backup.destination.delete', item['name'])
     return overview()
 
@@ -691,11 +1103,15 @@ def destination_test(dest_id: str):
     item = destination(dest_id)
     if not tools()['restic']:
         raise HTTPException(409, 'Instala primeiro o restic.')
-    return _core().enqueue(f'backup.test.{dest_id}', lambda log: (ensure_repository(item, log), log(f"✓ «{item['name']}» está ligado e pronto.")) and None, unique=True)
+    return _core().enqueue(f'backup.test.{dest_id}', lambda log: (ensure_repository(item, log, force=True), log(f"✓ «{item['name']}» está ligado e pronto.")) and None, unique=True)
 
 
-class RunIn(BaseModel):
-    destination: str | None = Field(None, pattern=r'^[0-9a-f]{8}$')
+@router.post('/destinations/{dest_id}/verify')
+def destination_verify(dest_id: str):
+    item = destination(dest_id)
+    if not tools()['restic']:
+        raise HTTPException(409, 'Instala primeiro o restic.')
+    return _core().enqueue(f'backup.verify.{dest_id}', lambda log: verify(item, log), unique=True)
 
 
 @router.post('/run')
@@ -703,7 +1119,9 @@ def run_now(data: RunIn):
     system.require_linux()
     if data.destination:
         destination(data.destination)
-    return _core().enqueue('backup.run', lambda log: run(log, data.destination), unique=True)
+    if data.task:
+        task(data.task)
+    return _core().enqueue('backup.run', lambda log: run(log, data.destination, data.task), unique=True)
 
 
 @router.get('/destinations/{dest_id}/snapshots')

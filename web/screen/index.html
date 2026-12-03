@@ -1,0 +1,113 @@
+<!doctype html>
+<!-- XDC Control - (c) 2026 X Delta Core - XDC-SIG:c6ef02a33590d83b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server -->
+<!-- XDC Control - ecrã do monitor do servidor. Página estática servida só em 127.0.0.1 pelo serviço xdc-screen-data. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>XDC Control</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="stylesheet" href="screen.css">
+  <script src="screen.js" defer></script>
+</head>
+<body>
+  <div class="screen" id="screen">
+    <header class="top">
+      <div class="brand">
+        <span class="brand-x" id="brand-logo"><svg viewBox="120 140 760 725" aria-hidden="true"><path d="M153 160H372L498 343L615 493L868 845H645L507 640L393 500Z"/><path d="M642 160H850L627 471L522 338Z"/><path d="M377 520L490 653L363 845H142Z"/></svg></span>
+        <div class="brand-name"><b id="brand-name">XDC Control</b><small id="brand-sub">X DELTA CORE</small></div>
+      </div>
+      <div class="host"><strong id="host-name"></strong><span id="host-info"></span></div>
+      <div class="top-right">
+        <span class="link" id="panel-state"><i class="dot mute"></i><span></span></span>
+        <div class="clock"><time id="clock">--:--:--</time><span id="date"></span></div>
+      </div>
+    </header>
+
+    <div class="incident" id="incident" hidden></div>
+    <div class="strip" id="strip"></div>
+
+    <main class="views" id="views">
+      <!-- 1 · Visão geral -->
+      <section class="view v-overview" id="v-overview" hidden>
+        <div class="kpis" aria-label="Metrics">
+          <article class="card kpi" id="k-cpu" data-part="system"><div class="k-top"><span data-t="cpu"></span><small></small><i class="k-dot k1"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
+          <article class="card kpi" id="k-mem"><div class="k-top"><span data-t="mem"></span><small></small><i class="k-dot k2"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
+          <article class="card kpi" id="k-disk"><div class="k-top"><span data-t="disk"></span><small></small><i class="k-dot k3"></i></div><div class="k-val"></div><div class="k-sub"></div><div class="bar"><i></i></div><div class="k-sub k-swap"></div><div class="bar swap"><i></i></div></article>
+          <article class="card kpi" id="k-net"><div class="k-top"><span data-t="net"></span><small></small><i class="k-dot k4"></i></div><div class="k-val"></div><div class="k-sub"></div><svg class="sp" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg></article>
+        </div>
+        <div class="main">
+          <article class="card" data-part="sites"><h2><span data-t="sites"></span><em id="sites-count"></em></h2><ul class="list" id="sites"></ul></article>
+          <article class="card" data-part="services"><h2><span data-t="services"></span><em id="services-count"></em></h2><ul class="list" id="services"></ul></article>
+          <article class="card" data-part="identity"><h2><span data-t="disks"></span></h2><div class="list" id="disks"></div><div class="sub" data-t="procs"></div><div class="list" id="procs"></div></article>
+        </div>
+        <div class="low">
+          <article class="card" data-part="backup"><h2><span data-t="backups"></span></h2><ul class="list" id="backups"></ul></article>
+          <article class="card" data-part="alerts"><h2><span data-t="alerts"></span><em id="alerts-count"></em></h2><ul class="list" id="alerts"></ul></article>
+          <article class="card"><h2><span data-t="access"></span></h2><div class="access" id="access"></div></article>
+        </div>
+      </section>
+
+      <!-- 2 · Aplicações e containers -->
+      <section class="view v-apps" id="v-apps" hidden>
+        <div class="stats">
+          <article class="card stat" id="s-apps"><span data-t="st_apps"></span><b></b><small></small></article>
+          <article class="card stat" id="s-up"><span data-t="st_up"></span><b></b><small></small></article>
+          <article class="card stat" id="s-ct"><span data-t="st_ct"></span><b></b><small></small></article>
+          <article class="card stat" id="s-jobs"><span data-t="st_jobs"></span><b></b><small></small></article>
+        </div>
+        <div class="main wide3">
+          <article class="card" data-part="apps"><h2><span data-t="apps"></span><em id="apps-count"></em></h2><ul class="list" id="apps"></ul></article>
+          <article class="card" data-part="docker"><h2><span data-t="containers"></span><em id="ct-count"></em></h2><ul class="list" id="ct"></ul></article>
+          <div class="col">
+            <article class="card" data-part="activity"><h2><span data-t="ops"></span></h2><ul class="list" id="jobs"></ul></article>
+            <article class="card" data-part="activity"><h2><span data-t="activity"></span></h2><ul class="list" id="audit"></ul></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3 · Segurança -->
+      <section class="view v-security" id="v-security" hidden>
+        <div class="stats">
+          <article class="card stat" id="s-banned"><span data-t="st_banned"></span><b></b><small></small></article>
+          <article class="card stat" id="s-failed"><span data-t="st_failed"></span><b></b><small></small></article>
+          <article class="card stat" id="s-ssh"><span data-t="st_ssh"></span><b></b><small></small></article>
+          <article class="card stat" id="s-ext"><span data-t="st_ext"></span><b></b><small></small></article>
+        </div>
+        <div class="main wide3">
+          <article class="card" data-part="security"><h2><span data-t="jails"></span></h2><ul class="list" id="jails"></ul></article>
+          <div class="col">
+            <article class="card" data-part="security"><h2><span data-t="logins"></span></h2><ul class="list" id="logins"></ul></article>
+            <article class="card" data-part="security"><h2><span data-t="remotes"></span></h2><ul class="list" id="remotes"></ul></article>
+          </div>
+          <div class="col">
+            <article class="card" data-part="certs"><h2><span data-t="certs"></span></h2><ul class="list" id="certs"></ul></article>
+            <article class="card" data-part="security"><h2><span data-t="exposed"></span></h2><ul class="list" id="exposed"></ul></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4 · Sistema -->
+      <section class="view v-system" id="v-system" hidden>
+        <div class="stats">
+          <article class="card stat" id="s-uptime"><span data-t="st_uptime"></span><b></b><small></small></article>
+          <article class="card stat" id="s-load"><span data-t="st_load"></span><b></b><small></small></article>
+          <article class="card stat" id="s-inodes"><span data-t="st_inodes"></span><b></b><small></small></article>
+          <article class="card stat" id="s-inet"><span data-t="st_inet"></span><b></b><small></small></article>
+        </div>
+        <div class="main wide3">
+          <article class="card"><h2><span data-t="percore"></span></h2><div class="list cores" id="cores"></div></article>
+          <article class="card" data-part="network"><h2><span data-t="netif"></span></h2><ul class="list" id="ifaces"></ul><div class="sub" data-t="diskio"></div><ul class="list" id="io"></ul></article>
+          <article class="card" data-part="system"><h2><span data-t="maint"></span></h2><ul class="list" id="maint"></ul></article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot"><span><b id="f-brand"></b> <span id="f-version"></span></span><span class="dots" id="dots"></span><span class="live"><i class="dot" id="live-dot"></i><span id="live-text"></span></span></footer>
+
+    <div class="waiting" id="waiting"><div><i class="spin"></i><span id="waiting-text">…</span></div></div>
+  </div>
+  <div class="dim" id="dim" aria-hidden="true"></div>
+</body>
+</html>
