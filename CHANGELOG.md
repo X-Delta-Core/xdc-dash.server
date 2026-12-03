@@ -6,6 +6,14 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.2 · 2026-12-03
+
+**Ecrã do monitor: aparece sempre**
+- **Causa do monitor não mostrar o ecrã novo:** uma atualização do painel só muda `/opt/xdc-panel`; o script `/usr/local/bin/xdc-screen`, os serviços do ecrã e os pacotes (cage, Chromium) são do sistema e ficavam na versão antiga, por isso o monitor continuava na consola de texto.
+- O painel repara-o sozinho: ao arrancar depois de uma atualização, se o ecrã ficou para trás, atualiza o script e instala o ecrã gráfico em segundo plano (uma vez por versão). Quem escolheu `xdc-screen enable text` fica com texto.
+- **Definições → Ecrã do servidor** mostra o modo do monitor, o monitor ligado e os componentes, com o botão «Instalar ou reparar o ecrã gráfico» (sem precisar de sudo no servidor).
+- A instalação passa a incluir letras (fontes) e os controladores gráficos Mesa, que o Chromium precisa para desenhar, e instala menos pacotes (sem os «recomendados»).
+
 ## 0.8.1 · 2026-12-02
 
 > **Depois de atualizar corre outra vez o comando de instalação:** instala o Chromium e o `cage`, atualiza os serviços do ecrã do monitor e o vigia que reinicia o navegador.

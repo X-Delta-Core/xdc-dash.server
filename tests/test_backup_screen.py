@@ -513,6 +513,26 @@ class KioskTests(unittest.TestCase):
         self.assertIn('fine', data['ages'])
         self.assertEqual({name for name, _ in screen.Collector.PARTS} >= {'_security', '_certs', '_docker', '_apps', '_network', '_system'}, True)
 
+    def test_old_screen_left_behind_by_a_panel_update_is_detected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            unit, mine, installed, mode = folder / 'xdc-screen.service', folder / 'new', folder / 'installed', folder / 'screen.mode'
+            unit.write_text('ExecStart=/opt/xdc-panel/.venv/bin/python -m server.screen\n')
+            mine.write_text('novo')
+            installed.write_text('antigo')
+            with patch.object(screen, 'SCREEN_UNIT', unit), patch.object(screen, 'PANEL_SCRIPT', mine), patch.object(screen, 'INSTALLED_SCRIPT', installed), patch.object(screen, 'SCREEN_MODE', mode):
+                found = screen.screen_status()
+                self.assertEqual((found['mode'], found['script_current']), ('text', False))
+                self.assertTrue(screen.needs_repair(found))                       # o monitor ficou na consola de texto antiga
+                mode.write_text('text\n')
+                self.assertFalse(screen.needs_repair(screen.screen_status()))     # quem escolheu texto fica com texto
+                mode.unlink()
+                unit.write_text('ExecStart=/usr/local/bin/xdc-screen kiosk-run\n')
+                installed.write_text('novo')
+                self.assertFalse(screen.needs_repair(screen.screen_status()))     # tudo em dia
+                unit.unlink()
+                self.assertFalse(screen.needs_repair(screen.screen_status()))     # nunca foi ativado: não se instala nada sozinho
+
     def test_page_never_uses_inline_handlers_or_innerhtml(self):
         for name in ('index.html', 'screen.js', 'screen.css'):
             text = (screen.KIOSK_WEB / 'screen' / name).read_text(encoding='utf-8')

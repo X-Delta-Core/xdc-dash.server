@@ -775,6 +775,87 @@ def fit_report(monitors=None):
     return '\n'.join(lines)
 
 
+PANEL_SCRIPT = Path(__file__).resolve().parent.parent / 'scripts' / 'xdc-screen'
+INSTALLED_SCRIPT = Path('/usr/local/bin/xdc-screen')
+SCREEN_UNIT = Path('/etc/systemd/system/xdc-screen.service')
+SCREEN_MODE = Path('/etc/xdc-panel/screen.mode')
+
+
+def screen_status():
+    """O que está instalado para o monitor: o modo (gráfico, texto ou nada), se o script é o desta versão e se há Chromium e cage.
+    Uma atualização do painel só muda /opt/xdc-panel; o script em /usr/local/bin, os serviços e os pacotes são do sistema e
+    ficavam na versão antiga (o monitor continuava na consola de texto). É isto que a reparação corrige."""
+    mode = 'none'
+    try:
+        if SCREEN_UNIT.exists():
+            mode = 'kiosk' if 'kiosk-run' in SCREEN_UNIT.read_text(encoding='utf-8', errors='replace') else 'text'
+    except OSError:
+        mode = 'text'
+    try:
+        current = INSTALLED_SCRIPT.read_bytes() == PANEL_SCRIPT.read_bytes()
+    except OSError:
+        current = False
+    try:
+        forced_text = SCREEN_MODE.read_text().strip() == 'text'
+    except OSError:
+        forced_text = False
+    browser = next((b for b in ('chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome', 'firefox') if shutil.which(b)), None)
+    return {'mode': mode, 'script_current': current, 'cage': bool(shutil.which('cage')), 'browser': browser, 'forced_text': forced_text,
+            'monitors': [{'connector': m['connector'], 'mode': m['preferred']} for m in drm_monitors() if m['connected']]}
+
+
+def needs_repair(status):
+    """O ecrã foi ativado (há serviço) mas está desatualizado ou ainda na consola de texto sem o utilizador a ter pedido texto."""
+    return status['mode'] != 'none' and not status['forced_text'] and (not status['script_current'] or status['mode'] != 'kiosk')
+
+
+def repair(log=print, wait=True):
+    """Instala o script desta versão e volta a ativar o ecrã gráfico (instala o Chromium e o cage se faltarem).
+    Corre num serviço transitório do systemd: se o painel reiniciar a meio, a instalação de pacotes não é cortada."""
+    if os.name == 'nt' or not shutil.which('systemd-run'):
+        raise RuntimeError('Só num servidor Linux com systemd.')
+    if not PANEL_SCRIPT.is_file():
+        raise RuntimeError(f'Não encontro {PANEL_SCRIPT}.')
+    partial = INSTALLED_SCRIPT.with_suffix('.new')
+    try:
+        shutil.copyfile(PANEL_SCRIPT, partial)
+        partial.chmod(0o755)
+        partial.replace(INSTALLED_SCRIPT)
+    except OSError as exc:
+        raise RuntimeError(f'Não consegui atualizar {INSTALLED_SCRIPT}: {exc}')
+    log(f'Script do ecrã atualizado em {INSTALLED_SCRIPT}.')
+    args = ['systemd-run', '--collect', '--quiet', '--unit', 'xdc-screen-upgrade', '--setenv=DEBIAN_FRONTEND=noninteractive', *(['--wait', '--pipe'] if wait else ['--no-block']), str(INSTALLED_SCRIPT), 'enable', 'auto']
+    log('A instalar o ecrã gráfico (Chromium e cage, se faltarem): pode levar alguns minutos…')
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('A instalação do ecrã excedeu o tempo limite.')
+    for line in (result.stdout + result.stderr).splitlines():
+        if line.strip():
+            log(line.strip())
+    if result.returncode:
+        raise RuntimeError('A instalação do ecrã falhou. Vê os detalhes acima ou corre «sudo journalctl -u xdc-screen-upgrade».')
+    if not wait:
+        log('Instalação iniciada em segundo plano (sudo journalctl -u xdc-screen-upgrade -f).')
+
+
+def autofix(version):
+    """Ao arrancar depois de uma atualização: se o ecrã ficou para trás, repara-o sozinho, uma vez por versão do painel."""
+    from . import store
+    if os.name == 'nt' or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return False
+    status = screen_status()
+    if not needs_repair(status):
+        return False
+    done = store.setting('screen:autofix') or {}
+    if done.get('version') == version:
+        return False
+    store.set_setting('screen:autofix', {'version': version, 'at': time.time()})
+    store.audit('screen.autofix', f"modo {status['mode']}, script {'atual' if status['script_current'] else 'antigo'}")
+    repair(lambda m: print(f'xdc-screen: {m}', file=sys.stderr), wait=False)
+    return True
+
+
 class Console:
     """Na consola do Linux escolhe uma letra grande em ecrãs grandes; volta a escolher quando o monitor muda."""
 

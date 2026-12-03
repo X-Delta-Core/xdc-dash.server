@@ -6,6 +6,14 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.2 · 2026-12-03
+
+**Monitor screen: always shows up**
+- **Why the monitor did not show the new screen:** a panel update only changes `/opt/xdc-panel`; the `/usr/local/bin/xdc-screen` script, the screen services and the packages (cage, Chromium) belong to the system and stayed on the old version, so the monitor kept the text console.
+- The panel now fixes it by itself: on start-up after an update, if the screen was left behind, it updates the script and installs the graphical screen in the background (once per version). Anyone who chose `xdc-screen enable text` keeps text.
+- **Settings → Server screen** shows the monitor mode, the connected monitor and the components, with an «Install or repair the graphical screen» button (no sudo needed on the server).
+- The install now includes fonts and the Mesa graphics drivers Chromium needs to draw, and installs fewer packages (no «recommends»).
+
 ## 0.8.1 · 2026-12-02
 
 > **After updating, run the install command again:** it installs Chromium and `cage`, updates the monitor-screen services and the watchdog that restarts the browser.

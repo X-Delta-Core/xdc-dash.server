@@ -25,7 +25,7 @@ from . import accounts, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.1'
+VERSION = '0.8.2'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -106,6 +106,20 @@ async def process_collector():
 warm_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='xdc-warm')
 
 
+async def screen_autofix():
+    """Depois de uma atualização do painel o monitor podia ficar na versão antiga (o script e os serviços do ecrã são do sistema,
+    não de /opt/xdc-panel). Passado um minuto do arranque, repara-o sozinho, uma vez por versão."""
+    from . import screen
+    await asyncio.sleep(60)
+    try:
+        if await asyncio.to_thread(screen.autofix, VERSION):
+            import logging
+            logging.getLogger('uvicorn.error').warning('Ecrã do monitor desatualizado: a repará-lo em segundo plano (xdc-screen-upgrade).')
+    except Exception:
+        import logging
+        logging.exception('Falha ao reparar o ecrã do monitor')
+
+
 async def warmer():
     """Mantém quentes as leituras lentas que a Visão geral pede (serviços, alertas, firewall, atualizações):
     quando abres o painel já estão prontas, em vez de esperares pelos comandos do sistema."""
@@ -126,7 +140,7 @@ async def lifespan(app):
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
-    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer())]
+    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
     await asyncio.to_thread(system.host)
