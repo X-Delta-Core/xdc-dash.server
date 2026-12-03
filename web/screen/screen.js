@@ -2,7 +2,7 @@
 // XDC Control - ecrã do monitor do servidor.
 // No máximo duas páginas, sem teclado nem rato e sem barras de deslocação: a primeira tem tudo o que importa de relance, a segunda o
 // que também importa, com mais detalhe. Pergunta /status.json de 3 em 3 segundos; as listas compridas passam de página a página.
-// Só lê: não aceita comandos. Todo o texto vindo do servidor entra por textContent, nunca como HTML.
+// Só mostra dados; o único comando é o botão «Consola», que só aparece quando se mexe no rato ou no teclado. Todo o texto vindo do servidor entra por textContent, nunca como HTML.
 (() => {
   'use strict';
   // ---------------------------------------------------------------- textos: [en, pt, es, fr, de] (pt-br parte do pt)
@@ -58,6 +58,8 @@
     inc_site: ['is down', 'está em baixo', 'está caído', 'est en panne', 'ist ausgefallen'], inc_cert: ['certificate expires in', 'certificado expira em', 'el certificado caduca en', 'le certificat expire dans', 'Zertifikat läuft ab in'],
     inc_disk: ['disk almost full', 'disco quase cheio', 'disco casi lleno', 'disque presque plein', 'Festplatte fast voll'], inc_temp: ['overheating', 'temperatura crítica', 'temperatura crítica', 'surchauffe', 'Überhitzung'],
     inc_svc: ['service failed', 'serviço com falha', 'servicio con fallo', 'service en échec', 'Dienst ausgefallen'], inc_net: ['No internet connection', 'Sem ligação à internet', 'Sin conexión a internet', 'Pas de connexion internet', 'Keine Internetverbindung'],
+    console: ['Console', 'Consola', 'Consola', 'Console', 'Konsole'], console_ask: ['Press again to open the console', 'Carrega outra vez para abrir a consola', 'Pulsa otra vez para abrir la consola', 'Appuyez encore pour ouvrir la console', 'Nochmal drücken, um die Konsole zu öffnen'],
+    console_wait: ['Opening the console…', 'A abrir a consola…', 'Abriendo la consola…', 'Ouverture de la console…', 'Konsole wird geöffnet…'],
     inc_more: ['more incidents', 'incidentes a mais', 'incidentes más', 'incidents de plus', 'weitere Vorfälle'],
   };
   const LANG_INDEX = { en: 0, pt: 1, 'pt-br': 1, es: 2, fr: 3, de: 4 };
@@ -386,6 +388,26 @@
     }
     setTimeout(poll, next);
   }
+
+  // Rato e teclado: o ponteiro e o botão «Consola» só aparecem enquanto alguém os usa e desaparecem sozinhos. Sem os usar, nada sai deste ecrã.
+  const consoleButton = $('console-btn'), pointer = $('ptr');
+  let awake = 0, armed = 0;
+  const arm = on => { clearTimeout(armed); consoleButton.dataset.armed = on ? '1' : ''; consoleButton.textContent = t('console'); if (on) { consoleButton.textContent = t('console_ask'); armed = setTimeout(() => arm(false), 4000); } };
+  const wake = event => {
+    if (PREVIEW) return;
+    document.body.classList.add('awake');
+    if (event && event.clientX !== undefined) { pointer.style.left = `${event.clientX}px`; pointer.style.top = `${event.clientY}px`; }
+    clearTimeout(awake);
+    awake = setTimeout(() => { document.body.classList.remove('awake'); arm(false); }, 5000);
+  };
+  ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(name => window.addEventListener(name, wake, { passive: true }));
+  consoleButton.addEventListener('click', async () => {
+    if (PREVIEW) return;
+    if (!consoleButton.dataset.armed) { arm(true); return; }      // dois toques: um deles sozinho nunca sai do ecrã
+    consoleButton.textContent = t('console_wait');
+    try { await fetch('/console', { method: 'POST', headers: { 'X-XDC-Console': '1' } }); } catch { /* o serviço já pode ter parado o ecrã */ }
+  });
+  consoleButton.textContent = t('console');
 
   tick(); poll();
   setInterval(tick, 1000);

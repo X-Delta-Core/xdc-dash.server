@@ -95,7 +95,34 @@ Pages.sites = {
   },
 };
 
+/** Testa, a partir do navegador de quem está a ver, se cada endereço abre: o servidor pode estar bem e a rede desse computador não saber ainda o nome. */
+const Reach = {
+  HINTS: {
+    public: 'O DNS da tua rede ainda não conhece este endereço (cache do router ou do operador, até 48 h depois de mudar os nameservers). O site está online: abre noutra rede, ou muda o DNS deste computador para 1.1.1.1.',
+    tunnel: 'O DNS da tua rede ainda não conhece este endereço (cache do router ou do operador, até 48 h depois de mudar os nameservers). O site está online: abre noutra rede, ou muda o DNS deste computador para 1.1.1.1.',
+    subdomain: 'O DNS da tua rede ainda não conhece este endereço (cache do router ou do operador, até 48 h depois de mudar os nameservers). O site está online: abre noutra rede, ou muda o DNS deste computador para 1.1.1.1.',
+    domain: 'O DNS da tua rede ainda não conhece este endereço ou não aponta para este servidor.',
+    tailscale: 'Liga o Tailscale neste computador (e confirma que a firewall deixa passar a porta).',
+    lan: 'Só abre a partir da mesma rede do servidor.',
+  },
+  test: url => new Promise(done => {
+    const stop = new AbortController(), timer = setTimeout(() => { stop.abort(); done(false); }, 7000);
+    fetch(url, { mode: 'no-cors', cache: 'no-store', signal: stop.signal }).then(() => { clearTimeout(timer); done(true); }).catch(() => { clearTimeout(timer); done(false); });
+  }),
+  async run(root) {
+    await Promise.all($$('[data-reach]', root).map(async node => {
+      node.innerHTML = '<span class="badge">A testar neste computador…</span>';
+      const ok = await Reach.test(node.dataset.reach);
+      if (!node.isConnected) return;
+      node.innerHTML = ok ? badge('ok', 'Abre neste computador') : badge('warn', 'Não abre neste computador');
+      if (!ok) node.title = Reach.HINTS[node.dataset.kind] || '';
+      if (!ok && Reach.HINTS[node.dataset.kind]) node.closest('.row')?.insertAdjacentHTML('afterend', `<p class="muted reach-hint">${esc(Reach.HINTS[node.dataset.kind])}</p>`);
+    }));
+  },
+};
+
 Pages.sites.mount = (ctx, root) => {
+  if (ctx.id && ctx.state.tab === 'resumo') Reach.run(root);
   if (!ctx.id) {
     const v = ctx.params.get('v');
     if (v === 'list' || v === 'grid') localStorage.setItem('xdc-sites-view', v);
@@ -109,7 +136,7 @@ const SITE_TABS = [['resumo', 'Resumo', 'grid'], ['git', 'Git e deploys', 'git']
 /** Todos os endereços do projeto, quem consegue abrir cada um, e o link público temporário. */
 const siteAccess = (s, a) => {
   if (!a) return '';
-  const rows = a.list.map(x => `<div class="row wrap"><div class="grow2"><strong>${esc(x.label)}</strong><br><small class="muted">${esc(x.hint)}</small></div><a class="app-url" href="${esc(x.url)}" target="_blank" rel="noopener" translate="no"><span>${esc(x.url)}</span>${icon('external')}</a><button type="button" class="button tiny" data-copy="${esc(x.url)}">${icon('copy')}Copiar</button>${x.can_primary ? H.btn('Usar como endereço principal', 'site-primary', 'check', 'tiny primary', `data-id="${esc(s.id)}" data-domain="${esc(x.host)}"`) : ''}</div>`).join('');
+  const rows = a.list.map(x => `<div class="row wrap"><div class="grow2"><strong>${esc(x.label)}</strong><br><small class="muted">${esc(x.hint)}</small></div><a class="app-url" href="${esc(x.url)}" target="_blank" rel="noopener" translate="no"><span>${esc(x.url)}</span>${icon('external')}</a><button type="button" class="button tiny" data-copy="${esc(x.url)}">${icon('copy')}Copiar</button><span class="reach" data-reach="${esc(x.url)}" data-kind="${esc(x.kind)}"></span>${x.can_primary ? H.btn('Usar como endereço principal', 'site-primary', 'check', 'tiny primary', `data-id="${esc(s.id)}" data-domain="${esc(x.host)}"`) : ''}</div>`).join('');
   const share = !s.deployed_at ? '' : a.quick.active ? H.btn('Desligar link público', 'site-unshare', 'close', 'sm', `data-id="${esc(s.id)}"`) : H.btn('Criar link público temporário', 'site-share', 'cloud', a.behind_nat ? 'primary sm' : 'sm', `data-id="${esc(s.id)}"`);
   return `<section class="panel"><div class="panel-head"><div><h2>Como aceder</h2><p>${a.behind_nat ? 'O servidor não tem IP público: de fora da rede usa Tailscale, um link público ou um domínio com Cloudflare Tunnel.' : 'Endereços por onde este projeto responde.'}</p></div>${share}</div><div class="panel-body stack">${rows || '<p class="muted">Ainda sem endereços.</p>'}</div></section>`;
 };

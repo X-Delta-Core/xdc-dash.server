@@ -1,11 +1,12 @@
 <!doctype html>
 <!-- XDC Control - (c) 2026 X Delta Core - XDC-SIG:c6ef02a33590d83b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server -->
 <!-- XDC Control - ecrã do monitor do servidor. No máximo duas páginas, sem deslocação, servidas só em 127.0.0.1 pelo serviço xdc-screen-data. -->
-<html lang="en">
+<html lang="en" translate="no" class="notranslate">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark light">
+  <meta name="google" content="notranslate">
   <title>XDC Control</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <link rel="stylesheet" href="screen.css">
@@ -75,6 +76,8 @@
 
     <div class="waiting" id="waiting"><div><i class="spin"></i><span id="waiting-text">…</span></div></div>
   </div>
+  <button type="button" class="console-btn" id="console-btn" translate="no"></button>
+  <i class="ptr" id="ptr" aria-hidden="true"></i>
   <div class="dim" id="dim" aria-hidden="true"></div>
 </body>
 </html>

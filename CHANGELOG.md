@@ -6,6 +6,17 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.8 · 2026-12-03
+
+**A monitor screen that never glitches, and honest reachability checks**
+- **The monitor no longer falls back to the console.** The browser now runs in a loop inside the `cage` compositor, so restarting the browser leaves a black background instead of the text console, and the screen unit restarts in 2 s instead of 5 s. The memory watchdog (which restarted the browser about every 100 s with the old 700 MB limit) is now 1200 MB (`XDC_KIOSK_MAX_MB`, `0` turns it off) and only acts after two consecutive readings over the limit.
+- **No mouse pointer and no translate bubble.** A transparent cursor theme hides the compositor's pointer, the page hides its own cursor, and Chromium's translation and language-detection features are off (the page is marked `translate="no"`).
+- **«Console» button for a local keyboard.** Moving the mouse or pressing a key shows a pointer and a *Console* button for 5 seconds; pressing it twice opens the text console on the monitor, which returns to the status screen by itself after 15 minutes (`XDC_CONSOLE_MINUTES`) or with `sudo xdc-screen return`. Without touching it, the screen never leaves the interface.
+- **Project page shows the real address:** a linked subdomain is now also the address at the top of the project page, not only on the list.
+- **Reachability from your own computer:** *How to access* tests each address from the browser you are using and explains when the server is fine but your network's DNS cache still has the old nameservers (up to 48 h after moving a domain to Cloudflare).
+- **Domain checks are more robust:** the server's own DNS is tested separately, a public resolver that does not answer no longer counts as «not propagated», and HTTP checks follow Cloudflare's HTTPS redirect.
+- **Hosting is automatic for connected zones:** a project whose domain is typed by hand but belongs to a connected zone also gets its DNS handled.
+- **Clearer domain card:** a tunnel zone no longer shows the leftover «each subdomain gets an A record» warning.
 ## 0.8.7 · 2026-12-03
 
 **A linked subdomain becomes the project's address, and fewer false alarms**

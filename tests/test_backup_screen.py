@@ -544,6 +544,47 @@ class KioskTests(unittest.TestCase):
                 unit.unlink()
                 self.assertFalse(screen.needs_repair(screen.screen_status()))     # nunca foi ativado: não se instala nada sozinho
 
+    def post(self, port, path, headers=None, host=None):
+        import http.client
+        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+        conn.putrequest('POST', path, skip_host=True)
+        conn.putheader('Host', host or f'127.0.0.1:{port}')
+        conn.putheader('Content-Length', '0')
+        for key, value in (headers or {}).items():
+            conn.putheader(key, value)
+        conn.endheaders()
+        response = conn.getresponse()
+        return response.status, response.read()
+
+    def test_console_button_only_works_from_this_machine_with_the_pages_own_header(self):
+        port = self.serve()
+        calls = []
+        with patch.object(screen.subprocess, 'Popen', lambda args, **kw: calls.append(args)):
+            self.assertEqual(self.post(port, '/console')[0], 403)                                                       # sem o cabeçalho da página
+            self.assertEqual(self.post(port, '/console', {'X-XDC-Console': '1'}, host='evil.example')[0], 403)          # DNS rebinding
+            self.assertEqual(self.post(port, '/console', {'X-XDC-Console': '1', 'Origin': 'http://evil.example'})[0], 403)
+            self.assertEqual(self.post(port, '/status.json', {'X-XDC-Console': '1'})[0], 403)
+            self.assertEqual(calls, [])
+            self.assertEqual(self.post(port, '/console', {'X-XDC-Console': '1', 'Origin': f'http://127.0.0.1:{port}'})[0], 200)
+        self.assertEqual(calls, [[screen.CONSOLE_COMMAND, 'console']])
+
+    def test_kiosk_never_falls_back_to_the_console_or_shows_a_mouse_or_a_translate_bubble(self):
+        script = (Path(__file__).resolve().parent.parent / 'scripts' / 'xdc-screen').read_text(encoding='utf-8')
+        self.assertIn('browser-loop', script)                       # o navegador corre num ciclo dentro do cage: reiniciá-lo nunca mostra a consola
+        self.assertIn('XCURSOR_THEME=xdc-blank', script)            # rato invisível no compositor
+        self.assertIn('XDC_KIOSK_MAX_MB:-1200', script)             # o vigia de memória deixou de reiniciar a cada 100 s
+        self.assertIn('over >= 2', script)                          # e só atua depois de duas medições seguidas
+        self.assertIn('Translate,TranslateUI', script)
+        self.assertNotIn('MAX_MB:-700', script)
+        for command in ('console)', 'return)'):
+            self.assertIn('\n    ' + command, script)
+        page = (screen.KIOSK_WEB / 'screen' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('translate="no"', page)
+        self.assertNotIn('<select', page)
+        css = (screen.KIOSK_WEB / 'screen' / 'screen.css').read_text(encoding='utf-8')
+        self.assertIn('cursor: none !important', css)
+        self.assertIn('opacity: 0; pointer-events: none', css)       # o botão «Consola» só aparece quando se mexe no rato ou no teclado
+
     def test_page_never_uses_inline_handlers_or_innerhtml(self):
         for name in ('index.html', 'screen.js', 'screen.css'):
             text = (screen.KIOSK_WEB / 'screen' / name).read_text(encoding='utf-8')

@@ -6,6 +6,17 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.8 · 2026-12-03
+
+**Um ecrã do monitor que não bloqueia, e verificações de acesso honestas**
+- **O monitor deixa de cair para a consola.** O navegador corre num ciclo dentro do compositor `cage`: reiniciar o navegador deixa um fundo preto em vez da consola de texto, e a unidade do ecrã reinicia em 2 s em vez de 5 s. O vigia de memória (que reiniciava o navegador de ~100 em ~100 s com o limite antigo de 700 MB) passa a 1200 MB (`XDC_KIOSK_MAX_MB`, `0` desliga) e só atua depois de duas leituras seguidas acima do limite.
+- **Sem rato e sem balão de tradução.** Um tema de cursor transparente esconde o ponteiro do compositor, a página esconde o seu, e as funções de tradução e deteção de idioma do Chromium ficam desligadas (a página está marcada `translate="no"`).
+- **Botão «Consola» para um teclado local.** Mexer no rato ou carregar numa tecla mostra durante 5 segundos um ponteiro e o botão *Consola*; carregar duas vezes abre a consola de texto no monitor, que volta sozinha ao ecrã de estado ao fim de 15 minutos (`XDC_CONSOLE_MINUTES`) ou com `sudo xdc-screen return`. Sem lhe tocar, o ecrã nunca sai da interface.
+- **A página do projeto mostra o endereço real:** o subdomínio ligado passa a ser também o endereço no topo da página do projeto, não só na lista.
+- **Acesso a partir do teu computador:** *Como aceder* testa cada endereço a partir do navegador que estás a usar e explica quando o servidor está bem mas a cache de DNS da tua rede ainda tem os nameservers antigos (até 48 h depois de mudar um domínio para a Cloudflare).
+- **Verificações de domínio mais robustas:** o DNS do próprio servidor é testado à parte, um resolvedor público que não responde deixa de contar como «por propagar» e as verificações HTTP seguem o redireccionamento para HTTPS da Cloudflare.
+- **Alojamento automático nas zonas ligadas:** um projeto cujo domínio é escrito à mão mas pertence a uma zona ligada também tem o DNS tratado.
+- **Cartão do domínio mais claro:** uma zona com túnel deixa de mostrar o aviso antigo «cada subdomínio recebe o seu registo A».
 ## 0.8.7 · 2026-12-03
 
 **Um subdomínio ligado passa a ser o endereço do projeto, e menos falsos alarmes**
