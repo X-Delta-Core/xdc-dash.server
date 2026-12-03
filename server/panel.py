@@ -147,8 +147,17 @@ def _screen_online():
 @router.get('/screen')
 def screen_get():
     """Opções do ecrã do monitor e se o serviço dele está a responder."""
+    device = screen.screen_status()
     return {'config': screen.screen_config(), 'defaults': screen.DEFAULT_CONFIG, 'themes': list(screen.KIOSK_THEMES), 'views': list(screen.KIOSK_VIEWS),
-            'online': _screen_online(), 'port': screen.KIOSK_PORT, 'theme_locked': bool(os.environ.get('XDC_SCREEN_THEME'))}
+            'online': _screen_online(), 'port': screen.KIOSK_PORT, 'theme_locked': bool(os.environ.get('XDC_SCREEN_THEME')), 'device': device, 'needs_repair': screen.needs_repair(device)}
+
+
+@router.post('/screen/repair')
+def screen_repair():
+    """Instala o script e os pacotes do ecrã gráfico e reinicia-o (o painel corre como root; evita ter de usar sudo no servidor)."""
+    system.require_linux()
+    store.audit('screen.repair', '')
+    return _core().enqueue('screen.repair', lambda log: screen.repair(log), unique=True)
 
 
 @router.post('/screen')

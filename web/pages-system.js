@@ -200,7 +200,16 @@ const SettingsTabs = {
     const toggle = (name, on, label) => `<label class="check"><span class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span></span></span><span>${label}</span></label>`;
     const VIEW_LABELS = [['overview', 'Visão geral'], ['apps', 'Aplicações e containers'], ['security', 'Segurança'], ['system', 'Sistema']];
     const status = s.online ? `${badge('ok', 'Em funcionamento')} <span class="muted">porta ${s.port}, só neste servidor</span>` : `${badge('warn', 'Sem resposta')} <span class="muted">no servidor: <code>sudo xdc-screen enable</code></span>`;
+    const dev = s.device || {}, mons = (dev.monitors || []).map(m => `${esc(m.connector)} · ${esc(m.mode)}`).join(', ');
+    const modeBadge = dev.mode === 'kiosk' ? badge('ok', 'Ecrã gráfico') : dev.mode === 'text' ? badge('warn', dev.forced_text ? 'Consola de texto (escolhida)' : 'Consola de texto') : badge('mute', 'Desativado');
+    const parts = [['Script desta versão', dev.script_current], ['cage (compositor)', dev.cage], [`Navegador${dev.browser ? ' (' + esc(dev.browser) + ')' : ''}`, !!dev.browser]].map(([k, ok]) => `<span class="chip ${ok ? 'ok' : 'warn'}">${icon(ok ? 'check' : 'warning')}${k}</span>`).join(' ');
+    const device = [
+      setRow('Ecrã no monitor', s.needs_repair || dev.mode !== 'kiosk' ? 'O monitor ainda mostra a versão antiga ou a consola de texto. A reparação instala o Chromium e o cage, atualiza o serviço e reinicia o ecrã; demora alguns minutos.' : 'O monitor mostra esta página em ecrã inteiro.', `${modeBadge} ${dev.mode === 'kiosk' && !s.needs_repair ? '' : H.btn('Instalar ou reparar o ecrã gráfico', 'screen-repair', 'download', 'primary')}`),
+      setRow('Monitor ligado', 'Lido do próprio servidor (modo que o monitor pede).', mons ? `<span class="mono">${mons}</span>` : '<span class="muted">Nenhum monitor ligado</span>'),
+      setRow('Componentes', 'O que o ecrã gráfico precisa de ter instalado no servidor.', `<div class="chip-row">${parts}</div>`),
+    ];
     return setCard('Estado', [
+      ...device,
       setRow('Serviço do ecrã', 'Corre no próprio servidor e mostra esta página em ecrã inteiro quando há um monitor ligado. Não aceita teclado nem rato.', status),
       setRow('Pré-visualizar', 'Abre o mesmo desenho num novo separador, com os dados reais.', `<a class="button" href="/assets/screen/index.html?src=/api/screen/status.json" target="_blank" rel="noopener">${icon('external')}Abrir pré-visualização</a>`),
     ]) + `<form id="screen-form" class="stack">`
@@ -409,6 +418,7 @@ Object.assign(ACTIONS, {
     if (!f.theme.disabled) body.theme = f.theme.value;
     try { await post('/screen', body); UI.toast('Ecrã do servidor atualizado.', { type: 'success' }); } catch (err) { UI.toast(err.message, { type: 'error' }); }
   },
+  'screen-repair': () => operation({ title: 'Instalar ou reparar o ecrã gráfico', icon: 'download', confirmLabel: 'Instalar', message: 'Instala o Chromium e o cage (se faltarem), atualiza o serviço do ecrã e reinicia-o. O monitor pode piscar uns segundos.', request: () => post('/screen/repair') }),
   'screen-reset': async () => { try { await post('/screen', {}); UI.toast('Predefinições repostas.', { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); } },
   'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
   'brand-reset': async () => { Brand.data = await post('/branding', { name: 'XDC Control' }); Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); App.rerender(); },
