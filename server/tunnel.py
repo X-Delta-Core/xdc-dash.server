@@ -678,7 +678,10 @@ def site_addresses(site):
                 ('tailscale', 'Tailscale', 'De qualquer lugar, em aparelhos ligados à tua rede Tailscale.', reach['tailscale'])):
             if ip:
                 out.append({'kind': kind, 'label': label, 'hint': hint, 'url': f'http://{ip}:{port}'})
-    elif site.get('domain'):
+    for host in zones.linked_hosts(site['id']):
+        out.insert(0, {'kind': 'subdomain', 'label': 'Subdomínio', 'hint': 'Ligado a este projeto' + (' pelo Cloudflare Tunnel, de qualquer lugar.' if covers(host) else '.'),
+                       'url': 'https://' + host, 'host': host, 'linked': True, 'can_primary': site.get('access') == 'ip' and covers(host)})
+    if site.get('access') != 'ip' and site.get('domain'):
         edge = covers(site['domain'])
         out.append({'kind': 'tunnel' if edge else 'domain', 'label': 'Domínio', 'url': ('https://' if edge else 'http://') + site['domain'],
                     'hint': 'Pelo Cloudflare Tunnel, de qualquer lugar.' if edge else ('O servidor não tem IP público: ativa o Cloudflare Tunnel em Domínios e SSL.' if reach['behind_nat'] else 'Depende do DNS apontar para este servidor.')})

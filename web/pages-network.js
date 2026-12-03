@@ -6,7 +6,7 @@ const NET_TABS = [['resumo', 'Resumo', 'shield-check'], ['fw', 'Firewall', 'shie
 const FW_ACTION = { ALLOW: ['active', 'Permitir'], LIMIT: ['pending', 'Limitar'], DENY: ['failed', 'Negar'], DROP: ['failed', 'Negar'], REJECT: ['failed', 'Rejeitar'] };
 const FW_PRESETS = [['', 'Personalizado'], ['80/tcp', 'HTTP (80/tcp)'], ['443/tcp', 'HTTPS (443/tcp)'], ['22/tcp', 'SSH (22/tcp)'], ['3306/tcp', 'MySQL (3306/tcp)'], ['5432/tcp', 'PostgreSQL (5432/tcp)'], ['6379/tcp', 'Redis (6379/tcp)'], ['51820/udp', 'WireGuard (51820/udp)']];
 const FW_LEVEL = { critical: ['bad', 'Crítico'], warning: ['warn', 'Recomendado'], info: ['info', 'Opcional'] };
-const EXPOSURE = { tunnel: ['ok', 'Só por túnel'], public: ['warn', 'Pública'], docker: ['pending', 'Exposta pelo Docker'], local: ['ok', 'Local'] };
+const EXPOSURE = { tunnel: ['ok', 'Só por túnel / rede privada'], public: ['warn', 'Pública'], docker: ['pending', 'Exposta pelo Docker'], local: ['ok', 'Local'] };
 
 Pages.network = {
   title: 'Rede e firewall',

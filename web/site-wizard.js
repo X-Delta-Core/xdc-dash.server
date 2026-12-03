@@ -4,8 +4,8 @@
    (subdomínio, domínio próprio ou IP:porta) → execução → revisão. Substitui o assistente anterior. */
 
 const siteIp = () => (App.live?.host?.addresses || []).map(a => a.address).find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a) && !a.startsWith('127.') && !a.startsWith('169.254.')) || 'IP-DO-SERVIDOR';
-const siteHost = s => s.access === 'ip' ? `${siteIp()}:${s.ip_port}` : (s.domain || '—');
-const siteUrl = s => `http://${siteHost(s)}`;
+const siteHost = s => s.access === 'ip' ? (s.linked?.length ? s.linked[0] : `${siteIp()}:${s.ip_port}`) : (s.domain || '—');
+const siteUrl = s => `${s.access === 'ip' && s.linked?.length ? 'https' : 'http'}://${siteHost(s)}`;
 
 const RUNTIME_CHOICES = [
   { value: 'static', label: 'Site estático', icon: 'globe', description: 'HTML, React, Vue, Astro ou Vite compilados. Servido pelo Nginx.' },

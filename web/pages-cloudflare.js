@@ -167,8 +167,8 @@ const CF = {
     },
     async permissoes() {
       const d = await CF.get('/permissions');
-      const state = c => c.ok === true ? badge('ok', 'Disponível') : c.ok === false ? badge(c.required ? 'bad' : 'warn', 'Em falta') : badge('mute', 'Verificado ao usar');
-      const rows = scope => d.capabilities.filter(c => c.scope === scope).map(c => CF.line(esc(c.permission), `${esc(c.use)}${c.required ? ' <strong>Obrigatória.</strong>' : ''}${c.ok === false ? `<br>${esc(c.detail)}` : ''}`, state(c))).join('');
+      const state = c => c.ok === true ? badge('ok', 'Disponível') : c.ok === false ? badge(c.required ? 'bad' : 'warn', 'Em falta') : c.pending ? badge('warn', 'Por ativar') : badge('mute', 'Verificado ao usar');
+      const rows = scope => d.capabilities.filter(c => c.scope === scope).map(c => CF.line(esc(c.permission), `${esc(c.use)}${c.required ? ' <strong>Obrigatória.</strong>' : ''}${c.ok === false || c.pending ? `<br>${esc(c.detail)}` : ''}`, state(c))).join('');
       const missing = d.capabilities.filter(c => c.ok === false).length;
       const expiry = !d.expires_on ? H.notice('Este token não tem data de fim. Dá-lhe uma validade (por exemplo 1 ano): o painel avisa antes.', 'warning') : d.days_left < 15 ? H.notice(`O token expira dentro de ${d.days_left} dias. Cria outro e usa «Atualizar token».`, 'warning') : H.notice(`O token expira em ${fmt.date(Date.parse(d.expires_on) / 1000)}.`);
       return H.notice(missing ? `Faltam ${missing} permissões. Edita o token na Cloudflare e verifica outra vez.` : 'O token tem acesso a tudo o que foi possível verificar.', missing ? 'warning' : 'success') + expiry

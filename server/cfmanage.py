@@ -226,6 +226,9 @@ def permissions(name: str):
             probe(z, token, c['key'])
             return {**c, 'ok': True, 'detail': ''}
         except ValueError as exc:
+            if c['key'] == 'access' and re.search(r'not.?enabled|zero ?trust|enable access|9999|access\.api\.error', str(exc), re.I):
+                # a conta nunca ativou o Zero Trust: não falta permissão ao token, falta ativar o serviço (plano gratuito)
+                return {**c, 'ok': None, 'pending': True, 'detail': 'Por ativar: na Cloudflare abre Zero Trust e escolhe o plano gratuito. O token não precisa de mudar.'}
             return {**c, 'ok': False, 'detail': str(exc)}
 
     with ThreadPoolExecutor(max_workers=4) as pool:
