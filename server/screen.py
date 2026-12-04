@@ -857,8 +857,8 @@ KIOSK_PORT = int(os.environ.get('XDC_SCREEN_PORT', '8096'))
 KIOSK_WEB = Path(__file__).resolve().parent.parent / 'web'
 KIOSK_ROUTES = {'/': ('screen/index.html', 'text/html; charset=utf-8'), '/screen.css': ('screen/screen.css', 'text/css; charset=utf-8'),
                 '/screen.js': ('screen/screen.js', 'text/javascript; charset=utf-8'), '/favicon.svg': ('favicon.svg', 'image/svg+xml'),
-                '/brand/tl-icon.png': ('brand/tl-icon.png', 'image/png'), '/brand/tl-icon-64.png': ('brand/tl-icon-64.png', 'image/png'),
-                '/brand/techlab-dark.png': ('brand/techlab-dark.png', 'image/png'), '/brand/techlab-light.png': ('brand/techlab-light.png', 'image/png')}
+                # os ficheiros de todas as marcas prontas (TechLab, X Delta Core…), servidos pelo próprio ecrã
+                **{f'/brand/{p.name}': (f'brand/{p.name}', 'image/png') for p in (Path(__file__).resolve().parent.parent / 'web' / 'brand').glob('*.png')}}
 CONSOLE_COMMAND = '/usr/local/bin/xdc-screen'
 KIOSK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 KIOSK_THEMES = ('azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro')
@@ -870,7 +870,7 @@ def current_brand():
     b = panel.branding()
     logo = b.get('logo')      # o painel dá /api/branding/logo?v=…; o ecrã serve o mesmo ficheiro em /logo
     brand = {'name': b.get('name') or 'XDC Control', 'subtitle': b.get('subtitle') or '', 'logo': '/logo?' + logo.split('?', 1)[1] if logo and '?' in logo else None,
-             'preset': b.get('preset') or '', 'icon': None, 'wordmark': None}
+             'preset': b.get('preset') or '', 'icon': None, 'wordmark': None, 'accent': b.get('accent')}
     if b.get('preset'):      # marca pronta: ícone e logótipo completo (claro e escuro) servidos pelo próprio ecrã
         brand['icon'] = '/brand/' + str(b['icon']).rsplit('/', 1)[-1]
         brand['wordmark'] = {k: '/brand/' + str(v).rsplit('/', 1)[-1] for k, v in (b.get('wordmark') or {}).items()}

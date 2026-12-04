@@ -30,7 +30,7 @@ RELEASE = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cl
 ARCHES = {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64', 'armv7l': 'arm', 'armv6l': 'arm'}
 TOKEN = re.compile(r'[A-Za-z0-9_=+/-]{40,4000}')
 QUICK_URL = re.compile(r'https://[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com')
-ORIGIN = 'http://localhost:80'
+ORIGIN = 'http://127.0.0.1:80'
 # O cloudflared liga a partir do próprio servidor: o endereço do visitante vem no cabeçalho da Cloudflare. Só se confia
 # nele em ligações locais, por isso quem entra pela rede local não o consegue falsificar.
 REAL_IP = '    set_real_ip_from 127.0.0.1;\n    set_real_ip_from ::1;\n    real_ip_header CF-Connecting-IP;\n'
@@ -603,6 +603,8 @@ def quick_status(site_id):
 
 
 def quick_origin(site):
+    if site.get('access') == 'internal':
+        raise ValueError('Este projeto é só interno: não se cria um link público para ele.')
     if site.get('access') == 'ip':
         return f"--url http://127.0.0.1:{int(site['ip_port'])}"
     domain = site['domain']

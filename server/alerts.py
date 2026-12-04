@@ -186,5 +186,6 @@ def alerts_test(data: TestIn):
             raise HTTPException(400, 'Canal inválido.')
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    store.set_setting('alerts:tested', {**(store.setting('alerts:tested') or {}), data.channel: time.time()})   # o assistente «Servidor pronto» confirma o canal
     store.audit('alerts.test', data.channel)
     return {'ok': True}

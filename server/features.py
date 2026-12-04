@@ -936,13 +936,34 @@ DANGEROUS = {3306: 'MySQL/MariaDB', 5432: 'PostgreSQL', 6379: 'Redis', 27017: 'M
 KNOWN = {80: 'HTTP', 443: 'HTTPS', 25: 'SMTP', 465: 'SMTPS', 587: 'Submission', 993: 'IMAPS', 995: 'POP3S', 53: 'DNS', 51820: 'WireGuard', 1194: 'OpenVPN'}
 
 
-def ssh_port():
-    try:
-        text = Path('/etc/ssh/sshd_config').read_text(errors='replace') if system.LINUX else ''
-    except OSError:
-        text = ''
-    m = re.search(r'(?mi)^\s*Port\s+(\d{1,5})', text)
+def ssh_port(root=Path('/etc/ssh')):
+    """A porta onde o SSH escuta de facto. O sshd usa o primeiro valor que lê, e no Debian/Ubuntu os ficheiros de
+    sshd_config.d entram antes do resto do sshd_config: ler só o ficheiro principal dava a porta errada e as regras que
+    «garantem o SSH» abriam a porta errada (risco de ficar sem acesso)."""
+    def read(path):
+        try:
+            return path.read_text(errors='replace')
+        except OSError:
+            return ''
+    if not system.LINUX and root == Path('/etc/ssh'):
+        return 22
+    main = read(root / 'sshd_config')
+    texts = []
+    for line in main.splitlines():
+        found = re.match(r'\s*Include\s+(\S+)', line, re.I)
+        if found:
+            pattern = Path(found[1]) if Path(found[1]).is_absolute() else root / found[1]
+            texts += [read(p) for p in sorted(pattern.parent.glob(pattern.name))] if pattern.parent.is_dir() else []
+        else:
+            texts.append(line)
+    m = re.search(r'(?mi)^\s*Port\s+(\d{1,5})', '\n'.join(texts))
     return int(m[1]) if m else 22
+
+
+def _ssh_allowed(rules, port):
+    """Há uma regra que deixa entrar o SSH de qualquer lado (uma regra «negar», ou só para um IP, não chega para não ficar de fora)."""
+    return any(r.get('action') in {'ALLOW', 'LIMIT', 'ALLOW IN', 'LIMIT IN'} and r.get('from', 'Anywhere').startswith('Anywhere') and _covered([r], port)
+               for r in rules)
 
 
 def _covered(rules, port, proto='tcp'):
@@ -1102,7 +1123,7 @@ def firewall_apply(data: ApplyRecs, request: Request):
 
     def perform(log):
         rank = lambda r: 0 if r.get('op') == 'install' else 1 if r['id'] == 'ssh' else 2 if r.get('rule') else 3 if r.get('op') == 'default' else 5 if r.get('op') in {'panel-tunnel'} else 4
-        if any(r.get('op') in {'enable', 'default'} for r in chosen) and not _covered(firewall()['rules'], sp):
+        if any(r.get('op') in {'enable', 'default'} for r in chosen) and not _ssh_allowed(firewall()['rules'], sp):
             log(fw_ensure_ssh(sp))
             log(f'Regra SSH {sp}/tcp garantida antes de alterar a política.')
         for r in sorted(chosen, key=rank):
@@ -1165,7 +1186,7 @@ def firewall_state(data: FirewallState):
                 log(firewalld.ensure_ssh(sp))
                 log(firewalld.set_state(True))
                 return
-            if not _covered(firewall()['rules'], sp):
+            if not _ssh_allowed(firewall()['rules'], sp):
                 log(fw_ensure_ssh(sp))
             log(system.run(['ufw', '--force', 'enable']))
         elif engine == 'firewalld':
@@ -1187,7 +1208,7 @@ def firewall_default(data: FirewallDefault):
     sp = ssh_port()
 
     def perform(log):
-        if data.incoming != 'allow' and not _covered(firewall()['rules'], sp):
+        if data.incoming != 'allow' and not _ssh_allowed(firewall()['rules'], sp):
             log(fw_ensure_ssh(sp))
         log(firewalld.set_default(data.incoming) if fw_engine() == 'firewalld' else system.run(['ufw', 'default', data.incoming, 'incoming']))
     return _core().enqueue('firewall.default.' + data.incoming, perform)
@@ -1253,6 +1274,13 @@ def notifications():
             add('warning', 'Há cópias de segurança em atraso', 'A cópia agendada não correu a tempo.', '#settings/backups', 'backup')
         elif not copies['enabled']:
             add('warning', 'Sem cópias de segurança automáticas', 'Se o disco avariar, perdes os dados. Configura um destino em poucos minutos.', '#settings/backups', 'backup')
+        from . import heartbeat, restoretest
+        tested = restoretest.summary()
+        if tested['last'] and tested['ok'] is False:
+            add('danger', 'O restauro de teste das cópias falhou', 'Uma cópia que não se restaura não protege nada. Abre o relatório em Definições → Backups.', '#settings/backups', 'restore-test')
+        beat = heartbeat.public()
+        if beat['mode'] and beat['level'] == 'warn' and (beat['runtime'].get('failures') or 0) >= 5:
+            add('warning', 'O vigia externo não recebe os sinais', f"Há {beat['runtime']['failures']} minutos que o sinal falha ({beat['runtime'].get('last_error') or '?'}). O vigia pode avisar que o servidor está em baixo.", '#settings/alertas', 'heartbeat')
     if system.LINUX and system.host_extra().get('reboot_required'):
         add('warning', 'Reinício do servidor pendente', 'Foram instaladas atualizações que exigem reiniciar o sistema.', '#server/sistema', 'reboot')
     out.extend(advice())

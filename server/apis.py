@@ -577,6 +577,18 @@ def _systemd_quote(cmd):
     return '"' + cmd.replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%').replace('$', '$$') + '"'
 
 
+def node_path(a, workdir):
+    """O Node pedido pelo projeto (engines/.nvmrc) e não o do sistema: sem isto o build usava o Node 24 e o serviço corria o 20."""
+    if a.get('runtime') != 'node':
+        return ''
+    try:
+        from . import stack
+        path = stack.node_launch(Path(workdir))[1]
+    except Exception:
+        path = None
+    return f'Environment=PATH={path}\n' if path else ''
+
+
 def unit_text(a, workdir, user):
     base = API_ROOT / a['id']
     cmd = a.get('start_command') or ('npm start' if a['runtime'] == 'node' else
@@ -595,9 +607,9 @@ WorkingDirectory={workdir}
 Environment=NODE_ENV=production
 Environment=PORT={a['port']}
 Environment=HOST=127.0.0.1
-EnvironmentFile=-{base}/shared/.env
+{node_path(a, workdir)}EnvironmentFile=-{base}/shared/.env
 ExecStart=/bin/sh -c {_systemd_quote('exec ' + cmd)}
-Restart=on-failure
+Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true

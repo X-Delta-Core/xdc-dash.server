@@ -21,7 +21,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import accounts, cfaccess, deploy, provenance, store, system
+from . import accounts, cfaccess, deploy, envfile, provenance, store, system
 
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
@@ -80,10 +80,10 @@ async def usage_flusher():
 
 async def maintenance():
     """Alertas por email/Telegram e backups agendados, avaliados uma vez por minuto."""
-    from . import alerts, backups, backupsets, ops
+    from . import alerts, backups, backupsets, ops, restoretest
     await asyncio.sleep(30)
     while True:
-        for job in (alerts.evaluate_once, backups.tick, backupsets.tick, ops.tick):
+        for job in (alerts.evaluate_once, backups.tick, backupsets.tick, restoretest.tick, ops.tick):
             try:
                 await asyncio.get_running_loop().run_in_executor(telemetry_pool, job)
             except Exception:
@@ -164,6 +164,19 @@ async def netquality_loop():
         await asyncio.sleep(60)
 
 
+async def heartbeat_loop():
+    """Vigia externo: um sinal assinado de minuto a minuto, num ciclo próprio para não esperar pelas outras tarefas periódicas."""
+    from . import heartbeat
+    await asyncio.sleep(15)
+    while True:
+        try:
+            await asyncio.to_thread(heartbeat.tick)
+        except Exception:
+            import logging
+            logging.exception('Falha no sinal do vigia externo')
+        await asyncio.sleep(60)
+
+
 async def warmer():
     """Mantém quentes as leituras lentas que a Visão geral pede (serviços, alertas, firewall, atualizações):
     quando abres o painel já estão prontas, em vez de esperares pelos comandos do sistema."""
@@ -187,7 +200,7 @@ async def lifespan(app):
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
-    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal()), asyncio.create_task(netquality_loop())]
+    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal()), asyncio.create_task(netquality_loop()), asyncio.create_task(heartbeat_loop())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
     await asyncio.to_thread(system.host)
@@ -226,9 +239,12 @@ def forwarded_peer(request):
         if not value:
             continue
         try:
-            return str(ipaddress.ip_address(value.split(',')[-1].strip().split('%')[0]))
+            found = ipaddress.ip_address(value.split(',')[-1].strip().split('%')[0])
         except ValueError:
             return '0.0.0.0'      # cabeçalho presente mas ilegível: é um proxy, não o túnel
+        # um pedido pelo túnel SSH nunca traz estes cabeçalhos; se trazem um endereço local, alguém os escreveu para se fazer passar
+        # pelo túnel (o proxy deixou-os passar): conta como vindo da rede, nunca como túnel
+        return '0.0.0.0' if found.is_loopback else str(found)
     return None
 
 
@@ -370,7 +386,7 @@ class Credentials(BaseModel):
 def session_response(request=None, user_id=None):
     token, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
     store.execute('DELETE FROM sessions WHERE expires<?', (time.time(),))
-    ip = request.client.host if request and request.client else 'local'
+    ip = client_address(request) if request else 'local'
     agent = (request.headers.get('user-agent', '') if request else '')[:200]
     hours = int(store.setting('session_hours', 8) or 8)
     store.execute('INSERT INTO sessions(token,csrf,expires,created,ip,agent,user_id) VALUES (?,?,?,?,?,?,?)',
@@ -383,7 +399,10 @@ def session_response(request=None, user_id=None):
 
 
 def throttle(request):
-    ip = client_address(request)
+    throttle_key(client_address(request))
+
+
+def throttle_key(ip, limit=10):
     now = time.time()
     if len(attempts) > 10000:      # só se esquecem os endereços cujo prazo já passou: limpar tudo devolvia tentativas a quem estava bloqueado
         for key in [k for k, times in attempts.items() if not times or now - times[-1] >= 900]:
@@ -391,7 +410,7 @@ def throttle(request):
         if len(attempts) > 50000:
             attempts.clear()
     attempts[ip] = [t for t in attempts.get(ip, []) if now - t < 900]
-    if len(attempts[ip]) >= 10:
+    if len(attempts[ip]) >= limit:
         raise HTTPException(429, 'Demasiadas tentativas. Aguarda 15 minutos.')
     attempts[ip].append(now)
 
@@ -454,6 +473,7 @@ def setup(data: Credentials, request: Request):
 @app.post('/api/auth/login')
 def login(data: Credentials, request: Request):
     throttle(request)
+    throttle_key('user:' + data.username.lower(), 20)
     users = store.query('SELECT * FROM users WHERE username=?', (data.username,))
     salt = users[0]['salt'] if users else '00' * 16
     calculated = store.password_hash(data.password, salt)
@@ -834,6 +854,40 @@ def change_access(site_id: str, data: AccessIn):
     return {'ok': True, 'site': cfg, 'applied': True, **job}
 
 
+class RoutesIn(BaseModel):
+    routes: list[dict] = Field(default_factory=list, max_length=10)
+
+
+@app.post('/api/sites/{site_id}/routes')
+def change_routes(site_id: str, data: RoutesIn):
+    """Caminhos deste site servidos por outro projeto do servidor, p.ex. /api → a API (que fica só interna, sem endereço próprio)."""
+    with operation_lock:
+        site = store.site(site_id)
+        if not site:
+            raise HTTPException(404, 'Site não encontrado.')
+        if site.get('access') == 'internal':
+            raise HTTPException(409, 'Um projeto só interno não tem endereço: os caminhos configuram-se no site público.')
+        routes = deploy.clean_routes(data.routes, site_id)
+        for route in routes:
+            target = store.site(route['site'])
+            if not target:
+                raise HTTPException(404, f"O projeto «{route['site']}» não existe.")
+            if not deploy.ports(target):
+                raise HTTPException(409, f"«{route['site']}» não tem processo próprio (é estático ou PHP): não pode servir um caminho.")
+            if any(r.get('site') == site_id for r in target.get('routes') or []):
+                raise HTTPException(409, f"«{route['site']}» já encaminha caminhos para este site: assim ficavam em ciclo.")
+        site['routes'] = routes
+        store.save_site(site)
+    store.audit('site.routes', f"{site_id} · " + (', '.join(f"{r['path']}→{r['site']}" for r in routes) or 'nenhum'))
+    if not site.get('deployed_at'):
+        return {'ok': True, 'site': site, 'applied': False}
+
+    def apply(log):
+        deploy.rewrite_nginx(store.site(site_id) or site)
+        log('Caminhos atualizados: ' + (', '.join(f"{r['path']} → {r['site']}" for r in routes) or 'nenhum') + '.')
+    return {'ok': True, 'site': site, 'applied': True, **enqueue(f'site.{site_id}.routes', apply)}
+
+
 @app.post('/api/sites/{site_id}/deploy')
 def deploy_site(site_id: str):
     if not store.site(site_id):
@@ -854,6 +908,9 @@ def delete_site(site_id: str, files: bool = False):
     linked = [r['name'] for r in store.query('SELECT name, config FROM domains') if json.loads(r['config']).get('site') == site_id and json.loads(r['config']).get('kind') == 'subdomain']
     if linked:
         raise HTTPException(409, 'Elimina primeiro os subdomínios que apontam para este site: ' + ', '.join(linked))
+    routed = [o['id'] for o in store.sites() if o['id'] != site_id and any(r.get('site') == site_id for r in o.get('routes') or [])]
+    if routed:
+        raise HTTPException(409, 'Outros projetos encaminham caminhos para este (' + ', '.join(routed) + '): retira primeiro esses caminhos.')
     store.audit('site.delete', site_id + (' · ficheiros' if files else ''))
     return enqueue(f'site.{site_id}.delete', lambda log: deploy.remove(site_id, files, log), unique=True)
 
@@ -1089,11 +1146,44 @@ class SiteEnvironment(BaseModel):
 
 
 @app.get('/api/sites/{site_id}/environment')
-def environment(site_id: str):
+def environment(site_id: str, request: Request):
     site = store.site(site_id)
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
-    return {'keys': deploy.environment_keys(site)}
+    role = (accounts.current_user(request) or {}).get('role') or 'admin'
+    rows = deploy.environment_list(site)
+    # só os nomes; os valores do ficheiro só saem por /reveal (pedido explícito, auditado, só administradores)
+    return {'keys': [r['name'] for r in rows if r['in_file'] and not r['managed']], 'variables': rows, 'can_reveal': role == 'admin',
+            'can_edit': role != 'viewer', 'runtime': site.get('runtime')}
+
+
+@app.post('/api/sites/{site_id}/restart')
+def site_restart(site_id: str):
+    """Reinicia o projeto sem voltar a construir (para carregar variáveis guardadas com «Reiniciar depois»)."""
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    store.audit('site.restarted', site_id)
+    return enqueue(f'site.{site_id}.restart', lambda log: deploy.restart(store.site(site_id) or site, log), unique=True)
+
+
+class EnvironmentReveal(BaseModel):
+    names: list[str] = Field(default_factory=list, max_length=envfile.LIMIT)
+    all: bool = False
+
+
+@app.post('/api/sites/{site_id}/environment/reveal')
+def environment_reveal(site_id: str, data: EnvironmentReveal, request: Request):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    user = accounts.current_user(request) or {}
+    if (user.get('role') or 'admin') != 'admin':
+        raise HTTPException(403, 'Só administradores podem ver os valores das variáveis.')
+    values = deploy.environment(site)
+    names = list(values) if data.all else [n for n in data.names if n in values]
+    store.audit('site.environment.revealed', f"{site_id} · {'todas' if data.all else ', '.join(names)[:300]}", actor=user.get('username') or 'admin')
+    return JSONResponse({'values': {n: values[n] for n in names}}, headers={'Cache-Control': 'no-store'})
 
 
 @app.post('/api/sites/{site_id}/environment')
@@ -1106,6 +1196,54 @@ def environment_save(site_id: str, data: SiteEnvironment):
     store.audit('site.environment.updated', site_id)
     job = enqueue(f'site.{site_id}.restart', lambda log: deploy.restart(store.site(site_id) or site, log), unique=True) if data.restart else {}
     return {'ok': True, **saved, **job}
+
+
+@app.get('/api/sites/{site_id}/environment/export')
+def environment_export(site_id: str, request: Request):
+    """O `.env` do projeto como ficheiro, com os valores. Só administradores; fica no registo de auditoria."""
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    user = accounts.current_user(request) or {}
+    if (user.get('role') or 'admin') != 'admin':
+        raise HTTPException(403, 'Só administradores podem exportar as variáveis com os valores.')
+    values = deploy.environment(site)
+    store.audit('site.environment.exported', f'{site_id} · {len(values)} variáveis', actor=user.get('username') or 'admin')
+    text = f"# {site['name']} ({site_id}) · exportado do XDC Control em {time.strftime('%Y-%m-%d %H:%M')}\n# Contém segredos: guarda-o num local seguro e não o envies para o Git.\n"
+    text += ''.join(envfile.line(k, v) + '\n' for k, v in values.items())
+    return Response(text, media_type='text/plain; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename="{site_id}.env"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+
+
+class EnvironmentDiff(BaseModel):
+    dotenv: str = Field(max_length=200_000)
+
+
+@app.post('/api/sites/{site_id}/environment/diff')
+def environment_diff(site_id: str, data: EnvironmentDiff):
+    """O que um .env colado ou carregado vai mudar, antes de aplicar: novas, alteradas, iguais e ignoradas (geridas pelo painel).
+    Só nomes: os valores atuais não saem do servidor."""
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    try:
+        incoming = envfile.parse(data.dotenv)
+        for name, value in incoming.items():
+            if not envfile.managed(name):
+                envfile.check(name, value)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    current = deploy.environment(site)
+    out = {'add': [], 'change': [], 'same': [], 'skipped': [], 'empty': []}
+    for name, value in incoming.items():
+        if envfile.managed(name):
+            out['skipped'].append(name)
+            continue
+        out['add' if name not in current else 'same' if current[name] == value else 'change'].append(name)
+        if not value:
+            out['empty'].append(name)
+    out['kept'] = [k for k in current if k not in incoming and not envfile.managed(k)]
+    return out
 
 
 @app.get('/api/sites/{site_id}/files')
@@ -1167,8 +1305,9 @@ def logs(service: str = 'nginx'):
 
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
 from . import adopt, alerts, backupconnect, backups, backupsets, catalog, containers, dbexplorer, dbusers, files, fwaccess, githublink, hardware, netsec, ops, routing, snapshots, terminal  # noqa: E402
-from . import cfmanage, cfsecurity, discovery, links, netquality, projectdb, tunnel  # noqa: E402
-for module in (netquality, cfmanage, cfsecurity, links, projectdb, tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
+from . import cfmanage, cfsecurity, dbhub, discovery, links, netquality, previews, projectdb, siteanalytics, tunnel  # noqa: E402
+from . import heartbeat, localdns, readiness, restoretest  # noqa: E402
+for module in (readiness, localdns, heartbeat, restoretest, netquality, siteanalytics, previews, dbhub, cfmanage, cfsecurity, links, projectdb, tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
     app.include_router(module.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

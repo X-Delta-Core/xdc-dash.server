@@ -49,6 +49,14 @@ def grant_statements(engine, db, user, level, host='localhost'):
         else:
             more = ['GRANT ALL PRIVILEGES ON DATABASE "{db}" TO "{u}";', 'GRANT ALL ON SCHEMA public TO "{u}";', 'GRANT ALL ON ALL TABLES IN SCHEMA public TO "{u}";',
                     'GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO "{u}";']
+        if level in {'readonly', 'readwrite'}:
+            # as tabelas que a aplicação cria nas migrações pertencem ao dono da base, não ao postgres: os privilégios por omissão
+            # têm de ser os do dono (FOR ROLE), senão um utilizador só de leitura não via nenhuma tabela nova
+            what = "'SELECT'" if level == 'readonly' else "'SELECT, INSERT, UPDATE, DELETE'"
+            more = more + ["DO $xdc$ DECLARE o text := (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()); BEGIN "
+                           "EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ' || " + what + " || ' ON TABLES TO %I', o, '{u}'); "
+                           + ("EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I', o, '{u}'); "
+                              if level == 'readwrite' else '') + "END $xdc$;"]
         return base + [s.format(u=user, db=db) for s in (schema + more)]
     grant = {'readonly': 'SELECT', 'readwrite': 'SELECT, INSERT, UPDATE, DELETE', 'owner': 'ALL PRIVILEGES'}[level]
     return [f"REVOKE ALL PRIVILEGES, GRANT OPTION FROM '{user}'@'{host}';", f"GRANT {grant} ON `{db}`.* TO '{user}'@'{host}';", 'FLUSH PRIVILEGES;']

@@ -54,17 +54,13 @@ Pages.sites = {
     const total = data.sites.length + linked.length;
     const deployed = data.sites.filter(s => s.status === 'deployed').length, behind = [...data.sites, ...linked].filter(s => s.git?.behind).length;
     const card = s => {
-      const [tone, label] = siteStatus(s), ci = s.commit_info;
-      return AppUI.card({
-        tone, status: label, ico: RUNTIMES[s.runtime]?.[1] || 'globe', name: s.name, href: '#sites/' + s.id, url: s.deployed_at ? siteUrl(s) : '', urlLabel: siteHost(s),
-        body: `<dl class="app-facts">${AppUI.fact(s.source === 'manual' ? 'upload' : 'github', 'Código', s.source === 'manual' ? 'Ficheiros enviados' : `<span class="truncate" translate="no">${esc(repoName(s.repository))}</span><code>${esc(s.branch)}</code>`)}`
-          + AppUI.fact('commit', 'Versão', s.commit ? `<code>${esc(s.commit.slice(0, 7))}</code><span class="truncate">${esc(ci?.message || 'Release publicada')}</span>` : '<span class="muted">Ainda sem publicação</span>')
-          + AppUI.fact('clock', 'Publicado', s.deployed_at ? fmt.ago(s.deployed_at) : '<span class="muted">—</span>') + '</dl>',
-        alert: s.git?.behind ? 'Há uma versão nova no GitHub' : '',
-        tags: `<span class="badge plain">${esc(RUNTIMES[s.runtime]?.[0] || s.runtime)}</span>${['node', 'python', 'docker'].includes(s.runtime) ? `<span class="badge plain mono">:${s.port}</span>` : ''}${s.auto_deploy ? badge('info', 'Auto-deploy') : ''}${s.credential ? badge('mute', 'Privado') : ''}${s.git?.behind ? '' : gitBadge(s.git)}`,
-        actions: H.btn(s.git?.behind ? 'Atualizar' : 'Publicar', 'deploy', 'rocket', s.git?.behind ? 'primary sm' : 'sm', `data-id="${esc(s.id)}"`) + `<a class="button sm" href="#sites/${esc(s.id)}">${icon('settings')}Gerir</a>`,
-        tools: (s.source === 'manual' ? '' : `<a class="icon-button" href="#sites/${esc(s.id)}?tab=git" title="Git e deploys" aria-label="Git e deploys">${icon('git')}</a>`) + `<a class="icon-button" href="#sites/${esc(s.id)}?tab=logs" title="Logs" aria-label="Logs">${icon('terminal')}</a>` + iconButton('site-delete', 'trash', 'Eliminar ' + s.name, `data-id="${esc(s.id)}"`, 'danger'),
-      });
+      const [tone, label] = siteStatus(s), id = esc(s.id), type = esc(RUNTIMES[s.runtime]?.[0] || s.runtime);
+      const when = s.deployed_at ? `Publicado ${fmt.ago(s.deployed_at)}` : `Criado em ${s.created_at ? new Date(s.created_at * 1000).toLocaleDateString(LOCALE) : '—'}`;
+      return `<article class="panel site-card" data-site-card="${id}"><a class="site-thumb" href="#sites/${id}" aria-label="Gerir ${esc(s.name)}" data-preview="${id}">${Previews.placeholder(s)}<span class="status-pill ${tone}"><i></i>${label}</span></a>`
+        + `<div class="site-meta"><div class="site-title"><a class="site-name" href="#sites/${id}" translate="no">${esc(s.access === 'internal' ? s.name : siteHost(s) || s.name)}</a><small>${type} · ${when}${s.access !== 'internal' && siteHost(s) !== s.name ? ` · <span translate="no">${esc(s.name)}</span>` : ''}</small></div>`
+        + `<div class="site-tools">${s.deployed_at && s.access !== 'internal' ? `<a class="icon-button" href="${esc(siteUrl(s))}" target="_blank" rel="noopener" title="Abrir" aria-label="Abrir ${esc(siteHost(s))}">${icon('external')}</a>` : ''}${iconButton('deploy', 'rocket', s.git?.behind ? 'Atualizar ' + s.name + ' para a versão nova' : 'Publicar ' + s.name, `data-id="${id}"`, s.git?.behind ? 'primary' : '')}${iconButton('site-preview', 'image', 'Atualizar a pré-visualização', `data-id="${id}"`)}${iconButton('site-delete', 'trash', 'Eliminar ' + s.name, `data-id="${id}"`, 'danger')}</div></div>`
+        + (s.git?.behind ? `<a class="app-alert" href="#sites/${id}?tab=git">${icon('download')}<span>Há uma versão nova no GitHub</span>${icon('chevron')}</a>` : '')
+        + '</article>';
     };
     const view = ['grid', 'list'].includes(ctx.params.get('v')) ? ctx.params.get('v') : (localStorage.getItem('xdc-sites-view') || 'grid');
     const listRows = rows.map(s => ({ ...s, _status: siteStatus(s)[1] }));
@@ -72,7 +68,7 @@ Pages.sites = {
     const toolbar = `<div class="toolbar app-toolbar"><div class="chips">${kinds.map(([k, l, n]) => `<a class="chip ${filter === k ? 'active' : ''}" href="#sites?f=${k}&v=${view}">${l}<span class="n">${n}</span></a>`).join('')}</div><span class="spacer"></span><label class="search-field">${icon('search')}<input type="search" id="site-search" placeholder="Filtrar projetos…" aria-label="Filtrar projetos" autocomplete="off"></label><div class="button-group" role="group" aria-label="Vista">${[['grid', 'Cartões', 'grid'], ['list', 'Lista', 'menu']].map(([v, l, i]) => `<a class="${view === v ? 'active' : ''}" href="#sites?f=${filter}&v=${v}" aria-label="${l}" aria-pressed="${view === v}" title="${l}">${icon(i)}</a>`).join('')}</div></div>`;
     const newCard = `<button type="button" class="panel app-card new-card" data-action="new-site">${H.tile('plus', 'info', 'lg')}<strong>Novo projeto</strong><small class="muted">Estático, Node.js, Python, PHP ou Docker a partir do GitHub</small></button>`;
     const table = rows.length ? `<section class="panel">${UI.table({ id: 'sites-list', rows: listRows, search: false, footer: false, onRow: s => App.go('sites/' + s.id), columns: [
-      { key: 'name', label: 'Projeto', render: s => `<a class="table-name" href="#sites/${esc(s.id)}">${H.tile(RUNTIMES[s.runtime]?.[1] || 'globe', siteStatus(s)[0], 'sm')}<span><strong>${esc(s.name)}</strong><small class="mono">${esc(siteHost(s))}</small></span></a>` },
+      { key: 'name', label: 'Projeto', render: s => `<a class="table-name" href="#sites/${esc(s.id)}"><span class="site-thumb mini" data-preview="${esc(s.id)}">${H.tile(RUNTIMES[s.runtime]?.[1] || 'globe', siteStatus(s)[0], 'sm')}</span><span><strong>${esc(s.name)}</strong><small class="mono">${esc(siteHost(s))}</small></span></a>` },
       { key: 'runtime', label: 'Tipo', render: s => `<span class="badge plain">${esc(RUNTIMES[s.runtime]?.[0] || s.runtime)}</span>${['node', 'python', 'docker'].includes(s.runtime) ? `<small class="mono">:${s.port}</small>` : ''}` },
       { key: '_status', label: 'Estado', render: s => { const [tone, label] = siteStatus(s); return `<span class="status-pill ${tone}"><i></i>${label}</span>`; } },
       { key: 'branch', label: 'Código', render: s => `${s.source === 'manual' ? '<span class="muted">Ficheiros enviados</span>' : `<span class="mono">${esc(repoName(s.repository))}</span><small>${esc(s.branch)}${s.commit ? ' · ' + esc(s.commit.slice(0, 7)) : ''}</small>`}` },
@@ -94,6 +90,47 @@ Pages.sites = {
       ] })}</section>`);
   },
 };
+
+/** Capturas reais da página inicial de cada projeto (tiradas pelo servidor com o Chromium headless). */
+const Previews = {
+  timer: null,
+  placeholder(s) {
+    const internal = s.access === 'internal', waiting = s.deployed_at && !internal;
+    return `<span class="thumb-empty">${H.tile(internal ? 'lock' : RUNTIMES[s.runtime]?.[1] || 'globe', internal ? 'mute' : 'info', 'lg')}<small>${internal ? 'Só interno: sem página pública' : waiting ? 'A preparar a pré-visualização…' : 'Publica para ver a pré-visualização'}</small></span>`;
+  },
+  apply(root, list) {
+    for (const [id, p] of Object.entries(list)) {
+      const box = $(`[data-preview="${CSS.escape(id)}"]`, root);
+      $$(`[data-action="site-preview"][data-id="${CSS.escape(id)}"]`, root).forEach(b => { b.hidden = !p.capturable; b.classList.toggle('is-busy', p.busy); });
+      if (!box) continue;
+      const small = $('.thumb-empty small', box);
+      if (p.at && p.capturable) {
+        const src = `/api/sites/${encodeURIComponent(id)}/preview?v=${Math.round(p.at)}`, img = $('img', box);
+        if (img?.getAttribute('src') !== src) {
+          const next = new Image(); next.alt = ''; next.decoding = 'async'; next.className = 'thumb-img';
+          next.onload = () => { $('.thumb-empty', box)?.remove(); (img || null)?.remove(); box.prepend(next); };
+          next.src = src;
+        }
+      } else if (small && p.capturable) small.textContent = p.busy ? 'A tirar a captura…' : p.error ? 'Sem captura: ' + p.error.slice(0, 80) : 'A preparar a pré-visualização…';
+      box.classList.toggle('busy', !!p.busy);
+    }
+  },
+  async load(root, ask = true) {
+    clearTimeout(Previews.timer);
+    const r = await api('/previews', { force: true }).catch(() => null);
+    if (!r || !root.isConnected) return;
+    // projetos publicados ainda sem captura: pede uma (o servidor tira uma de cada vez e não repete a que já está a correr)
+    if (ask && r.browser) for (const [id, p] of Object.entries(r.previews)) if (p.capturable && !p.at && !p.busy && !p.error) { p.busy = true; post(`/sites/${encodeURIComponent(id)}/preview`).catch(() => { }); }
+    Previews.apply(root, r.previews);
+    if (Object.values(r.previews).some(p => p.busy)) Previews.timer = setTimeout(() => Previews.load(root, false), 4000);
+  },
+};
+Object.assign(ACTIONS, {
+  'site-preview': async el => {
+    try { await post(`/sites/${encodeURIComponent(el.dataset.id)}/preview`); el.classList.add('is-busy'); UI.toast('A captura fica pronta dentro de alguns segundos.', { type: 'info', title: 'Pré-visualização' }); Previews.load(document.querySelector('#content') || document.body, false); }
+    catch (e) { UI.toast(e.message, { type: 'error' }); }
+  },
+});
 
 /** Testa, a partir do navegador de quem está a ver, se cada endereço abre: o servidor pode estar bem e a rede desse computador não saber ainda o nome. */
 const Reach = {
@@ -128,17 +165,20 @@ const Reach = {
 };
 
 Pages.sites.mount = (ctx, root) => {
-  if (ctx.id && ctx.state.tab === 'resumo') Reach.run(root);
+  if (ctx.id && ctx.state.tab === 'resumo') { Reach.run(root); Previews.load(root, false); }
+  // a política de segurança não deixa usar style="" no HTML: a largura de cada barra é posta aqui
+  if (ctx.id && ctx.state.tab === 'analytics') $$('.traffic-list li[data-w]', root).forEach(li => li.style.setProperty('--w', li.dataset.w + '%'));
   if (!ctx.id) {
     const v = ctx.params.get('v');
     if (v === 'list' || v === 'grid') localStorage.setItem('xdc-sites-view', v);
+    Previews.load(root);
     const input = $('#site-search', root); if (!input) return;
-    input.oninput = () => { const q = input.value.trim().toLowerCase(); $$('.app-card:not(.new-card)', root).forEach(c => { c.hidden = !!q && !c.textContent.toLowerCase().includes(q); }); const dt = $('[data-dt-search]', root); if (dt) { dt.value = input.value; dt.dispatchEvent(new Event('input')); } };
+    input.oninput = () => { const q = input.value.trim().toLowerCase(); $$('.app-card:not(.new-card), .site-card', root).forEach(c => { c.hidden = !!q && !c.textContent.toLowerCase().includes(q); }); const dt = $('[data-dt-search]', root); if (dt) { dt.value = input.value; dt.dispatchEvent(new Event('input')); } };
   } else if (ctx.state.tab === 'ficheiros') FileManager.mount($('#fm-root', root), 'site', ctx.id);
 };
 
 /* ---------------- site detail ---------------- */
-const SITE_TABS = [['resumo', 'Resumo', 'grid'], ['git', 'Git e deploys', 'git'], ['analytics', 'Analytics', 'activity'], ['dominios', 'Domínios', 'globe'], ['ficheiros', 'Ficheiros', 'folder'], ['ambiente', 'Ambiente', 'key'], ['logs', 'Logs', 'terminal'], ['definicoes', 'Definições', 'settings']];
+const SITE_TABS = [['resumo', 'Resumo', 'grid'], ['git', 'Git e deploys', 'git'], ['analytics', 'Análises', 'activity'], ['dominios', 'Domínios', 'globe'], ['ficheiros', 'Ficheiros', 'folder'], ['ambiente', 'Variáveis', 'key'], ['logs', 'Registos', 'terminal'], ['definicoes', 'Definições', 'settings']];
 /** Todos os endereços do projeto, quem consegue abrir cada um, e o link público temporário. */
 const siteAccess = (s, a) => {
   if (!a) return '';
@@ -155,23 +195,132 @@ Object.assign(ACTIONS, {
 
 /* ---------------- variáveis de ambiente e base de dados do projeto ---------------- */
 const restartField = { name: 'restart', label: 'Reiniciar o projeto para carregar já', type: 'switch', value: true };
-async function saveEnv(id, body) {
-  const r = await post(`/sites/${encodeURIComponent(id)}/environment`, { mode: 'merge', ...body });
+const ENV_MANAGED = ['PORT', 'HOST', 'NODE_ENV', 'PATH', 'HOME', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'ASPNETCORE_URLS'];
+const ENV_PUBLIC = /^(VITE_|REACT_APP_|NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_)/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
+/** O que a página de variáveis sabe: nomes vindos do servidor e só os valores que um administrador pediu para ver (nunca guardados). */
+const EnvState = { site: null, rows: [], values: {}, shown: new Set(), all: false, canReveal: false, canEdit: true };
+const envTableId = id => 'env-' + id;
+const envServiced = s => ['node', 'python', 'docker', 'app'].includes(s?.runtime);
+
+/** Depois de gravar: as variáveis só entram quando o processo volta a arrancar. Pergunta se é agora ou depois. */
+function envAfterSave(id, skipped = []) {
+  const s = EnvState.site?.id === id ? EnvState.site : (App.sites || []).find(x => x.id === id);
+  if (skipped.length) UI.toast(`Ignoradas por serem geridas pelo painel: ${skipped.join(', ')}`, { type: 'warning', title: 'Algumas variáveis não entraram' });
+  if (!s?.deployed_at || !envServiced(s)) {
+    UI.toast(s?.runtime === 'static' ? 'Num site estático as variáveis VITE_/REACT_APP_ entram no próximo «Publicar».' : s?.runtime === 'php' ? 'O PHP lê o .env a cada pedido: já está em uso.' : 'Entram na primeira publicação.', { type: 'success', title: 'Variáveis guardadas' });
+    return;
+  }
+  const h = UI.dialog({ title: 'Reiniciar o projeto?', eyebrow: s.name, icon: 'refresh', size: 'sm',
+    body: `<p>As variáveis ficaram guardadas no servidor. O projeto só as lê quando volta a arrancar: reiniciar agora corta as ligações abertas durante uns segundos.</p>`,
+    footer: `<button type="button" class="button" data-close>Depois</button><button type="button" class="button primary" data-restart-now>${icon('refresh')}Reiniciar agora</button>` });
+  $('[data-restart-now]', h.el).onclick = async () => {
+    try { const r = await post(`/sites/${encodeURIComponent(id)}/restart`); if (r.job_id) Jobs.track(r.job_id, 'Reiniciar ' + id); h.close(); }
+    catch (e) { UI.toast(e.message, { type: 'error' }); }
+  };
+}
+
+async function saveEnv(id, body, ask = !('restart' in body)) {
+  const r = await post(`/sites/${encodeURIComponent(id)}/environment`, { mode: 'merge', ...body, restart: !!body.restart });
   if (r.job_id) Jobs.track(r.job_id, 'Variáveis de ' + id);
-  UI.toast(r.skipped?.length ? `Ignoradas por serem geridas pelo painel: ${r.skipped.join(', ')}` : 'Guardadas no servidor.', { type: 'success', title: 'Variáveis guardadas' });
+  if (ask) envAfterSave(id, r.skipped);
+  else UI.toast(r.skipped?.length ? `Ignoradas por serem geridas pelo painel: ${r.skipped.join(', ')}` : 'Guardadas no servidor.', { type: 'success', title: 'Variáveis guardadas' });
   App.rerender();
 }
 
+/** Célula «Valor»: pontos por omissão; o olho pede o valor ao servidor (só administradores, fica no registo de auditoria). */
+function envValueCell(r) {
+  const id = EnvState.site?.id || '';
+  if (r.managed && !r.in_file) return `<span class="env-value"><span class="mono">${esc(r.value || '')}</span></span>`;
+  const shown = EnvState.shown.has(r.name) && r.name in EnvState.values, value = EnvState.values[r.name];
+  const eye = EnvState.canReveal ? `<button type="button" class="icon-button sm" data-action="env-reveal" data-id="${esc(id)}" data-name="${esc(r.name)}" aria-label="${shown ? 'Ocultar' : 'Mostrar'} ${esc(r.name)}" title="${shown ? 'Ocultar' : 'Mostrar valor'}">${icon(shown ? 'eye' : 'eye-off')}</button>` : `<span class="faint" title="Só administradores veem os valores">${icon('eye-off')}</span>`;
+  const text = shown ? (value === '' ? '<span class="faint">(vazia)</span>' : `<span class="mono env-plain">${esc(value)}</span><button type="button" class="icon-button sm" data-copy="${esc(value)}" aria-label="Copiar" title="Copiar">${icon('copy')}</button>`) : '<span class="env-dots" aria-label="Oculto">••••••••••••</span>';
+  return `<span class="env-value">${eye}${text}</span>`;
+}
+function envRedraw() {
+  if (!EnvState.site) return;
+  UI.updateTable(envTableId(EnvState.site.id), EnvState.rows);
+  const all = $('[data-action="env-reveal-all"]');
+  if (all) all.innerHTML = `${icon(EnvState.all ? 'eye-off' : 'eye')}${EnvState.all ? 'Ocultar valores' : 'Mostrar todos os valores'}`;
+}
+// os valores revelados só vivem enquanto a página do projeto está aberta
+window.addEventListener('hashchange', () => { if (!location.hash.includes('tab=ambiente')) Object.assign(EnvState, { values: {}, shown: new Set(), all: false }); });
+
+/** Resumo do que um .env importado muda (só nomes: os valores atuais não saem do servidor). */
+function envDiffHtml(d) {
+  const group = (label, tone, names) => names.length ? `<div class="env-diff-group"><strong>${badge(tone, `${label}: ${names.length}`)}</strong><div class="env-diff-names">${names.map(n => `<code>${esc(n)}</code>`).join(' ')}</div></div>` : '';
+  return `<div class="env-diff"><p>${[d.add.length && `adicionar <strong>${d.add.length}</strong>`, d.change.length && `alterar <strong>${d.change.length}</strong>`, d.same.length && `sem mudança <strong>${d.same.length}</strong>`].filter(Boolean).join(', ')}.</p>`
+    + group('Novas', 'ok', d.add) + group('Alteradas', 'warn', d.change) + group('Sem mudança', 'mute', d.same) + group('Ignoradas (geridas pelo painel)', 'mute', d.skipped)
+    + (d.empty.length ? `<p class="muted">Ficam vazias: ${d.empty.map(n => `<code>${esc(n)}</code>`).join(' ')}.</p>` : '')
+    + (d.kept.length ? `<p class="muted">As outras ${d.kept.length} variáveis do projeto ficam como estão.</p>` : '') + '</div>';
+}
+
+/** Valida em direto uma chave e um valor, como o servidor faz. Devolve { error, warn }. */
+function envCheck(name, value, editing) {
+  const n = name.trim();
+  if (!n) return { error: '' };
+  if (!ENV_NAME.test(n)) return { error: 'Usa letras, números e _ (sem espaços), a começar por letra ou _.' };
+  if (ENV_MANAGED.includes(n.toUpperCase())) return { error: `${n} é definida pelo painel em cada serviço e não se altera aqui.` };
+  if (/[\r\n]/.test(value)) return { error: 'O valor tem de ficar numa só linha.' };
+  if (value.length > 8192) return { error: 'O valor é demasiado longo (máximo 8192 caracteres).' };
+  const warn = [];
+  if (!editing && EnvState.rows.some(r => r.name === n && r.in_file)) warn.push(`${n} já existe: o valor atual é substituído.`);
+  if (ENV_PUBLIC.test(n)) warn.push('Começa por um prefixo de frontend: entra no build e fica visível no navegador. Não metas segredos.');
+  if (value !== value.trim()) warn.push('O valor tem espaços no início ou no fim.');
+  return { error: '', warn };
+}
+
 const EnvForms = {
-  add: id => UI.form({ title: 'Adicionar variável', eyebrow: id, icon: 'key', submitLabel: 'Guardar',
-    fields: [{ name: 'name', label: 'Nome', required: true, mono: true, pattern: '[A-Za-z_][A-Za-z0-9_]*', patternMessage: 'Letras, números e _.' },
-      { name: 'value', label: 'Valor', type: 'password', required: true, wide: true, mono: true, trim: false, help: 'Se o nome já existir, o valor é substituído.' }, restartField],
-    onSubmit: v => saveEnv(id, { values: { [v.name]: v.value }, restart: !!v.restart }) }),
-  paste: id => UI.form({ title: 'Colar ou carregar .env', eyebrow: id, icon: 'upload', size: 'lg', submitLabel: 'Juntar variáveis',
-    intro: H.notice('As variáveis são juntas às que já existem. <code>PORT</code>, <code>HOST</code>, <code>NODE_ENV</code>: são do painel e são ignoradas.'),
+  /** Modal simples Chave/Valor, como na Hostinger: o botão só acende quando a variável é válida. */
+  add(id, name = '') {
+    const editing = !!name, known = EnvState.values[name];
+    const h = UI.dialog({ title: editing ? 'Editar variável de ambiente' : 'Adicione variável de ambiente', eyebrow: EnvState.site?.name || id, icon: 'key', size: 'sm',
+      body: `<form class="ui-form env-form" novalidate><p class="form-error" hidden></p>
+        <label class="field wide"><span class="field-label"><span>Chave</span></span><input name="name" class="mono" autocomplete="off" spellcheck="false" placeholder="ex. NOME_EXEMPLO" value="${esc(name)}" ${editing ? 'readonly' : 'autofocus'}></label>
+        <label class="field wide"><span class="field-label"><span>Valor</span></span><div class="input-group"><input name="value" class="mono" type="${editing && known != null ? 'text' : 'password'}" autocomplete="off" spellcheck="false" placeholder="${editing && known == null ? 'Novo valor (o atual não é mostrado)' : 'por exemplo l9JU23NF394R6HH'}" value="${esc(known ?? '')}" ${editing ? 'autofocus' : ''}><button type="button" class="icon-button" data-reveal aria-label="Mostrar">${icon('eye')}</button></div></label>
+        <div class="env-live" aria-live="polite"></div></form>`,
+      footer: `<button type="button" class="button" data-close>Cancelar</button><button type="button" class="button primary" data-ok disabled>${editing ? 'Guardar' : 'Adicionar'}</button>` });
+    const form = $('form', h.el), ok = $('[data-ok]', h.el), live = $('.env-live', h.el), err = $('.form-error', h.el);
+    const sync = () => {
+      const r = envCheck(form.elements.name.value, form.elements.value.value, editing);
+      live.innerHTML = r.error ? `<p class="field-error">${esc(r.error)}</p>` : (r.warn || []).map(w => `<p class="help">${icon('info')} ${esc(w)}</p>`).join('');
+      ok.disabled = !!r.error || !form.elements.name.value.trim() || (editing && known != null && form.elements.value.value === known);
+    };
+    form.addEventListener('input', sync);
+    form.addEventListener('click', e => { const r = e.target.closest('[data-reveal]'); if (r) { const i = r.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password'; r.innerHTML = icon(i.type === 'password' ? 'eye' : 'eye-off'); } });
+    form.addEventListener('submit', e => { e.preventDefault(); if (!ok.disabled) ok.click(); });
+    form.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!ok.disabled) ok.click(); } });
+    ok.onclick = async () => {
+      const n = form.elements.name.value.trim(), v = form.elements.value.value;
+      ok.classList.add('is-busy'); ok.disabled = true; err.hidden = true;
+      try {
+        await post(`/sites/${encodeURIComponent(id)}/environment`, { mode: 'merge', values: { [n]: v } }).then(r => { h.close(); delete EnvState.values[n]; envAfterSave(id, r.skipped); App.rerender(); });
+      } catch (e2) { err.textContent = e2.message; err.hidden = false; ok.classList.remove('is-busy'); ok.disabled = false; }
+    };
+    sync();
+    return h;
+  },
+  paste: id => UI.form({ title: 'Importar .env', eyebrow: EnvState.site?.name || id, icon: 'upload', size: 'lg', submitLabel: 'Importar variáveis',
+    intro: H.notice('Cola o conteúdo de um ficheiro <code>.env</code> ou escolhe o ficheiro. As variáveis juntam-se às que já existem (as com o mesmo nome são substituídas). <code>PORT</code>, <code>HOST</code> e <code>NODE_ENV</code> são do painel e ficam de fora.'),
     fields: [{ type: 'html', name: 'pick', html: `<label class="button sm">${icon('file')}Escolher ficheiro .env<input type="file" hidden data-env-file></label>` },
-      { name: 'dotenv', label: 'Conteúdo do .env', type: 'textarea', rows: 12, wide: true, required: true, trim: false, mono: true, placeholder: 'APP_ORIGIN=https://exemplo.pt\nDATA_ENCRYPTION_KEY=…' }, restartField],
-    onSubmit: v => saveEnv(id, { dotenv: v.dotenv, restart: !!v.restart }) }),
+      { name: 'dotenv', label: 'Conteúdo do .env', type: 'textarea', rows: 12, wide: true, required: true, trim: false, mono: true, placeholder: 'APP_ORIGIN=https://exemplo.pt\nDATA_ENCRYPTION_KEY=…',
+        validate: v => { const bad = String(v || '').split(/\r?\n/).map((l, i) => [l.trim().replace(/^export\s+/, ''), i + 1]).find(([l]) => l && !l.startsWith('#') && !/^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(l)); return bad ? `Linha ${bad[1]}: usa NOME=valor.` : ''; },
+        help: 'Lido no teu computador: o ficheiro só vai para o servidor quando carregas em «Importar variáveis».' },
+      { type: 'html', name: 'summary', html: '<p class="muted env-import-summary"></p>' }],
+    onChange: (v, h) => {
+      const lines = String(v.dotenv || '').split(/\r?\n/).map(l => l.trim().replace(/^export\s+/, '')).filter(l => /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(l));
+      const names = lines.map(l => l.split('=')[0].trim()), managed = names.filter(n => ENV_MANAGED.includes(n.toUpperCase()));
+      const replaced = names.filter(n => EnvState.rows.some(r => r.name === n && r.in_file && !r.managed));
+      const out = $('.env-import-summary', h.el);
+      if (out) out.textContent = names.length ? `${names.length} variáve${names.length === 1 ? 'l' : 'is'} reconhecida${names.length === 1 ? '' : 's'}${replaced.length ? ` · ${replaced.length} substitui${replaced.length === 1 ? '' : 'em'} valores atuais` : ''}${managed.length ? ` · ignoradas: ${managed.join(', ')}` : ''}.` : '';
+    },
+    async onSubmit(v) {
+      const d = await post(`/sites/${encodeURIComponent(id)}/environment/diff`, { dotenv: v.dotenv });
+      if (!d.add.length && !d.change.length) { UI.toast(d.same.length ? 'Todas as variáveis do ficheiro já têm estes valores: nada a mudar.' : 'O ficheiro não tem variáveis para importar.', { type: 'info' }); return false; }
+      const ok = await UI.confirm({ title: 'Confirmar importação', icon: 'upload', eyebrow: EnvState.site?.name || id, confirmLabel: 'Aplicar alterações', message: envDiffHtml(d) });
+      if (!ok) return false;
+      await saveEnv(id, { dotenv: v.dotenv });
+    } }),
   generate: id => UI.form({ title: 'Gerar segredo no servidor', eyebrow: id, icon: 'key', submitLabel: 'Gerar',
     intro: H.notice('O valor é criado no servidor e nunca é mostrado. Se estás a migrar dados já cifrados, não geres: cola a chave que usavas.', 'warning'),
     fields: [{ name: 'name', label: 'Nome', required: true, mono: true, placeholder: 'DATA_ENCRYPTION_KEY', pattern: '[A-Za-z_][A-Za-z0-9_]*', patternMessage: 'Letras, números e _.' },
@@ -252,7 +401,38 @@ Object.assign(ACTIONS, {
   'env-check': el => ProjectLinks.check(el.dataset.id),
   'env-paste': el => EnvForms.paste(el.dataset.id),
   'env-generate': el => EnvForms.generate(el.dataset.id),
-  'env-remove': el => operation({ title: 'Apagar variável', icon: 'trash', danger: true, confirmLabel: 'Apagar', message: `Apagar <code>${esc(el.dataset.name)}</code> do .env e reiniciar o projeto.`, request: () => post(`/sites/${encodeURIComponent(el.dataset.id)}/environment`, { mode: 'merge', remove: [el.dataset.name], restart: true }), success: 'Variável apagada.' }),
+  'env-edit': el => EnvForms.add(el.dataset.id, el.dataset.name),
+  'env-export': async el => {
+    const id = el.dataset.id;
+    const ok = await UI.confirm({ title: 'Exportar .env', icon: 'download', eyebrow: EnvState.site?.name || id, confirmLabel: 'Descarregar', message: 'O ficheiro tem <strong>todos os valores, incluindo segredos</strong> (palavras-passe, chaves de API).', details: ['Guarda-o num local seguro e não o envies para o Git nem por email.', 'A exportação fica registada na auditoria.'] });
+    if (!ok) return;
+    const a = document.createElement('a'); a.href = `/api/sites/${encodeURIComponent(id)}/environment/export`; a.download = `${id}.env`; document.body.append(a); a.click(); a.remove();
+  },
+  'env-remove': async el => {
+    const { id, name } = el.dataset;
+    const done = await UI.confirm({ title: 'Apagar variável', icon: 'trash', danger: true, confirmLabel: 'Apagar', eyebrow: EnvState.site?.name || id,
+      message: `Apagar <code>${esc(name)}</code> do ficheiro <code>.env</code> deste projeto?`, details: ['O código que a lê passa a receber um valor vazio depois de reiniciar.', 'Não há forma de recuperar o valor depois de apagado.'],
+      action: () => post(`/sites/${encodeURIComponent(id)}/environment`, { mode: 'merge', remove: [name] }) });
+    if (!done) return;
+    delete EnvState.values[name]; EnvState.shown.delete(name);
+    envAfterSave(id); App.rerender();
+  },
+  'env-reveal': async el => {
+    const { id, name } = el.dataset;
+    if (EnvState.shown.has(name)) { EnvState.shown.delete(name); envRedraw(); return; }
+    try {
+      if (!(name in EnvState.values)) Object.assign(EnvState.values, (await post(`/sites/${encodeURIComponent(id)}/environment/reveal`, { names: [name] })).values);
+      EnvState.shown.add(name); envRedraw();
+    } catch (e) { UI.toast(e.message, { type: 'error' }); }
+  },
+  'env-reveal-all': async el => {
+    const id = el.dataset.id;
+    if (EnvState.all) { EnvState.all = false; EnvState.shown.clear(); envRedraw(); return; }
+    try {
+      Object.assign(EnvState.values, (await post(`/sites/${encodeURIComponent(id)}/environment/reveal`, { all: true })).values);
+      EnvState.all = true; EnvState.rows.forEach(r => r.in_file && EnvState.shown.add(r.name)); envRedraw();
+    } catch (e) { UI.toast(e.message, { type: 'error' }); }
+  },
   'db-project': el => ProjectDb.create(el.dataset.id),
   'db-import': el => ProjectDb.upload(el.dataset.id, el.dataset.prefix),
   'db-import-repo': el => ProjectDb.repository(el.dataset.id, el.dataset.prefix),
@@ -278,6 +458,43 @@ const SiteDetail = {
     return head + wall + `<div id="site-tab" class="stack">${tab === 'resumo' ? siteAccess(s, data.addresses) : ''}${await SiteTabs[tab](s, data, ctx)}</div>`;
   },
 };
+/** Análises de um site: períodos, métricas e o «Tráfego principal» (países, endereços IP, pedidos e domínios). */
+const Traffic = {
+  PERIODS: [['1h', 'Última hora', 'Última hora'], ['6h', '6 horas', 'Últimas 6 horas'], ['24h', '24 horas', 'Últimas 24 horas'], ['7d', '7 dias', 'Últimos 7 dias']],
+  METRICS: [['visitors', 'Visitantes'], ['requests', 'Pedidos'], ['bytes', 'Largura de banda'], ['errors', 'Erros do servidor']],
+  flag: code => /^[A-Z]{2}$/.test(code) && code !== 'XX' ? String.fromCodePoint(...[...code].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '🌐',
+  country(code) {
+    if (!/^[A-Z]{2}$/.test(code) || code === 'XX') return 'Desconhecido';
+    try { return new Intl.DisplayNames([LOCALE], { type: 'region' }).of(code) || code; } catch { return code; }
+  },
+  list(rows, total, name) {
+    if (!rows.length) return '';
+    return `<ol class="traffic-list">${rows.map(([key, n]) => { const pct = n / Math.max(1, total) * 100; return `<li data-w="${Math.max(2, pct).toFixed(1)}"><span class="tl-name">${name(key)}</span><span class="tl-pct">${pct < 1 ? '<1' : Math.round(pct)}%</span><strong class="tl-n">${fmt.num(n)}</strong></li>`; }).join('')}</ol>`;
+  },
+  top(t) {
+    const total = t.totals.requests, rest = rows => { const shown = rows.reduce((a, [, n]) => a + n, 0); return shown < total && rows.length ? [...rows, ['__outros', total - shown]] : rows; };
+    const other = fn => k => k === '__outros' ? '<span class="muted">Outros</span>' : fn(k);
+    const countries = t.top.countries.map(c => [c.code, c.requests]);
+    const ctotal = t.countries_source === 'cloudflare' ? countries.reduce((a, [, n]) => a + n, 0) : total;
+    const tabs = [
+      ['countries', 'Países', 'País', countries.length ? Traffic.list(t.countries_source === 'cloudflare' ? countries : rest(countries), ctotal, other(c => `<span class="flag" aria-hidden="true">${Traffic.flag(c)}</span>${esc(Traffic.country(c))}`))
+        + (t.countries_source === 'cloudflare' ? '<p class="faint">Segundo a Cloudflare, para o domínio principal deste projeto.</p>' : '')
+        : `<p class="muted">${t.countries_missing ? 'Os registos ainda não têm o país do visitante. Fica disponível para as visitas que passam pela Cloudflare depois da próxima publicação (o painel passa a gravar o cabeçalho CF-IPCountry).' : 'Sem dados.'}</p>`],
+      ['ips', 'Endereços IP', t.full_ips ? 'Endereço IP' : 'Rede', Traffic.list(rest(t.top.ips), total, other(k => `<span class="mono">${esc(k)}</span>`))],
+      ['paths', 'Pedidos', 'Caminho', Traffic.list(rest(t.top.paths), total, other(k => `<span class="mono truncate" title="${esc(k)}">${esc(k)}</span>`))],
+      ['domains', 'Domínios', 'Domínio', Traffic.list(t.top.domains, total, k => `<span class="mono">${esc(k)}</span>`) || '<p class="muted">Sem dados.</p>'],
+    ];
+    return `<section class="panel traffic-top" data-traffic-top><div class="panel-head"><div><h2>Tráfego principal</h2></div><div class="button-group" role="tablist">${tabs.map(([k, l], i) => `<button type="button" role="tab" data-traffic-tab="${k}" aria-selected="${!i}" class="${i ? '' : 'active'}">${l}</button>`).join('')}</div></div>`
+      + tabs.map(([k, , col, body], i) => `<div class="panel-body" data-traffic-pane="${k}" ${i ? 'hidden' : ''}><div class="traffic-cols"><span>${col}</span><span>Pedidos</span></div>${body || '<p class="muted">Sem dados.</p>'}</div>`).join('') + '</section>';
+  },
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-traffic-tab]'); if (!b) return;
+  const box = b.closest('[data-traffic-top]');
+  $$('[data-traffic-tab]', box).forEach(x => { const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-selected', on); });
+  $$('[data-traffic-pane]', box).forEach(p => { p.hidden = p.dataset.trafficPane !== b.dataset.trafficTab; });
+});
+
 const SiteTabs = {
   async resumo(s, data) {
     const m = data.metrics, req = REQUIREMENTS[s.runtime] || REQUIREMENTS.static;
@@ -293,11 +510,12 @@ const SiteTabs = {
       ['Pedidos 24 h', a?.available ? fmt.num(a.requests) : '—', a?.available ? `${fmt.pct(a.error_rate, 2)} de erros` : 'sem log de acesso', 'transfer', a?.error_rate > 2 ? 'warn' : 'ok'],
     ])
       + `<div class="app-columns"><div class="stack">`
-      + (views.length ? `<section class="panel"><div class="panel-head"><div><h2>Visualizações nas últimas 24 h</h2></div><a class="section-link" ${tab('analytics')}>Analytics ${icon('chevron')}</a></div><div class="chart-box">${Chart.lines([{ vals: views, cls: 'k1', area: true, name: 'Visualizações' }], { h: 150, cls: 'h-140', label: 'Visualizações', axis: true, times: a.series.map(x => x.t) })}</div></section>` : '')
+      + (views.length ? `<section class="panel"><div class="panel-head"><div><h2>Visualizações nas últimas 24 h</h2></div><a class="section-link" ${tab('analytics')}>Análises ${icon('chevron')}</a></div><div class="chart-box">${Chart.lines([{ vals: views, cls: 'k1', area: true, name: 'Visualizações' }], { h: 150, cls: 'h-140', label: 'Visualizações', axis: true, times: a.series.map(x => x.t) })}</div></section>` : '')
       + `<section class="panel"><div class="panel-head"><div><h2>Verificação do projeto</h2><p>Estado real do ciclo de publicação</p></div></div><div class="panel-body check-grid">${check(!!s.deployed_at, 'Primeiro deploy', s.deployed_at ? `commit ${esc(s.commit?.slice(0, 12) || '')}` : 'publica a partir do GitHub')}${check(data.git ? !data.git.behind && !data.git.error : null, 'Igual ao GitHub', data.git?.error ? esc(data.git.error) : data.git?.behind ? 'há commits novos por publicar' : data.git ? 'release = último commit' : 'verificado após o primeiro deploy')}${check(s.auto_deploy || data.webhook_enabled ? true : null, 'Deploy automático', s.auto_deploy ? 'verificação a cada 10 min' : data.webhook_enabled ? 'webhook GitHub configurado' : 'opcional')}${check(!!s.previous || null, 'Rollback disponível', s.previous ? 'release anterior preservada' : 'disponível após o segundo deploy')}${check(a?.available ? a.error_rate < 2 : null, 'Taxa de erros < 2%', a?.available ? fmt.pct(a.error_rate, 2) + ' nas últimas 24 h' : 'sem dados de acesso')}${check(m.active ? m.active === 'active' : null, 'Serviço ativo', m.active ? esc(STATUS[m.active] || m.active) : 'sem processo dedicado')}</div></section>`
       + `<section class="panel"><div class="panel-head"><div><h2>Atividade deste projeto</h2><p>Deploys, certificados e reversões</p></div>${s.source === 'manual' ? '' : `<a class="section-link" ${tab('git')}>Publicações ${icon('chevron')}</a>`}</div>${activityList(data.jobs, 5)}</section>`
       + `</div><div class="stack">`
-      + `<section class="panel"><div class="panel-head"><div><h2>Atalhos</h2></div></div><div class="panel-body shortcuts">${AppUI.shortcut('folder', 'Ficheiros', 'pasta partilhada', `data-action="browse-files" ${id}`)}${AppUI.shortcut('key', 'Ambiente', 'variáveis e segredos', tab('ambiente'), 'a')}${AppUI.shortcut('globe', 'Domínios', 'endereços do projeto', tab('dominios'), 'a')}${AppUI.shortcut('terminal', 'Logs', 'acessos e erros', tab('logs'), 'a')}${AppUI.shortcut('lock', 'Ativar HTTPS', s.deployed_at && s.access !== 'ip' ? 'certificado Let’s Encrypt' : 'precisa de um domínio publicado', `data-action="tls" ${id} data-domain="${esc(siteHost(s))}" ${s.deployed_at && s.access !== 'ip' ? '' : 'disabled'}`)}${AppUI.shortcut('edit', 'Editar', 'nome, branch e build', `data-action="edit-site" ${id}`)}</div></section>`
+      + (s.access === 'internal' ? '' : `<section class="panel site-preview-panel"><div class="panel-head"><div><h2>Pré-visualização</h2><p>Captura real da página inicial</p></div>${s.deployed_at ? iconButton('site-preview', 'refresh', 'Tirar uma captura nova', id) : ''}</div><div class="panel-body"><a class="site-thumb" data-preview="${esc(s.id)}" ${s.deployed_at ? `href="${esc(siteUrl(s))}" target="_blank" rel="noopener"` : ''} aria-label="Abrir ${esc(siteHost(s))}">${Previews.placeholder(s)}</a></div></section>`)
+      + `<section class="panel"><div class="panel-head"><div><h2>Atalhos</h2></div></div><div class="panel-body shortcuts">${AppUI.shortcut('folder', 'Ficheiros', 'pasta partilhada', `data-action="browse-files" ${id}`)}${AppUI.shortcut('key', 'Variáveis de ambiente', 'chaves, segredos e .env', tab('ambiente'), 'a')}${AppUI.shortcut('globe', 'Domínios', 'endereços do projeto', tab('dominios'), 'a')}${AppUI.shortcut('terminal', 'Registos', 'acessos e erros', tab('logs'), 'a')}${AppUI.shortcut('lock', 'Ativar HTTPS', s.deployed_at && s.access !== 'ip' ? 'certificado Let’s Encrypt' : 'precisa de um domínio publicado', `data-action="tls" ${id} data-domain="${esc(siteHost(s))}" ${s.deployed_at && s.access !== 'ip' ? '' : 'disabled'}`)}${AppUI.shortcut('edit', 'Editar', 'nome, branch e build', `data-action="edit-site" ${id}`)}</div></section>`
       + `<section class="panel"><div class="panel-head"><div><h2>Requisitos de desempenho</h2><p>${esc(req.note)}</p></div></div><div class="panel-body stack">${[['Memória recomendada', fmt.bytes(req.ram), memPct], ['CPU recomendada', `${req.cpu} vCPU`, null], ['Disco por release', fmt.bytes(req.disk), null]].map(([k, v, p]) => `<div><div class="resource-top"><strong>${k}</strong><span>${v}</span></div>${p != null ? H.bar(p, 'teal') + `<div class="resource-foot">${fmt.pct(p, 0)} do recomendado em uso</div>` : ''}</div>`).join('')}</div></section>`
       + `</div></div>`;
   },
@@ -313,17 +531,23 @@ const SiteTabs = {
       + `<section class="panel"><div class="panel-head"><div><h2>Publicações</h2><p>Cada deploy cria uma release nova; o link current só muda no fim.</p></div>${H.btn('Rollback', 'rollback', 'refresh', 'sm', `data-id="${esc(s.id)}" ${s.previous ? '' : 'disabled'}`)}</div>${jobsTable('site-jobs', data.jobs)}</section>`;
   },
   async analytics(s, data, ctx) {
-    const hours = Number(ctx.params.get('h')) || 168;
-    const a = await api(`/sites/${s.id}/analytics?hours=${hours}`);
-    const periods = seg([[24, '24 h'], [168, '7 dias'], [720, '30 dias']], hours, 'site-period', 'hours');
-    if (!a.available) return `<div class="row">${periods}</div>` + `<section class="panel mt">${H.empty('Ainda sem tráfego registado', `O XDC lê o log Nginx <code>${esc(a.source)}</code>. Os dados aparecem após as primeiras visitas ao site publicado. ${esc(a.privacy)}`, 'activity')}</section>`;
-    const views = a.series.map(x => x.views), visitors = a.series.map(x => x.visitors), times = a.series.map(x => x.t);
-    const list = (rows, total) => rows.length ? rows.map(([k, n]) => `<div><div class="resource-top"><strong class="truncate mono">${esc(k)}</strong><span>${fmt.num(n)}</span></div>${H.bar(n / Math.max(1, total) * 100)}</div>`).join('') : '<p class="muted">Sem dados.</p>';
-    const status = Object.entries(a.status).sort();
-    return `<div class="row wrap"><span class="muted">${esc(a.privacy)}</span><span class="spacer"></span>${periods}</div>`
-      + `<div class="g-auto-s">${[['Visitantes únicos', fmt.num(a.visitors)], ['Visualizações', fmt.num(a.views)], ['Pedidos', fmt.num(a.requests)], ['Taxa de erros', fmt.pct(a.error_rate, 2)]].map(([k, v], i) => `<div class="panel kpi"><div class="k-top"><span>${k}</span></div><div class="k-val">${v}</div>${i < 2 ? Chart.spark(i ? views : visitors, i ? 'k2' : 'k1') : '<div class="k-sub mb">' + (i === 3 ? 'respostas 4xx/5xx' : 'inclui assets') + '</div>'}</div>`).join('')}</div>`
-      + `<section class="panel"><div class="panel-head"><div><h2>Tráfego</h2><p>Visitantes e visualizações por intervalo</p></div><div class="legend"><span><i></i>Visitantes</span><span><i class="k2"></i>Visualizações</span></div></div><div class="chart-box">${Chart.lines([{ vals: visitors, cls: 'k1', area: true, name: 'Visitantes' }, { vals: views, cls: 'k2', dash: true, name: 'Visualizações' }], { label: 'Tráfego do site', times })}<div class="axis">${xlabels(hours).map(x => `<span>${x}</span>`).join('')}</div></div></section>`
-      + `<div class="g-auto-l"><section class="panel pad stack"><h2>Páginas mais vistas</h2>${list(a.pages, a.views)}</section><section class="panel pad stack"><h2>Origem</h2>${list(a.referrers, a.views)}</section><section class="panel pad stack"><h2>Dispositivos e navegadores</h2>${list(a.devices, a.views)}${list(a.browsers, a.views)}</section><section class="panel pad stack"><h2>Códigos de resposta</h2>${status.map(([c, n]) => `<div class="row"><span class="badge ${c < '3' ? 'ok' : c < '4' ? 'info' : c < '5' ? 'warn' : 'bad'}">${esc(c)}</span><span class="spacer"></span><strong class="num">${fmt.num(n)}</strong></div>`).join('')}</section></div>`;
+    const period = Traffic.PERIODS.some(p => p[0] === ctx.params.get('p')) ? ctx.params.get('p') : '24h';
+    const metric = Traffic.METRICS.some(m => m[0] === ctx.params.get('m')) ? ctx.params.get('m') : 'visitors';
+    const hours = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 }[period];
+    const [t, a] = await Promise.all([api(`/sites/${s.id}/traffic?period=${period}`), api(`/sites/${s.id}/analytics?hours=${hours}`).catch(() => null)]);
+    const periods = `<div class="button-group" role="group" aria-label="Período">${Traffic.PERIODS.map(([p, l]) => `<a href="#sites/${esc(s.id)}?tab=analytics&p=${p}&m=${metric}" class="${p === period ? 'active' : ''}" aria-pressed="${p === period}">${l}</a>`).join('')}</div>`;
+    const head = `<div class="page-head traffic-head"><div><h2>Análises</h2><p class="muted">${esc(t.privacy)}</p></div><div class="head-actions">${periods}<a class="button sm" href="#sites/${esc(s.id)}?tab=logs&k=access">${icon('terminal')}Registos de acesso</a></div></div>`;
+    if (!t.available || !t.totals.requests && !t.previous.requests) return head + `<section class="panel">${H.empty('Ainda sem tráfego neste período', `O painel lê os registos do Nginx deste projeto (${t.sources.map(x => `<code>${esc(x)}</code>`).join(', ')}). Os números aparecem com as primeiras visitas ao site publicado.`, 'activity')}</section>`;
+    const pctTag = (k, up) => { const c = t.change[k]; if (c == null) return `<span class="tchg mute">${t.previous[k] || !t.totals[k] ? '—' : 'novo'}</span>`; const good = k === 'errors' ? c <= 0 : c >= 0; return `<span class="tchg ${c === 0 ? 'mute' : good ? 'good' : 'bad'}">${c > 0 ? '↑' : c < 0 ? '↓' : ''} ${c > 0 ? '+' : ''}${fmt.num(c)}%</span>`; };
+    const value = (k, v) => k === 'bytes' ? fmt.bytes(v) : fmt.num(v);
+    const label = Traffic.PERIODS.find(p => p[0] === period)[2];
+    const cards = `<div class="traffic-cards" role="tablist" aria-label="Métrica do gráfico">${Traffic.METRICS.map(([k, l]) => `<a role="tab" aria-selected="${k === metric}" class="traffic-card ${k === metric ? 'active' : ''}" href="#sites/${esc(s.id)}?tab=analytics&p=${period}&m=${k}"><small>${l}</small><strong>${value(k, t.totals[k])} ${pctTag(k)}</strong><span>${label}</span></a>`).join('')}</div>`;
+    const vals = t.series.map(x => metric === 'bytes' ? x.bytes / 1048576 : x[metric]), times = t.series.map(x => x.t);
+    const chart = `<div class="chart-box">${Chart.lines([{ vals, cls: metric === 'errors' ? 'k4' : 'k1', area: true, name: Traffic.METRICS.find(m => m[0] === metric)[1] }], { h: 220, cls: 'h-190', label: Traffic.METRICS.find(m => m[0] === metric)[1], axis: true, times, unit: metric === 'bytes' ? 'MB' : '' })}</div>`;
+    const compare = t.change.requests == null ? '<p class="faint">Sem dados do período anterior para comparar.</p>' : `<p class="faint">Variação face ${{ '1h': 'à hora anterior', '6h': 'às 6 horas anteriores', '24h': 'às 24 horas anteriores', '7d': 'aos 7 dias anteriores' }[period]}.</p>`;
+    const top = Traffic.top(t);
+    const more = !a?.available ? '' : `<details class="panel traffic-more"><summary class="panel-head"><div><h2>Mais detalhes</h2><p>Páginas, origem, dispositivos e códigos de resposta</p></div>${icon('chevron')}</summary><div class="g-auto-l panel-body">${[['Páginas mais vistas', a.pages, a.views], ['Origem', a.referrers, a.views], ['Dispositivos', a.devices, a.views], ['Navegadores', a.browsers, a.views]].map(([h, rows, total]) => `<section class="stack"><h3>${h}</h3>${rows.length ? rows.map(([k, n]) => `<div><div class="resource-top"><strong class="truncate mono">${esc(k)}</strong><span>${fmt.num(n)}</span></div>${H.bar(n / Math.max(1, total) * 100)}</div>`).join('') : '<p class="muted">Sem dados.</p>'}</section>`).join('')}<section class="stack"><h3>Códigos de resposta</h3>${Object.entries(a.status).sort().map(([c, n]) => `<div class="row"><span class="badge ${c < '3' ? 'ok' : c < '4' ? 'info' : c < '5' ? 'warn' : 'bad'}">${esc(c)}</span><span class="spacer"></span><strong class="num">${fmt.num(n)}</strong></div>`).join('')}</section></div></details>`;
+    return head + `<section class="panel traffic-main">${cards}${chart}${compare}</section>` + top + more;
   },
   async dominios(s) {
     const d = await api('/domains').catch(() => ({ domains: [], server_ips: [] }));
@@ -335,12 +559,25 @@ const SiteTabs = {
     return `<section class="panel pad stack"><div><h2>Ficheiros partilhados</h2><p class="muted">Pasta <code>shared</code> do projeto: persiste entre releases (uploads, configuração, dados). O código publicado vem sempre do GitHub.</p></div><div id="fm-root"></div></section>`;
   },
   async ambiente(s) {
-    const env = await api(`/sites/${s.id}/environment`, { force: true }).catch(e => ({ keys: [], error: e.message }));
-    const id = `data-id="${esc(s.id)}"`;
-    const keys = env.keys.length ? `<div class="g-auto">${env.keys.map(k => `<div class="svc-tile">${icon('key')}<span><strong class="mono">${esc(k)}</strong><small>••••••••</small></span><button type="button" class="icon-button sm danger" data-action="env-remove" ${id} data-name="${esc(k)}" aria-label="Apagar ${esc(k)}">${icon('trash')}</button></div>`).join('')}</div>` : H.empty('Nenhuma variável', 'Define DATABASE_URL, chaves de API e outros segredos.', 'key');
-    const buttons = H.btn('Adicionar', 'env-add', 'plus', 'primary sm', id) + H.btn('Ligar a outro projeto', 'env-link', 'link', 'sm', id) + H.btn('Testar ligações', 'env-check', 'activity', 'sm', id) + H.btn('Colar ou carregar .env', 'env-paste', 'upload', 'sm', id) + H.btn('Gerar segredo', 'env-generate', 'key', 'sm', id) + H.btn('Substituir tudo', 'environment', 'edit', 'sm', id);
+    const env = await api(`/sites/${s.id}/environment`, { force: true }).catch(e => ({ keys: [], variables: [], error: e.message }));
+    if (EnvState.site?.id !== s.id) Object.assign(EnvState, { values: {}, shown: new Set(), all: false });
+    Object.assign(EnvState, { site: s, rows: env.variables || env.keys.map(name => ({ name, in_file: true })), canReveal: !!env.can_reveal, canEdit: env.can_edit !== false });
+    const id = `data-id="${esc(s.id)}"`, edit = EnvState.canEdit;
+    const more = edit ? `<details class="menu-more"><summary class="button sm" aria-label="Mais opções">${icon('more')}Mais</summary><div class="menu-pop">${H.btn('Ligar a outro projeto', 'env-link', 'link', 'ghost sm', id)}${H.btn('Testar ligações', 'env-check', 'activity', 'ghost sm', id)}${H.btn('Gerar segredo no servidor', 'env-generate', 'key', 'ghost sm', id)}${H.btn('Substituir tudo', 'environment', 'edit', 'ghost sm', id)}</div></details>` : '';
+    const buttons = (EnvState.canReveal && EnvState.rows.some(r => r.in_file) ? H.btn('Exportar .env', 'env-export', 'download', 'sm', id) : '') + (edit ? H.btn('Importar .env', 'env-paste', 'upload', 'sm', id) + H.btn('Adicione variável de ambiente', 'env-add', 'plus', 'primary sm', id) + more : '');
     const hint = s.runtime === 'static' ? H.notice('Num site estático não há processo no servidor: só as variáveis <code>VITE_</code>, <code>REACT_APP_</code> e <code>PUBLIC_</code> entram no build, e ficam visíveis no navegador. Nunca metas segredos nelas.', 'warning') : '';
-    const panel = `<section class="panel"><div class="panel-head"><div><h2>Variáveis de ambiente (.env)</h2><p>Ficam só no servidor, em <code>shared/.env</code> com permissões 600, legíveis apenas por este projeto. Os valores nunca são enviados ao navegador nem vão para o GitHub.</p></div><div class="row wrap">${buttons}</div></div><div class="panel-body stack">${env.error ? H.notice(esc(env.error), 'warning') : hint + keys}</div></section>`;
+    const reveal = EnvState.canReveal && EnvState.rows.some(r => r.in_file) ? `<button type="button" class="button sm" data-action="env-reveal-all" ${id}>${icon(EnvState.all ? 'eye-off' : 'eye')}${EnvState.all ? 'Ocultar valores' : 'Mostrar todos os valores'}</button>` : '';
+    const table = UI.table({ id: envTableId(s.id), rows: EnvState.rows, pageSize: 10, searchPlaceholder: 'Pesquisar', searchKeys: r => [r.name], toolbar: reveal, footer: true,
+      empty: H.empty('Ainda sem variáveis', 'Define DATABASE_URL, chaves de API e outros segredos. Ficam só no servidor.', 'key', edit ? H.btn('Adicione variável de ambiente', 'env-add', 'plus', 'primary sm', id) : ''),
+      columns: [
+        { key: 'name', label: 'Chave', render: (r, q) => `<span class="env-key"><strong class="mono">${highlight(r.name, q)}</strong>${r.managed ? `<span class="badge mute" title="${r.in_file ? 'Está no ficheiro, mas é o painel que a define em cada serviço. Apaga-a para o valor do painel ser o único.' : 'O painel define-a em cada arranque do serviço: não se edita aqui.'}">${icon('lock')}Gerida pelo painel</span>` : r.public ? '<span class="badge info" title="Entra no build e fica visível no navegador">Pública no build</span>' : ''}${r.empty ? '<span class="badge warn">Vazia</span>' : ''}</span>` },
+        { key: '_value', label: 'Valor', sort: false, render: envValueCell },
+        { label: 'Ações', sort: false, align: 'right', render: r => r.managed && !r.in_file ? `<span class="faint" title="Definida pelo painel">${icon('lock')}</span>`
+          : !edit ? '' : `<div class="row-actions">${r.managed ? '' : `<button type="button" class="icon-button" data-action="env-edit" ${id} data-name="${esc(r.name)}" aria-label="Editar ${esc(r.name)}" title="Editar">${icon('edit')}</button>`}<button type="button" class="icon-button danger" data-action="env-remove" ${id} data-name="${esc(r.name)}" aria-label="Apagar ${esc(r.name)}" title="Apagar">${icon('trash')}</button></div>` },
+      ] });
+    const managedNote = EnvState.rows.some(r => r.managed) ? `<p class="faint env-foot">${icon('lock')} <strong>Geridas pelo painel</strong>: ${envServiced(s) ? '<code>NODE_ENV</code>, <code>PORT</code> e <code>HOST</code> são definidas pelo painel em cada arranque do serviço, para o Nginx encontrar o projeto.' : 'nomes reservados ao painel.'} Não se editam aqui.</p>` : '';
+    const panel = `<div class="page-head env-head"><div><h2>Variáveis de ambiente</h2><p class="muted">Ficam só no servidor, em <code>shared/.env</code> (permissões 600), legíveis apenas por este projeto. Os valores não vão para o navegador a menos que um administrador os peça${EnvState.canReveal ? '' : ' (a tua conta não os vê)'}.</p></div><div class="head-actions">${buttons}</div></div>`
+      + (env.error ? H.notice(esc(env.error), 'warning') : hint + `<section class="panel env-table">${table}</section>` + managedNote);
     return s.runtime === 'static' ? panel : panel + await ProjectDb.panel(s);
   },
   async logs(s, data, ctx) {
@@ -351,7 +588,7 @@ const SiteTabs = {
     return `<section class="panel"><div class="panel-head"><div class="chips">${kinds.map(([k, l]) => `<a class="chip ${k === kind ? 'active' : ''}" href="#sites/${esc(s.id)}?tab=logs&k=${k}">${l}</a>`).join('')}</div><button class="button sm" data-copy="${esc(r.log || '')}">${icon('copy')}Copiar</button></div><div class="panel-body"><pre class="log">${r.log ? esc(r.log) : '<span class="faint">Sem entradas.</span>'}</pre></div></section>`;
   },
   definicoes(s, data) {
-    return `<div class="row-wrap"><section class="panel half pad"><div class="row"><h2 class="grow2">Configuração</h2>${H.btn('Acesso', 'site-access', 'globe', 'sm')}${s.source === 'manual' ? '' : H.btn('Editar', 'edit-site', 'edit', 'sm', `data-id="${esc(s.id)}"`)}</div><div class="kv-list mt">${[['Identificador', `<code>${esc(s.id)}</code>`], ['Nome', esc(s.name)], [s.access === 'ip' ? 'Acesso' : 'Domínio', esc(siteHost(s))], ['Runtime', esc(RUNTIMES[s.runtime]?.[0] || s.runtime)], ['Diretório público', `<code>${esc(s.public_dir)}</code>`], s.runtime === 'node' ? ['Porta interna', esc(s.port)] : null, s.runtime === 'php' ? ['Socket PHP-FPM', `<code>${esc(s.php_socket)}</code>`] : null, ['Repositório', esc(repoName(s.repository))], ['Conta GitHub', s.credential ? 'Ligada (privado)' : 'Público'], ['Deploy automático', s.auto_deploy ? 'Ativo' : 'Desligado'], ['Criado', fmt.date(s.created_at)], ['Release anterior', s.previous ? `<code class="break">${esc(s.previous.split('/').pop())}</code>` : '—']].filter(Boolean).map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div></section>`
+    return `<div class="row-wrap"><section class="panel half pad"><div class="row"><h2 class="grow2">Configuração</h2>${H.btn('Acesso', 'site-access', 'globe', 'sm')}${s.access === 'internal' ? '' : H.btn('Caminhos', 'site-routes', 'git', 'sm')}${s.source === 'manual' ? '' : H.btn('Editar', 'edit-site', 'edit', 'sm', `data-id="${esc(s.id)}"`)}</div><div class="kv-list mt">${[['Identificador', `<code>${esc(s.id)}</code>`], ['Nome', esc(s.name)], [s.access === 'ip' || s.access === 'internal' ? 'Acesso' : 'Domínio', esc(siteHost(s))], (s.routes || []).length ? ['Caminhos', s.routes.map(r => `<code>${esc(r.path)}</code> → ${esc(r.site)}`).join('<br>')] : null, ['Runtime', esc(RUNTIMES[s.runtime]?.[0] || s.runtime)], ['Diretório público', `<code>${esc(s.public_dir)}</code>`], s.runtime === 'node' ? ['Porta interna', esc(s.port)] : null, s.runtime === 'php' ? ['Socket PHP-FPM', `<code>${esc(s.php_socket)}</code>`] : null, ['Repositório', esc(repoName(s.repository))], ['Conta GitHub', s.credential ? 'Ligada (privado)' : 'Público'], ['Deploy automático', s.auto_deploy ? 'Ativo' : 'Desligado'], ['Criado', fmt.date(s.created_at)], ['Release anterior', s.previous ? `<code class="break">${esc(s.previous.split('/').pop())}</code>` : '—']].filter(Boolean).map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div></section>`
       + `<section class="panel half"><div class="panel-head"><div><h2>Virtual host Nginx</h2><p>Gerado pelo XDC; certificados do Certbot são preservados.</p></div><button class="button sm" data-copy="${esc(data.nginx)}">${icon('copy')}Copiar</button></div><div class="panel-body"><pre class="code">${esc(data.nginx)}</pre></div></section></div>`
       + `<section class="panel pad stack danger-zone"><h2>Zona de perigo</h2><div class="row wrap"><div class="grow2"><strong>Eliminar este projeto</strong><small class="muted">Remove o serviço, o virtual host e os domínios. Podes escolher manter os ficheiros.</small></div>${H.btn('Eliminar projeto', 'site-delete', 'trash', 'danger', `data-id="${esc(s.id)}"`)}</div></section>`;
   },

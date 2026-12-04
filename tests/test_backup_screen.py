@@ -162,6 +162,23 @@ class RunTests(Clean):
             return 0, '', ''
         return fake
 
+    def test_slow_cloud_is_retried_before_failing(self):
+        seen = []
+
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            seen.append(args)
+            if len(seen) == 1:
+                return 1, '', 'Fatal: unable to open repository: context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+            return 0, 'ok', ''
+        cloud = {'id': 'bbbbbbbb', 'name': 'Nuvem', 'kind': 'drive', 'folder': 'xdc'}
+        with patch.object(backupsets, 'execute', fake), patch.object(backupsets, 'scoped', lambda a: a), patch.object(backupsets, 'environment', lambda d: {}), \
+                patch.object(backupsets.time, 'sleep', lambda s: None):
+            self.assertEqual(backupsets.restic(cloud, 'unlock'), 'ok')
+            self.assertEqual(len(seen), 2)
+            seen.clear()
+            with self.assertRaises(RuntimeError):      # num disco local o erro é imediato: repetir não ajuda
+                backupsets.restic({'id': 'aaaaaaaa', 'kind': 'local', 'path': '/mnt/x'}, 'unlock')
+
     def test_each_destination_keeps_its_own_result_and_dumps_are_removed(self):
         with tempfile.TemporaryDirectory() as folder:
             self.setup_two(folder)
@@ -567,6 +584,34 @@ class KioskTests(unittest.TestCase):
             self.assertEqual(calls, [])
             self.assertEqual(self.post(port, '/console', {'X-XDC-Console': '1', 'Origin': f'http://127.0.0.1:{port}'})[0], 200)
         self.assertEqual(calls, [[screen.CONSOLE_COMMAND, 'console']])
+
+    def test_data_service_memory_follows_the_server_and_site_checks_survive_a_flaky_dns(self):
+        import httpx
+        from server import ops
+        script = (Path(__file__).resolve().parent.parent / 'scripts' / 'xdc-screen').read_text(encoding='utf-8')
+        self.assertIn('MemoryHigh=${high}M', script)                # 110 MB fixos punham o serviço na swap com dezenas de sites
+        self.assertNotIn('MemoryHigh=110M', script)
+        self.assertIn('(( high < 160 )) && high=160', script)
+
+        class Answer:
+            status_code = 200
+
+        class Flaky:
+            def __init__(self, error, fails):
+                self.error, self.fails, self.calls = error, fails, 0
+
+            def get(self, url):
+                self.calls += 1
+                if self.calls <= self.fails:
+                    raise httpx.ConnectError(self.error)
+                return Answer()
+        monitor = {'kind': 'http', 'target': 'https://exemplo.pt'}
+        for error, fails, expected, calls in (('[Errno -3] Temporary failure in name resolution', 1, True, 2), ('[Errno -3] Temporary failure in name resolution', 2, False, 2),
+                                              ('[Errno 111] Connection refused', 1, False, 1)):
+            client = Flaky(error, fails)
+            with patch.object(ops, 'probe_client', lambda: client), patch.object(ops.time, 'sleep', lambda s: None):
+                self.assertEqual(ops.check_monitor(monitor)[0], expected, error)
+            self.assertEqual(client.calls, calls, error)
 
     def test_kiosk_never_falls_back_to_the_console_or_shows_a_mouse_or_a_translate_bubble(self):
         script = (Path(__file__).resolve().parent.parent / 'scripts' / 'xdc-screen').read_text(encoding='utf-8')

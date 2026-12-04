@@ -403,8 +403,14 @@ def build_plan(read=_sysctl_read, facts=None):
     """Lista de verificações com valor atual e recomendado. `facts` permite testar sem Linux."""
     f = facts or {}
     plan = []
+    pinned = f.get('ufw_sysctl') or {}
     for cid, key, rec, group, title, detail, op in SYSCTLS:
         cur = read(key)
+        if cur != '' and key in pinned and not _cmp(pinned[key], rec, op) and not _cmp(cur, rec, op):
+            # a firewall UFW repõe este valor sempre que arranca (/etc/ufw/sysctl.conf): o painel não o consegue manter, por isso não o propõe
+            plan.append({'id': cid, 'group': group, 'title': title, 'detail': detail + ' Este valor é fixado pela firewall UFW em /etc/ufw/sysctl.conf.', 'key': key, 'current': cur,
+                         'recommended': rec, 'status': 'na', 'op': 'sysctl', 'impact': 'baixo'})
+            continue
         if cur == '':
             plan.append({'id': cid, 'group': group, 'title': title, 'detail': detail, 'key': key, 'current': None, 'recommended': rec, 'status': 'na', 'op': 'sysctl', 'impact': 'baixo'})
             continue
@@ -455,6 +461,18 @@ def _has_battery():
         return False
 
 
+def ufw_sysctl():
+    """Valores de kernel que a UFW aplica ao arrancar (depois dos de /etc/sysctl.d), quando está ativa."""
+    out = {}
+    if 'IPT_SYSCTL=/etc/ufw/sysctl.conf' not in system._read('/etc/default/ufw').replace('"', '') or 'ENABLED=yes' not in system._read('/etc/ufw/ufw.conf'):
+        return out
+    for line in system._read('/etc/ufw/sysctl.conf').splitlines():
+        if '=' in line and not line.lstrip().startswith('#'):
+            key, _, value = line.partition('=')
+            out[key.strip().replace('/', '.')] = value.strip()
+    return out
+
+
 def collect_facts():
     ram = psutil.virtual_memory().total
     swap = psutil.swap_memory().total
@@ -470,7 +488,7 @@ def collect_facts():
             'journald_limited': JOURNALD_FILE.exists() or 'SystemMaxUse' in system._read('/etc/systemd/journald.conf'),
             'fstrim': systemd and tool(['systemctl', 'is-enabled', 'fstrim.timer'], 4).strip() == 'enabled',
             'unattended': Path('/etc/apt/apt.conf.d/20auto-upgrades').exists() and 'Unattended-Upgrade "1"' in system._read('/etc/apt/apt.conf.d/20auto-upgrades'),
-            'sshd': sshd, 'bbr_loadable': bool(system.LINUX and Path('/lib/modules').exists()),
+            'sshd': sshd, 'ufw_sysctl': ufw_sysctl() if system.LINUX else {}, 'bbr_loadable': bool(system.LINUX and Path('/lib/modules').exists()),
             'sleep_masked': bool(systemd and compat.sleep_masked()), 'battery': _has_battery()}
 
 

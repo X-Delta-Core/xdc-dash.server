@@ -56,22 +56,23 @@ Pages.databases = {
   async render(ctx) {
     const data = await api('/databases', { force: ctx.forced });
     const mark = (ctx.id || '').indexOf('~');
-    if (mark < 0) return dbIndex(data, ctx.id === 'backups');
+    if (mark < 0 && ctx.id === 'backups') return dbIndex(data, true);
+    if (mark < 0) { const hub = await api('/dbhub/overview', { force: true }).catch(() => null); return hub ? DbHub.index(hub, data, ctx) : dbIndex(data, false); }
     const key = ctx.id.slice(0, mark), name = ctx.id.slice(mark + 1);
     const current = data.databases.find(d => !d.error && dbKey(d) === key && d.name === name);
     if (!current) return H.head('Base de dados não encontrada', 'Foi removida ou o container está parado.', '<a class="button" href="#databases">Ver todas</a>');
     Db.ctx = { key, name, current, params: ctx.params };
     ctx.state = { current };
-    const tab = ['tabelas', 'sql', 'ligacoes', 'utilizadores'].includes(ctx.params.get('tab')) ? ctx.params.get('tab') : 'tabelas';
+    const tab = ['tabelas', 'sql', 'ligacoes', 'utilizadores', 'sites'].includes(ctx.params.get('tab')) ? ctx.params.get('tab') : 'tabelas';
     const base = `#databases/${key}~${encodeURIComponent(name)}`;
     let body;
     if (tab === 'sql') Db.ctx.tables = await api(Db.api('/tables')).catch(() => []);
     try { body = await DbTabs[tab](ctx); } catch (e) { body = H.panel('', `<div class="panel-body">${H.notice(esc(e.message), 'warning')}</div>`); }
     const where = current.container ? `Docker · ${esc(current.instance)}` : 'no servidor';
     return H.head(esc(name), `${esc(current.engine)} · ${where} · ${fmt.bytes(current.size)}${current.connections != null ? ` · ${dbConnections(current.connections)}` : ''}`,
-      `${H.btn('Backup', 'backup', 'download', '', `data-engine="${esc(current.engine)}" data-container="${esc(current.container || '')}" data-name="${esc(name)}"`)}${H.btn('Nova tabela', 'db-table-new', 'plus', 'primary')}`,
+      `${DB_SYSTEM.has(name) ? '' : `${H.btn('Importar', 'dbhub-import', 'upload', '', `data-key="${esc(key)}" data-db="${esc(name)}"`)}${H.btn('Exportar', 'dbhub-export', 'download', '', `data-key="${esc(key)}" data-db="${esc(name)}"`)}`}${H.btn('Backup', 'backup', 'disk', '', `data-engine="${esc(current.engine)}" data-container="${esc(current.container || '')}" data-name="${esc(name)}"`)}${current.container || DB_SYSTEM.has(name) ? '' : H.btn('Ligar a um site', 'dbhub-link', 'link', 'primary', `data-key="${esc(key)}" data-db="${esc(name)}"`)}`,
       '<a href="#databases">Bases de dados</a>')
-      + `<div class="tabs" role="tablist">${[['tabelas', 'Tabelas', 'list'], ['sql', 'SQL', 'terminal'], ['ligacoes', 'Ligações', 'link'], ['utilizadores', 'Utilizadores', 'users']].map(([id, l, i]) => `<a href="${base}?tab=${id}" class="${id === tab ? 'active' : ''}" role="tab">${icon(i)}${l}</a>`).join('')}</div><div id="db-body">${body}</div>`;
+      + `<div class="tabs" role="tablist">${[['tabelas', 'Tabelas', 'list'], ['sites', 'Sites e importação', 'globe'], ['sql', 'SQL', 'terminal'], ['ligacoes', 'Ligações', 'link'], ['utilizadores', 'Utilizadores', 'users']].map(([id, l, i]) => `<a href="${base}?tab=${id}" class="${id === tab ? 'active' : ''}" role="tab">${icon(i)}${l}</a>`).join('')}</div><div id="db-body">${body}</div>`;
   },
 };
 
@@ -124,6 +125,18 @@ const DbTabs = {
     const url = `${scheme}://UTILIZADOR:PALAVRA-PASSE@${c.container ? c.instance : '127.0.0.1'}:${port}/${Db.ctx.name}`;
     return H.panel('Como ligar', `<div class="panel-body stack">${secretBox('Formato da ligação (DATABASE_URL)', url)}<p class="muted">${c.container ? `Este endereço funciona a partir de outros containers na mesma rede Docker que <code>${esc(c.instance)}</code>.` : 'Funciona a partir de aplicações neste servidor.'} Cria ou repõe um utilizador no separador Utilizadores para obter a palavra-passe.</p></div>`)
       + H.panel('Quem usa esta base de dados', `<div class="panel-body stack">${links.length ? links.map(l => `<a class="svc-tile" href="${l.site ? '#sites/' + esc(l.site) + '?tab=ambiente' : '#apis/' + esc(l.api)}">${H.tile(l.site ? 'globe' : 'plug', l.site ? 'info' : 'ok', 'sm')}<span><strong>${esc(l.name)}</strong><small>${l.site ? 'Site / aplicação' : 'API'} · ${l.variables.map(esc).join(', ')}</small></span>${icon('chevron')}</a>`).join('') : H.empty('Nenhum projeto do painel a referencia', 'Aplicações geridas fora do painel não aparecem aqui.', 'link', '<a class="button sm" href="#apis">Ligar a uma API</a>')}</div>`, '', 'Detetado pelas variáveis de ambiente dos projetos (só os nomes; os valores nunca saem do servidor).');
+  },
+
+  async sites() {
+    const [hub, last] = await Promise.all([api('/dbhub/overview', { force: true }), api(`/dbhub/last-import?key=${encodeURIComponent(Db.ctx.key)}&db=${encodeURIComponent(Db.ctx.name)}`).catch(() => ({}))]);
+    const me = hub.databases.find(d => d.key === Db.ctx.key && d.name === Db.ctx.name) || { sites: [] };
+    const attrs = `data-key="${esc(Db.ctx.key)}" data-db="${esc(Db.ctx.name)}"`, container = !!Db.ctx.current.container;
+    const linked = me.sites.length ? me.sites.map(l => `<div class="row wrap db-link-row">${H.tile('globe', 'info', 'sm')}<div class="grow2"><a class="section-link" href="#sites/${esc(l.site)}?tab=ambiente"><strong>${esc(l.name)}</strong></a><br><small class="muted">conta <code>${esc(l.user)}</code> · variáveis <code>${esc(l.prefix)}DB_*</code>${l.prefix ? '' : ', <code>DATABASE_URL</code>'}</small></div>${H.btn('Desligar', 'dbhub-unlink', 'close', 'sm danger', `data-site="${esc(l.site)}" data-prefix="${esc(l.prefix)}" data-name="${esc(l.name)}" data-db="${esc(Db.ctx.name)}"`)}</div>`).join('')
+      : H.empty('Nenhum site usa esta base', container ? 'Bases dentro de containers ligam-se pela rede Docker do próprio projeto.' : 'Liga-a a um projeto: o painel cria uma conta só desta base e escreve a ligação no .env dele.', 'link', container ? '' : H.btn('Ligar a um site', 'dbhub-link', 'link', 'primary sm', attrs));
+    const counts = last.counts?.length ? `<div class="db-counts">${last.counts.slice(0, 40).map(c => `<div><span class="mono truncate">${esc(c.table)}</span><strong>${c.rows == null ? '?' : fmt.num(c.rows)}</strong></div>`).join('')}</div>` : '';
+    return H.panel('Sites ligados', `<div class="panel-body stack">${linked}</div>`, container ? '' : H.btn('Ligar a um site', 'dbhub-link', 'plus', 'sm', attrs), 'A palavra-passe de cada ligação fica só no .env do projeto (Sites → Variáveis).')
+      + H.panel('Importar e exportar', `<div class="panel-body stack"><div class="row wrap"><div class="grow2"><strong>Importar uma base com dados</strong><br><small class="muted">Export do phpMyAdmin (Hostinger e outros): .sql, .sql.gz ou .zip, até 2 GB. É feita uma cópia de segurança antes.</small></div>${H.btn('Importar', 'dbhub-import', 'upload', 'primary sm', attrs)}</div><div class="row wrap"><div class="grow2"><strong>Exportar</strong><br><small class="muted">Dump .sql.gz da base inteira ou só de tabelas escolhidas. Só administradores; fica na auditoria.</small></div>${H.btn('Exportar', 'dbhub-export', 'download', 'sm', attrs)}</div>`
+        + (last.at ? `<div class="stack"><strong>Última importação</strong><small class="muted">${esc(last.file)} · ${fmt.ago(last.at)}</small>${counts}</div>` : '') + '</div>');
   },
 
   async utilizadores() {
@@ -310,18 +323,27 @@ Object.assign(ACTIONS, {
   'db-export': () => { const r = DbState.result; downloadFile(toCSV(r.rows, r.columns.map((c, i) => [x => x[i], c])), 'consulta.csv', 'text/csv'); },
   'db-create': async () => {
     const dbs = await api('/databases').then(r => r.databases).catch(() => []);
+    if (!App.sites?.length) App.sites = await api('/sites').then(r => r.sites).catch(() => []);
     const options = [...new Map(dbs.filter(d => !d.error && engineKey(d.engine)).map(d => [dbKey(d), { value: dbKey(d), label: d.engine, description: d.container ? 'Container ' + d.instance : 'Neste servidor' }])).values()];
     if (!options.length) { UI.toast('Não há nenhum motor de base de dados acessível.', { type: 'warning' }); return; }
     UI.form({ title: 'Nova base de dados', eyebrow: 'Dados', icon: 'database', submitLabel: 'Criar',
-      intro: H.notice('É criado um utilizador próprio com acesso apenas a esta base de dados. A palavra-passe é gerada e mostrada uma única vez.'),
+      intro: H.notice('É criado um utilizador próprio com acesso apenas a esta base de dados, com palavra-passe gerada no servidor. Sem projeto, os dados de acesso aparecem uma única vez para copiares.'),
       fields: [
-        { name: 'engine', label: 'Onde criar', type: 'choice', wide: true, value: options[0].value, options },
+        { name: 'engine', label: 'Motor', type: 'choice', wide: true, value: options[0].value, options },
         { name: 'name', label: 'Nome da base de dados', required: true, pattern: '[a-z][a-z0-9_]{1,62}', patternMessage: 'Minúsculas, números e _ (começa por letra).', mono: true },
-        { name: 'user', label: 'Utilizador', required: true, pattern: '[a-z][a-z0-9_]{1,30}', patternMessage: 'Minúsculas, números e _.', mono: true },
+        { name: 'user', label: 'Utilizador', required: true, pattern: '[a-z][a-z0-9_]{1,30}', patternMessage: 'Minúsculas, números e _.', mono: true, showIf: d => !d.site },
+        { name: 'site', label: 'Ligar a um projeto (opcional)', type: 'select', wide: true, options: [{ value: '', label: 'Nenhum: mostrar o utilizador e a palavra-passe' }, ...(App.sites || []).map(x => ({ value: x.id, label: x.name + ' · ' + x.id }))], help: 'Com um projeto, a ligação vai direta para o .env dele (vês os valores em Sites → Variáveis).' },
+        { name: 'prefix', label: 'Prefixo das variáveis', mono: true, placeholder: 'vazio, ou TIM_', pattern: '([A-Z][A-Z0-9]{0,20}_)?', patternMessage: 'Maiúsculas terminadas em _.', showIf: d => !!d.site, help: 'Vazio: DB_HOST, DB_NAME… Para uma segunda base no mesmo projeto usa, por exemplo, TIM_.' },
       ],
       onChange(d, h) { const u = $('[name=user]', h.el); if (u && !u.dataset.touched && d.name) u.value = d.name.slice(0, 26) + '_app'; },
       onOpen: h => $('[name=user]', h.el)?.addEventListener('input', e => e.target.dataset.touched = '1'),
-      async onSubmit(v) { const r = await post('/db/create', v); setTimeout(() => UI.form({ title: 'Base de dados criada', eyebrow: 'Mostrado uma única vez', icon: 'lock', tone: 'ok', submitLabel: 'Já guardei', dismissible: false, intro: H.notice('Guarda a ligação num local seguro (por exemplo nas variáveis de ambiente do projeto). ' + esc(r.note || ''), 'warning'), fields: [{ name: 'url', label: 'DATABASE_URL', type: 'copy', value: r.url, wide: true }, { name: 'password', label: 'Palavra-passe', type: 'copy', value: r.password, wide: true }], onSubmit: () => true, onClose: () => App.rerender() }), 50); },
+      async onSubmit(v) {
+        if (v.site) {
+          if (v.engine.includes('@')) throw Error('Para ligar logo a um projeto escolhe o motor instalado neste servidor (não um container).');
+          const r = await post('/projectdb/' + encodeURIComponent(v.site), { engine: v.engine, name: v.name, prefix: v.prefix || '', overwrite: false });
+          Jobs.track(r.job_id, 'Base de dados de ' + v.site); Jobs.open(r.job_id); setTimeout(() => App.rerender(), 4000); return;
+        }
+        const r = await post('/db/create', v); setTimeout(() => UI.form({ title: 'Base de dados criada', eyebrow: 'Mostrado uma única vez', icon: 'lock', tone: 'ok', submitLabel: 'Já guardei', dismissible: false, intro: H.notice('Guarda a ligação num local seguro (por exemplo nas variáveis de ambiente do projeto). ' + esc(r.note || ''), 'warning'), fields: [{ name: 'url', label: 'DATABASE_URL', type: 'copy', value: r.url, wide: true }, { name: 'password', label: 'Palavra-passe', type: 'copy', value: r.password, wide: true }], onSubmit: () => true, onClose: () => App.rerender() }), 50); },
     });
   },
 });
@@ -345,4 +367,156 @@ document.addEventListener('submit', e => {
 document.addEventListener('keydown', e => {
   if (e.target.id === 'db-sql' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('[data-action="db-run"]')?.click(); }
   if (e.key === 'Enter' && e.target.matches?.('tr[data-action="db-row"]')) { e.preventDefault(); e.target.click(); }
+});
+
+/* ---------------- centro de bases de dados: cartões, ligação a sites, importar e exportar ---------------- */
+const DB_ENGINE_LABEL = { mariadb: 'MariaDB / MySQL', postgresql: 'PostgreSQL' };
+const DbHub = {
+  index(hub, data, ctx) {
+    const showSystem = ctx.params.get('sys') === '1', engine = ctx.params.get('e') || 'all';
+    const apps = hub.databases.filter(d => !d.system), shown = hub.databases.filter(d => (showSystem || !d.system) && (engine === 'all' || d.engine_key === engine));
+    const linked = apps.filter(d => d.sites.length).length, total = apps.reduce((a, d) => a + (d.size || 0), 0);
+    const head = H.head('Bases de dados', 'Todas as bases deste servidor, a que site estão ligadas, e as ferramentas para importar, exportar e gerir dados.',
+      `<a class="button" href="#databases/backups">${icon('disk')}Backups <span class="count">${data.backups.length}</span></a>${H.btn('Importar base de dados', 'dbhub-import', 'upload', '', hub.engines.length ? '' : 'disabled')}${H.btn('Nova base de dados', 'db-create', 'plus', 'primary', hub.engines.length ? '' : 'disabled title="Instala PostgreSQL ou MariaDB no catálogo"')}`)
+      + hub.errors.map(e => H.notice(`<strong>${esc(e.engine)}${e.instance ? ' · ' + esc(e.instance) : ''}</strong>: ${esc(e.error)}`, 'warning')).join('');
+    if (!hub.databases.length) return head + H.panel('', H.empty('Sem bases de dados', 'Instala PostgreSQL ou MariaDB no catálogo, ou arranca um container de base de dados.', 'database', '<a class="button sm primary" href="#services/catalogo">Abrir catálogo</a>'));
+    const stats = `<div class="statusbar panel" role="group">${[['Bases de aplicações', apps.length], ['Ligadas a sites', linked], ['Tamanho total', fmt.bytes(total)], ['Backups', data.backups.length]].map(([k, v]) => `<div class="sb-item"><small>${k}</small><strong data-tween>${v}</strong></div>`).join('')}</div>`;
+    const engines = [...new Set(hub.databases.map(d => d.engine_key))];
+    const url = extra => '#databases?' + new URLSearchParams({ e: engine, sys: showSystem ? '1' : '', ...extra }).toString().replace(/(^|&)[a-z]+=(?=&|$)/g, '');
+    const toolbar = `<div class="toolbar app-toolbar"><div class="chips">${[['all', 'Todas'], ...engines.map(k => [k, DB_ENGINE_LABEL[k] || k])].map(([k, l]) => `<a class="chip ${engine === k ? 'active' : ''}" href="${url({ e: k })}">${esc(l)}</a>`).join('')}<a class="chip ${showSystem ? 'active' : ''}" href="${url({ sys: showSystem ? '' : '1' })}">${icon('settings')}Do sistema</a></div><span class="spacer"></span><label class="search-field">${icon('search')}<input type="search" id="dbhub-search" placeholder="Procurar bases ou sites…" aria-label="Procurar bases de dados" autocomplete="off"></label></div>`;
+    const cards = shown.map(DbHub.card).join('') + `<button type="button" class="panel dbh-card new-card" data-action="db-create">${H.tile('plus', 'info', 'lg')}<strong>Nova base de dados</strong><small class="muted">MariaDB ou PostgreSQL, com utilizador e palavra-passe gerados</small></button>`;
+    return head + stats + toolbar + `<div class="dbh-grid">${cards}</div>`
+      + `<p class="faint dbh-note">${icon('info')} As ligações vêm do <code>.env</code> de cada projeto (só os nomes; as palavras-passe nunca saem do servidor).</p>`;
+  },
+  card(d) {
+    const href = dbHref(d), attrs = `data-key="${esc(d.key)}" data-db="${esc(d.name)}"`;
+    const sites = d.sites.length ? d.sites.map(l => `<a class="dbh-site" href="#sites/${esc(l.site)}?tab=ambiente" title="Variáveis ${esc(l.prefix)}DB_*">${icon('globe')}${esc(l.name)}${l.prefix ? `<code>${esc(l.prefix)}</code>` : ''}</a>`).join('')
+      : d.system ? '<span class="faint">Base interna do motor</span>' : d.container ? `<span class="faint">Container ${esc(d.instance)}</span>` : '<span class="faint">Sem site ligado</span>';
+    return `<article class="panel dbh-card" data-dbh="${esc((d.name + ' ' + d.sites.map(l => l.name + ' ' + l.site).join(' ')).toLowerCase())}">`
+      + `<header><a class="dbh-name" href="${href}">${H.tile('database', ENGINE_TONE[d.engine_key] || 'mute')}<span><strong translate="no">${esc(d.name)}</strong><small>${esc(DB_ENGINE_LABEL[d.engine_key] || d.engine)}${d.container ? ' · Docker' : ''}</small></span></a>${d.system ? badge('mute', 'sistema') : ''}</header>`
+      + `<dl class="dbh-facts"><div><dt>Tamanho</dt><dd>${fmt.bytes(d.size || 0)}</dd></div><div><dt>Tabelas</dt><dd>${d.tables == null ? '—' : fmt.num(d.tables)}</dd></div><div><dt>Ligações</dt><dd>${d.connections == null ? '—' : fmt.num(d.connections)}</dd></div></dl>`
+      + `<div class="dbh-sites">${sites}</div>`
+      + `<footer><a class="button sm" href="${href}">${icon('list')}Abrir</a>${d.system ? '' : `${d.container ? '' : iconButton('dbhub-link', 'link', 'Ligar ' + d.name + ' a um site', attrs)}${iconButton('dbhub-import', 'upload', 'Importar dados para ' + d.name, attrs)}${iconButton('dbhub-export', 'download', 'Exportar ' + d.name, attrs)}`}</footer></article>`;
+  },
+
+  async link(key, db) {
+    if (!App.sites?.length) App.sites = await api('/sites').then(r => r.sites).catch(() => []);
+    if (!App.sites.length) { UI.toast('Ainda não há projetos: cria um site primeiro.', { type: 'info' }); return; }
+    UI.form({ title: 'Ligar a um site', eyebrow: db, icon: 'link', submitLabel: 'Ligar',
+      intro: H.notice(`O painel cria uma conta com acesso só a <code>${esc(db)}</code>, gera a palavra-passe no servidor e escreve a ligação no <code>.env</code> do projeto (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DATABASE_URL e a ConnectionString do .NET).`),
+      fields: [{ name: 'site', label: 'Projeto', type: 'select', wide: true, options: App.sites.map(x => ({ value: x.id, label: `${x.name} · ${x.id}` })) },
+        { name: 'prefix', label: 'Prefixo das variáveis (opcional)', mono: true, placeholder: 'vazio, ou TIM_ / IFOO_', pattern: '([A-Z][A-Z0-9]{0,20}_)?', patternMessage: 'Maiúsculas terminadas em _.', help: 'Usa um prefixo quando o projeto já tem outra base (fica TIM_DB_HOST, TIM_DB_NAME…).' },
+        { name: 'overwrite', label: 'Substituir a ligação que o projeto já tenha com este prefixo', type: 'switch', value: false },
+        { name: 'restart', label: 'Reiniciar o projeto no fim para carregar a ligação', type: 'switch', value: true }],
+      async onSubmit(v) { const r = await post('/dbhub/link', { key, db, site: v.site, prefix: v.prefix || '', overwrite: !!v.overwrite, restart: !!v.restart }); Jobs.track(r.job_id, `Ligar ${db} a ${v.site}`); Jobs.open(r.job_id); setTimeout(() => App.rerender(), 5000); } });
+  },
+  unlink(el) {
+    const { site, prefix, name, db } = el.dataset;
+    UI.form({ title: 'Desligar do site', eyebrow: db, icon: 'close', submitLabel: 'Desligar',
+      intro: H.notice(`As variáveis <code>${esc(prefix)}DB_*</code>${prefix ? '' : ' e <code>DATABASE_URL</code>'} saem do <code>.env</code> de <strong>${esc(name)}</strong>. A base e os dados ficam intactos.`, 'warning'),
+      fields: [{ name: 'drop_user', label: 'Apagar também a conta que só servia esta ligação', type: 'switch', value: false, help: 'Quem ainda usar essa conta deixa de conseguir entrar.' }],
+      async onSubmit(v) { const r = await post('/dbhub/unlink', { site, prefix, drop_user: !!v.drop_user }); Jobs.track(r.job_id, `Desligar ${db} de ${name}`); setTimeout(() => App.rerender(), 3000); } });
+  },
+
+  /** Envia o ficheiro aos bocados (abaixo do limite de cada pedido), com progresso e retoma do bocado que falhou. */
+  async upload(file, progress) {
+    const start = await post('/dbhub/uploads', { filename: file.name, size: file.size });
+    let offset = 0, tries = 0;
+    while (offset < file.size) {
+      const piece = file.slice(offset, offset + start.chunk);
+      try {
+        const response = await fetch(`/api/dbhub/uploads/${start.id}?offset=${offset}`, { method: 'PUT', body: piece, headers: { 'X-CSRF-Token': Net.csrf, 'Content-Type': 'application/octet-stream' } });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw Error(body.detail || `Erro ${response.status}`);
+        offset = body.received; tries = 0;
+        progress(offset / file.size);
+      } catch (e) {
+        if (++tries > 4) { api(`/dbhub/uploads/${start.id}`, { method: 'DELETE' }).catch(() => { }); throw e; }
+        await new Promise(r => setTimeout(r, 1000 * tries));
+      }
+    }
+    return post(`/dbhub/uploads/${start.id}/finish`);
+  },
+  async importer(key = '', db = '') {
+    const hub = await api('/dbhub/overview', { force: true });
+    const targets = hub.databases.filter(d => !d.system);
+    let report = null;
+    const h = UI.dialog({ title: 'Importar base de dados', eyebrow: db || 'Bases de dados', icon: 'upload', size: 'lg',
+      body: `<div class="stack dbh-import"><div class="dbh-drop" data-drop><input type="file" accept=".sql,.gz,.zip" data-file hidden>${H.tile('upload', 'info', 'lg')}<strong>Escolhe ou arrasta o ficheiro</strong><small class="muted">.sql, .sql.gz ou .zip (o export do phpMyAdmin da Hostinger, por exemplo) · até 2 GB</small><button type="button" class="button sm" data-pick>${icon('file')}Escolher ficheiro</button></div><div data-progress hidden><div class="row"><strong data-pname></strong><span class="spacer"></span><span class="muted" data-ppct>0%</span></div><div class="bar"><span data-pbar></span></div><small class="muted" data-pstate>A enviar…</small></div><div data-report></div><p class="form-error" hidden></p></div>`,
+      footer: `<button type="button" class="button" data-close>Cancelar</button><button type="button" class="button primary" data-go disabled>${icon('upload')}Importar</button>` });
+    const $h = sel => $(sel, h.el), input = $h('[data-file]'), err = $h('.form-error'), go = $h('[data-go]');
+    const fail = m => { err.textContent = m; err.hidden = false; };
+    const begin = async file => {
+      if (!file) return;
+      err.hidden = true; $h('[data-drop]').hidden = true; $h('[data-progress]').hidden = false; $h('[data-pname]').textContent = `${file.name} · ${fmt.bytes(file.size)}`;
+      try {
+        report = await DbHub.upload(file, f => { $h('[data-ppct]').textContent = Math.floor(f * 100) + '%'; $h('[data-pbar]').style.width = (f * 100).toFixed(1) + '%'; if (f >= 1) $h('[data-pstate]').textContent = 'Recebido. A analisar o conteúdo…'; });
+        $h('[data-pstate]').textContent = 'Pronto para importar.';
+        DbHub.showReport(h, report, targets, key, db);
+        go.disabled = false;
+      } catch (e) { fail(e.message); $h('[data-drop]').hidden = false; $h('[data-progress]').hidden = true; }
+    };
+    $h('[data-pick]').onclick = () => input.click();
+    input.onchange = () => begin(input.files[0]);
+    const drop = $h('[data-drop]');
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); begin(e.dataTransfer.files[0]); });
+    h.done.then(r => { if (report && r !== 'started') api(`/dbhub/uploads/${report.id}`, { method: 'DELETE' }).catch(() => { }); });
+    go.onclick = async () => {
+      const target = $h('[data-target]')?.value; if (!target) { fail('Escolhe a base de destino.'); return; }
+      const [tkey, tdb] = target.split('\n');
+      if (!await UI.confirm({ title: 'Importar agora?', icon: 'upload', confirmLabel: 'Importar', message: `Os dados de <code>${esc(report.filename)}</code> entram em <strong>${esc(tdb)}</strong>. Tabelas com o mesmo nome são substituídas pelo conteúdo do ficheiro.`, details: [$h('[data-backup]')?.checked ? 'Antes é guardada uma cópia de segurança da base (em Backups).' : '<strong>Sem cópia de segurança.</strong>'] })) return;
+      go.classList.add('is-busy'); go.disabled = true;
+      try { const r = await post('/dbhub/import', { upload: report.id, key: tkey, db: tdb, backup: !!$h('[data-backup]')?.checked }); Jobs.track(r.job_id, `Importar para ${tdb}`); h.close('started'); Jobs.open(r.job_id); }
+      catch (e) { fail(e.message); go.classList.remove('is-busy'); go.disabled = false; }
+    };
+  },
+  showReport(h, r, targets, key, db) {
+    const src = r.source, fits = d => src === 'unknown' || d.engine_key === (src === 'postgresql' ? 'postgresql' : 'mariadb');
+    const options = targets.filter(fits);
+    const preferred = options.find(d => d.key === key && d.name === db) || options[0];
+    const notes = [
+      r.flags.use_database ? `${r.flags.use_database} instrução(ões) <code>CREATE DATABASE</code> / <code>USE</code> serão ignoradas: os dados entram na base que escolheres.` : '',
+      r.flags.definers ? `${r.flags.definers} <code>DEFINER=</code> de outro servidor serão retirados (o utilizador antigo não existe aqui).` : '',
+      r.flags.collations_0900 ? `${r.flags.collations_0900} linha(s) com collations do MySQL 8 (<code>utf8mb4_0900_ai_ci</code>) passam a <code>utf8mb4_unicode_ci</code>.` : '',
+      r.flags.accounts ? `${r.flags.accounts} instrução(ões) de contas e permissões (<code>GRANT</code>, <code>CREATE USER</code>) serão ignoradas.` : '',
+    ].filter(Boolean);
+    const mismatch = !options.length ? H.notice(src === 'mysql' ? 'Este ficheiro é um dump de <strong>MySQL/MariaDB</strong> e não há nenhuma base MariaDB aqui. Um dump MySQL não se importa diretamente em PostgreSQL (os formatos são diferentes): cria primeiro uma base MariaDB.' : 'Este ficheiro é um dump de <strong>PostgreSQL</strong> e só se importa numa base PostgreSQL. Cria primeiro uma base PostgreSQL.', 'warning') : '';
+    $('[data-report]', h.el).innerHTML = `<div class="dbh-report"><div class="dbh-facts"><div><dt>Origem</dt><dd>${src === 'mysql' ? 'MySQL / MariaDB' : src === 'postgresql' ? 'PostgreSQL' : 'Não identificada'}</dd></div><div><dt>Tamanho</dt><dd>${fmt.bytes(r.plain_size)}</dd></div><div><dt>Tabelas</dt><dd>${fmt.num(r.tables.length)}</dd></div><div><dt>Instruções de dados</dt><dd>${fmt.num(r.insert_statements)}</dd></div></div>`
+      + (r.tables.length ? `<details><summary>Ver as ${r.tables.length} tabelas</summary><div class="dbh-tables">${r.tables.map(t => `<code>${esc(t)}</code>`).join(' ')}</div></details>` : '')
+      + (notes.length ? H.notice('<strong>Ajustes automáticos:</strong><ul class="mt-sm">' + notes.map(n => `<li>${n}</li>`).join('') + '</ul>', 'info', 'sparkles') : '')
+      + mismatch
+      + (options.length ? `<label class="field wide"><span class="field-label"><span>Importar para</span></span><select data-target>${options.map(d => `<option value="${esc(d.key + '\n' + d.name)}" ${d === preferred ? 'selected' : ''}>${esc(d.name)} · ${esc(DB_ENGINE_LABEL[d.engine_key])}${d.sites.length ? ' · ' + esc(d.sites.map(l => l.name).join(', ')) : ''}</option>`).join('')}</select><span class="help">Não tens a base ainda? Cria-a em «Nova base de dados» (podes ligá-la logo ao site) e volta a importar.</span></label>`
+        + `<label class="check field wide"><span class="switch"><input type="checkbox" data-backup checked><span></span></span><span>Guardar uma cópia de segurança da base antes de importar</span></label>` : '') + '</div>';
+    if (!options.length) $('[data-go]', h.el).hidden = true;
+  },
+  async exporter(key, db) {
+    const tables = await api(`/db/${encodeURIComponent(key)}/${encodeURIComponent(db)}/tables`, { force: true }).catch(() => []);
+    const list = tables.filter(t => t.kind === 'table');
+    UI.form({ title: 'Exportar base de dados', eyebrow: db, icon: 'download', submitLabel: 'Descarregar .sql.gz',
+      intro: H.notice('O ficheiro tem todos os dados das tabelas escolhidas. Só administradores podem exportar e fica registado na auditoria.', 'warning'),
+      fields: [{ name: 'scope', label: 'O quê', type: 'choice', wide: true, value: 'all', options: [{ value: 'all', label: 'Base inteira', description: `${list.length} tabelas, com estrutura, dados, triggers e rotinas` }, { value: 'some', label: 'Só algumas tabelas', description: 'Escolhe abaixo' }] },
+        { type: 'html', name: 'tables', showIf: d => d.scope === 'some', html: `<div class="dbh-pick">${list.map(t => `<label class="check"><input type="checkbox" data-export-table value="${esc(t.name)}"><span class="mono">${esc(t.name)}</span><small class="faint">${fmt.num(t.rows)} linhas</small></label>`).join('') || '<p class="muted">Sem tabelas.</p>'}</div>` }],
+      onChange: (d, h) => { const box = $('.dbh-pick', h.el)?.parentElement; if (box) box.hidden = d.scope !== 'some'; },
+      onSubmit(v, h) {
+        const chosen = v.scope === 'some' ? $$('[data-export-table]:checked', h.el).map(i => i.value) : [];
+        if (v.scope === 'some' && !chosen.length) throw Error('Escolhe pelo menos uma tabela.');
+        const a = document.createElement('a');
+        a.href = `/api/dbhub/export?${new URLSearchParams({ key, db, tables: chosen.join(',') })}`; a.download = '';
+        document.body.append(a); a.click(); a.remove();
+        UI.toast('A exportação começou: o ficheiro aparece nas transferências do navegador.', { type: 'success' });
+      } });
+  },
+};
+Object.assign(ACTIONS, {
+  'dbhub-link': el => DbHub.link(el.dataset.key, el.dataset.db),
+  'dbhub-unlink': el => DbHub.unlink(el),
+  'dbhub-import': el => DbHub.importer(el.dataset.key || '', el.dataset.db || ''),
+  'dbhub-export': el => DbHub.exporter(el.dataset.key, el.dataset.db),
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'dbhub-search') return;
+  const q = e.target.value.trim().toLowerCase();
+  $$('[data-dbh]').forEach(c => { c.hidden = !!q && !c.dataset.dbh.includes(q); });
 });

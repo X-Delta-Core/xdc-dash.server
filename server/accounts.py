@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import secrets
 import struct
+import threading
 import time
 import urllib.parse
 
@@ -22,10 +23,13 @@ from . import store, vault
 router = APIRouter(prefix='/api')
 ROLES = ('admin', 'operator', 'viewer')
 # Caminhos que só um administrador pode alterar (pedidos de escrita).
-ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/api/users', '/api/settings', '/api/branding', '/api/screen', '/api/panel', '/api/git/credentials', '/api/git/oauth', '/api/cloudflare', '/api/tunnel', '/api/projectdb', '/api/runtimes',
-              '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/proxy/', '/api/tuning', '/api/netquality')
+ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/api/users', '/api/settings', '/api/branding', '/api/screen', '/api/panel', '/api/git/credentials', '/api/git/oauth', '/api/cloudflare', '/api/tunnel', '/api/projectdb', '/api/dbhub', '/api/runtimes',
+              '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/proxy/', '/api/tuning', '/api/netquality', '/api/config', '/api/sessions',
+              '/api/localdns', '/api/heartbeat', '/api/ready')
 # Áreas que nem sequer se podem ler sem ser administrador (consola e ficheiros do servidor).
-ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots', '/api/audit/export')
+ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots', '/api/audit/export', '/api/dbhub/export')
+# Leituras com segredos (ficheiros .env, linhas das bases de dados, configuração de serviços, dumps): vedadas a «só leitura».
+VIEWER_HIDDEN = ('/api/files', '/api/db/', '/api/config', '/api/backups/')
 # Escritas permitidas a qualquer função autenticada (a sua própria sessão e 2FA).
 SELF_SERVICE = ('/api/auth/logout', '/api/auth/password', '/api/auth/2fa')
 
@@ -33,7 +37,7 @@ SELF_SERVICE = ('/api/auth/logout', '/api/auth/password', '/api/auth/2fa')
 def migrate(db):
     cols = {r[1] for r in db.execute('PRAGMA table_info(users)')}
     for name, kind in [('role', "TEXT DEFAULT 'admin'"), ('totp_secret', 'TEXT'), ('totp_enabled', 'INTEGER DEFAULT 0'),
-                       ('recovery', 'TEXT'), ('created', 'REAL'), ('last_login', 'REAL')]:
+                       ('recovery', 'TEXT'), ('created', 'REAL'), ('last_login', 'REAL'), ('totp_last', 'INTEGER DEFAULT 0')]:
         if name not in cols:
             db.execute(f'ALTER TABLE users ADD COLUMN {name} {kind}')
     scols = {r[1] for r in db.execute('PRAGMA table_info(sessions)')}
@@ -50,12 +54,20 @@ def totp_code(secret_b32, at=None, step=30, digits=6):
     return str((struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
 
 
-def totp_verify(secret_b32, code, window=1):
+def totp_step(secret_b32, code, window=1):
+    """O passo de 30 s em que o código é válido, ou None."""
     code = ''.join(ch for ch in str(code) if ch.isdigit())
     if len(code) != 6:
-        return False
+        return None
     now = time.time()
-    return any(hmac.compare_digest(totp_code(secret_b32, now + drift * 30), code) for drift in range(-window, window + 1))
+    for drift in range(-window, window + 1):
+        if hmac.compare_digest(totp_code(secret_b32, now + drift * 30), code):
+            return int((now + drift * 30) // 30)
+    return None
+
+
+def totp_verify(secret_b32, code, window=1):
+    return totp_step(secret_b32, code, window) is not None
 
 
 def new_secret():
@@ -87,7 +99,13 @@ def verify_second_factor(user, code):
     if not code:
         return False
     secret = vault.unseal(user['totp_secret'])
-    if totp_verify(secret, code):
+    step = totp_step(secret, code)
+    if step is not None:
+        # cada código serve uma só vez: quem o vir no ecrã ou o intercetar não o pode voltar a usar nos 90 s em que ainda é válido
+        if step <= int(user.get('totp_last') or 0):
+            return False
+        store.execute('UPDATE users SET totp_last=? WHERE id=?', (step, user['id']))
+        user['totp_last'] = step
         return True
     hashes = [h for h in (user.get('recovery') or '').split(',') if h]
     digest = _hash_code(code)
@@ -97,6 +115,35 @@ def verify_second_factor(user, code):
         store.audit('2fa.recovery.used', user['username'], actor=user['username'])
         return True
     return False
+
+
+# ---------------------------------------------------------------- confirmações com palavra-passe
+CONFIRM_LIMIT, CONFIRM_WINDOW = 8, 900
+_confirm_failures = {}
+_confirm_lock = threading.Lock()
+
+
+def confirm_identity(user, password, otp=None):
+    """Confirma a palavra-passe (e o 2FA, se `otp` não for None e a conta o tiver) antes de uma ação sensível: consola, energia,
+    acesso direto, chave das cópias, desligar o 2FA. Falhas seguidas bloqueiam a conta 15 minutos: sem isto, uma sessão roubada
+    servia para adivinhar a palavra-passe sem limite."""
+    now = time.time()
+    with _confirm_lock:
+        recent = [t for t in _confirm_failures.get(user['id'], []) if now - t < CONFIRM_WINDOW]
+        _confirm_failures[user['id']] = recent
+        if len(recent) >= CONFIRM_LIMIT:
+            raise HTTPException(429, 'Demasiadas tentativas falhadas. Aguarda 15 minutos.')
+    ok = bool(password) and hmac.compare_digest(store.password_hash(password, user['salt']), user['password'])
+    message = 'Palavra-passe incorreta.'
+    if ok and otp is not None and user.get('totp_enabled') and not verify_second_factor(user, otp):
+        ok, message = False, 'Código de verificação incorreto.'
+    if not ok:
+        with _confirm_lock:
+            _confirm_failures.setdefault(user['id'], []).append(now)
+        store.audit('confirm.failed', message, actor=user.get('username') or 'admin')
+        raise HTTPException(403, message)
+    with _confirm_lock:
+        _confirm_failures.pop(user['id'], None)
 
 
 # ---------------------------------------------------------------- permissions and current user
@@ -124,6 +171,8 @@ def forbidden_for(role, method, path):
     if method in {'GET', 'HEAD', 'OPTIONS'}:
         if path.startswith('/api/users') and role != 'admin':
             return 'Só administradores veem a lista de utilizadores.'
+        if role == 'viewer' and path.startswith(VIEWER_HIDDEN):
+            return 'A tua conta é só de leitura e não vê ficheiros, dados nem configurações com segredos.'
         return None
     if any(path.startswith(p) for p in SELF_SERVICE):
         return None
@@ -259,10 +308,7 @@ class DisableIn(BaseModel):
 @router.post('/auth/2fa/disable')
 def twofa_disable(data: DisableIn, request: Request):
     user = current_user(request)
-    if not hmac.compare_digest(store.password_hash(data.password, user['salt']), user['password']):
-        raise HTTPException(403, 'Palavra-passe incorreta.')
-    if not verify_second_factor(user, data.code):
-        raise HTTPException(400, 'Código incorreto.')
+    confirm_identity(user, data.password, data.code)
     store.execute('UPDATE users SET totp_secret=NULL, totp_enabled=0, recovery=NULL WHERE id=?', (user['id'],))
     store.audit('2fa.disabled', user['username'])
     return {'ok': True}

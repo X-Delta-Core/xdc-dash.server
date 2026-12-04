@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -26,9 +27,14 @@ def validate(config):
     config['access'] = config.get('access') or 'domain'
     if config['source'] not in {'git', 'manual'}:
         raise ValueError('Origem inválida.')
-    if config['access'] not in {'domain', 'ip'}:
+    if config['access'] not in {'domain', 'ip', 'internal'}:
         raise ValueError('Modo de acesso inválido.')
-    if config['access'] == 'domain':
+    if config['access'] == 'internal':
+        # sem endereço público: só responde em 127.0.0.1 e só lá chega quem passa por outro projeto (p.ex. /api do site)
+        if config.get('runtime') not in PROXIED and config.get('runtime') != 'app':
+            raise ValueError('Só projetos com processo próprio (Node, Python, Docker, aplicação) podem ser apenas internos.')
+        config['domain'], config['ip_port'] = '', None
+    elif config['access'] == 'domain':
         if not DOMAIN.fullmatch(config.get('domain', '')):
             raise ValueError('Indica um domínio válido, sem protocolo ou caminho.')
         config['ip_port'] = None
@@ -67,7 +73,29 @@ def validate(config):
     if config.get('credential') and not re.fullmatch(r'[0-9a-f]{12}', str(config['credential'])):
         raise ValueError('Credencial GitHub inválida.')
     config['auto_deploy'] = bool(config.get('auto_deploy', False))
+    config['routes'] = clean_routes(config.get('routes'), config['id'])
     return config
+
+
+ROUTE_PATH = re.compile(r'/[a-z0-9][a-z0-9_-]{0,40}(?:/[a-z0-9][a-z0-9_-]{0,40}){0,3}')
+
+
+def clean_routes(routes, own_id):
+    """Caminhos deste site servidos por outro projeto deste servidor (ex.: /api → a API, que fica só interna)."""
+    out, seen = [], set()
+    for r in routes or []:
+        path, target = str((r or {}).get('path', '')).strip().rstrip('/'), str((r or {}).get('site', '')).strip()
+        if not ROUTE_PATH.fullmatch(path):
+            raise ValueError(f'Caminho inválido: «{path}». Usa por exemplo /api (letras minúsculas, números, hífen).')
+        if not SLUG.fullmatch(target) or target == own_id:
+            raise ValueError('Escolhe outro projeto deste servidor para servir o caminho.')
+        if path in seen:
+            raise ValueError(f'O caminho {path} aparece duas vezes.')
+        seen.add(path)
+        out.append({'path': path, 'site': target})
+    if len(out) > 10:
+        raise ValueError('No máximo 10 caminhos encaminhados por site.')
+    return out
 
 
 HOMES = ROOT.parent / 'homes'
@@ -84,6 +112,37 @@ def user_home(user):
         return None
 
 
+_scope = {'ok': None}
+
+
+def unthrottled(args):
+    """Compilações (npm, pip, composer, dotnet) correm fora do serviço do painel: sem isto herdavam o limite de 60 % de um núcleo e os
+    768 MB do painel e demoravam muito mais do que o servidor permite. Ficam com prioridade abaixo dos sites em produção."""
+    if _scope['ok'] is None:
+        _scope['ok'] = False
+        if system.LINUX and shutil.which('systemd-run') and hasattr(os, 'geteuid') and os.geteuid() == 0:
+            try:
+                _scope['ok'] = subprocess.run(['systemd-run', '--scope', '--quiet', '--collect', '--', 'true'], capture_output=True, timeout=15).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                pass
+    if _scope['ok']:
+        return ['systemd-run', '--scope', '--quiet', '--collect', '-p', 'CPUWeight=60', '-p', 'IOWeight=60', '--', *args]
+    return list(args)
+
+
+SAFE_ENV = ('PATH', 'LANG', 'LC_ALL', 'TZ', 'http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY')
+
+
+def clean_env(user_env=None):
+    """Ambiente de quem compila código do repositório: só o essencial. Herdar o do painel passava aos scripts de
+    instalação (npm postinstall, setup.py) variáveis do painel, entre elas a chave que cifra os segredos."""
+    base = {k: os.environ[k] for k in SAFE_ENV if os.environ.get(k)}
+    base.setdefault('PATH', '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
+    base.setdefault('LANG', 'C.UTF-8')
+    merged = {**base, **{k: str(v) for k, v in (user_env or {}).items()}}
+    return ['env', '-i', *[f'{k}={v}' for k, v in sorted(merged.items())]]
+
+
 def as_user(user, args, cwd=None, timeout=600, env=None):
     """Corre um comando como o utilizador isolado, com HOME, caches e configurações numa pasta onde ele pode escrever."""
     env = dict(env or {})
@@ -91,7 +150,7 @@ def as_user(user, args, cwd=None, timeout=600, env=None):
     if home and 'HOME' not in env:
         env.update({'HOME': home, 'XDG_CONFIG_HOME': f'{home}/.config', 'XDG_CACHE_HOME': f'{home}/.cache', 'npm_config_cache': f'{home}/.npm', 'PIP_CACHE_DIR': f'{home}/.cache/pip',
                     'COMPOSER_HOME': f'{home}/.composer', 'npm_config_update_notifier': 'false', 'npm_config_fund': 'false', 'npm_config_audit': 'false'})
-    return system.run(['runuser', '-u', user, '--', *args], cwd=cwd, timeout=timeout, env=env)
+    return system.run(unthrottled([*clean_env(env), 'runuser', '-u', user, '--', *args]), cwd=cwd, timeout=timeout)
 
 
 def _repair_home(user, home):
@@ -149,6 +208,7 @@ def prepare_release(cfg, base, user, log, private=False):
     info = {'sha': raw[0], 'author': raw[1] if len(raw) > 1 else '', 'date': int(raw[2]) if len(raw) > 2 and raw[2].isdigit() else None,
             'message': raw[3][:200] if len(raw) > 3 else ''}
     shutil.rmtree(release / '.git', ignore_errors=True)
+    (release / CHECKOUT_STAMP).write_text(str(time.time()))     # o que já vinha no repositório é anterior a esta marca
     runtime, build = cfg.get('runtime'), cfg.get('build', 'none')
     env_file = base / 'shared' / '.env'
     if runtime == 'docker':
@@ -193,12 +253,20 @@ def generate_compose(cfg, release, env_file, log):
     log(f'Sem ficheiro Compose: criei um a partir do Dockerfile (porta {inner} do container, publicada só em 127.0.0.1).')
 
 
+CHECKOUT_STAMP = '.xdc-checkout'
+
+
 def find_build_output(release, wanted):
-    """Pasta onde o build deixou o index.html quando não é a configurada (Angular, Next exportado, SvelteKit estático…)."""
+    """Pasta onde o build deixou o index.html quando não é a configurada (Angular, Next exportado, SvelteKit estático…).
+    Uma pasta que já vinha no repositório (index.html com a data do checkout, anterior ao build) não conta: publicá-la
+    punha no ar uma versão antiga, às vezes a apontar para ficheiros que já não existem."""
+    stamp = release / CHECKOUT_STAMP
+    checkout = stamp.stat().st_mtime if stamp.is_file() else 0
     patterns = [wanted, f'{wanted}/browser', f'{wanted}/*/browser', f'{wanted}/*', 'dist', 'dist/browser', 'dist/*/browser', 'build', 'build/client', 'out', '.output/public']
     for pattern in patterns:
         for folder in ([release / pattern] if '*' not in pattern else sorted(release.glob(pattern))):
-            if (folder / 'index.html').is_file() and folder.resolve().is_relative_to(release.resolve()):
+            if (folder / 'index.html').is_file() and folder.resolve().is_relative_to(release.resolve()) \
+                    and (folder / 'index.html').stat().st_mtime > checkout:
                 relative = folder.relative_to(release).as_posix()
                 if re.fullmatch(r'[A-Za-z0-9_./-]{1,120}', relative):
                     return relative
@@ -255,6 +323,9 @@ def adapt_php(site, log):
 def verify_published(site, log):
     """Pede a página ao próprio Nginx e diz o que respondeu; avisa se a firewall ainda bloquear o acesso de fora."""
     import http.client
+    if site.get('access') == 'internal':
+        log(f"Projeto só interno: responde em 127.0.0.1:{(ports(site) or ['?'])[0]} e não tem endereço público.")
+        return
     port = int(site['ip_port']) if site.get('access') == 'ip' else 80
     try:
         connection = http.client.HTTPConnection('127.0.0.1', port, timeout=8)
@@ -361,7 +432,7 @@ def user_for(site):
 
 
 def as_site(site, args, cwd=None, timeout=600):
-    return system.run(['runuser', '-u', user_for(site), '--', *args], cwd=cwd, timeout=timeout)
+    return system.run([*clean_env(), 'runuser', '-u', user_for(site), '--', *args], cwd=cwd, timeout=timeout)
 
 
 def provision_user(site):
@@ -374,6 +445,90 @@ def _listen(site):
         port = int(site['ip_port'])
         return f'listen {port};\n    listen [::]:{port};\n    server_name _;'
     return f"listen 80;\n    server_name {site['domain']};"
+
+
+UPGRADE_MAP = Path('/etc/nginx/conf.d/xdc-00-maps.conf')
+UPGRADE_MAP_TEXT = ('# Managed by XDC Control: WebSocket só quando o cliente o pede (Connection: upgrade sempre prendia ligações).\n'
+                    "map $http_upgrade $xdc_connection_upgrade {\n    default upgrade;\n    '' close;\n}\n")
+DEFAULT_VHOST = Path('/etc/nginx/conf.d/xdc-00-default.conf')
+DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: nomes que nenhum projeto serve não recebem resposta (antes mostravam «Welcome to nginx!»).\n'
+                      'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
+                      '    access_log off;\n    return 444;\n}\n')
+STOCK_DEFAULT = Path('/etc/nginx/sites-enabled/default')
+LOG_FORMAT = Path('/etc/nginx/conf.d/xdc-00-logformat.conf')
+# o formato combined de sempre (o que os outros leitores esperam) + o nome pedido e o país que a Cloudflare indica, para as Análises
+LOG_FORMAT_TEXT = ('# Managed by XDC Control: registo de acesso com o domínio e o país (CF-IPCountry) para as Análises de cada site.\n'
+                   "log_format xdc_combined '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent "
+                   "\"$http_referer\" \"$http_user_agent\" \"$host\" \"$http_cf_ipcountry\"';\n")
+
+
+def log_format():
+    """` xdc_combined` depois do caminho do access_log quando o formato já existe no servidor; senão o combined por omissão."""
+    return ' xdc_combined' if LOG_FORMAT.is_file() else ''
+
+
+def ensure_nginx_base():
+    """Peças comuns aos virtual hosts do painel. Só se escrevem uma vez e são validadas com nginx -t."""
+    if not system.LINUX or not Path('/etc/nginx/conf.d').is_dir():
+        return
+    if not UPGRADE_MAP.exists():
+        UPGRADE_MAP.write_text(UPGRADE_MAP_TEXT)
+        try:
+            system.run(['nginx', '-t'])
+        except Exception:
+            UPGRADE_MAP.unlink(missing_ok=True)
+            raise
+    if not LOG_FORMAT.exists():
+        LOG_FORMAT.write_text(LOG_FORMAT_TEXT)
+        try:
+            system.run(['nginx', '-t'])
+        except Exception:
+            LOG_FORMAT.unlink(missing_ok=True)      # outro log_format com o mesmo nome, por exemplo: fica o combined
+    if not DEFAULT_VHOST.exists():
+        stock = STOCK_DEFAULT.is_symlink() and '/var/www/html' in system._read(str(STOCK_DEFAULT))
+        target = STOCK_DEFAULT.resolve() if stock else None
+        if STOCK_DEFAULT.exists() and not stock:
+            return          # um default_server escrito à mão: não se mexe
+        if stock:
+            STOCK_DEFAULT.unlink()
+        DEFAULT_VHOST.write_text(DEFAULT_VHOST_TEXT)
+        try:
+            system.run(['nginx', '-t'])
+        except Exception:
+            DEFAULT_VHOST.unlink(missing_ok=True)
+            if target:
+                STOCK_DEFAULT.symlink_to(target)
+            raise
+
+
+def route_port(target):
+    """Porta interna de um projeto para onde outro encaminha um caminho."""
+    if not target or not target.get('deployed_at'):
+        return None
+    found = ports(target)
+    if target.get('runtime') == 'app':
+        main = [c for c in stack.processes(target) if c.get('path') == '/']
+        found = [main[0]['port']] if main else found
+    return found[0] if found else None
+
+
+def route_locations(site, proto):
+    """location por cada caminho servido por outro projeto. O caminho segue inteiro (/api/x chega como /api/x)."""
+    out = []
+    for route in site.get('routes') or []:
+        port = route_port(store.site(route['site']))
+        path = route['path']
+        if not port:
+            out.append(f'location ^~ {path}/ {{ return 503; }}\n    location = {path} {{ return 503; }}')
+            continue
+        proxy = (f'        proxy_pass http://127.0.0.1:{port};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n'
+                 '        proxy_set_header X-Real-IP $remote_addr;\n'
+                 '        # um só salto: quem está do outro lado lê o visitante real (já resolvido do CF-Connecting-IP) sem poder ser enganado\n'
+                 '        proxy_set_header X-Forwarded-For $remote_addr;\n'
+                 f'        proxy_set_header X-Forwarded-Proto {proto};\n        proxy_set_header Upgrade $http_upgrade;\n'
+                 '        proxy_set_header Connection $xdc_connection_upgrade;\n        proxy_read_timeout 120s;\n')
+        out.append(f'location = {path} {{\n{proxy}    }}\n    location ^~ {path}/ {{\n{proxy}    }}')
+    return '\n    '.join(out)
 
 
 def nginx_text(site):
@@ -389,7 +544,7 @@ def nginx_text(site):
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $xdc_connection_upgrade;
     }}'''
     elif site['runtime'] == 'php':
         location = f'''location / {{ try_files $uri $uri/ /index.php?$query_string; }}
@@ -403,24 +558,70 @@ def nginx_text(site):
         location = f'location / {{ try_files $uri $uri/ {static_fallback(site)}; }}'
     from . import tunnel
     listen = _listen(site)
-    if site.get('access') != 'ip' and tunnel.covers(site.get('domain')):
+    tunnelled = site.get('access') != 'ip' and tunnel.covers(site.get('domain'))
+    if tunnelled:
         location = location.replace('X-Forwarded-Proto $scheme', 'X-Forwarded-Proto https')
         listen = tunnel.with_www(listen, site['domain']) + '\n' + tunnel.REAL_IP.rstrip()
+    routes = route_locations(site, 'https' if tunnelled else '$scheme')
+    # cabeçalhos básicos só onde é o Nginx a responder (estático e PHP); uma aplicação Node/.NET define os seus e não se duplicam
+    headers = ''
+    if site['runtime'] in {'static', 'php'}:
+        headers = ('\n    add_header X-Content-Type-Options nosniff always;\n    add_header Referrer-Policy strict-origin-when-cross-origin always;'
+                   '\n    add_header X-Frame-Options SAMEORIGIN always;')
+    assets = ''
+    if site['runtime'] == 'static' and site.get('build') == 'npm':
+        # Vite, Angular, CRA…: /assets/ tem o hash no nome, nunca muda nesse endereço
+        assets = ('\n    location ^~ /assets/ {\n        try_files $uri =404;\n        expires 1y;\n        add_header Cache-Control "public, immutable" always;'
+                  '\n        add_header X-Content-Type-Options nosniff always;\n    }')
     return f'''# Managed by XDC Server. Site: {site['id']}
 server {{
     {listen}
     root {root};
     index index.html index.php;
-    access_log /var/log/nginx/xdc-{site['id']}.access.log;
+    access_log /var/log/nginx/xdc-{site['id']}.access.log{log_format()};
     error_log /var/log/nginx/xdc-{site['id']}.error.log;
     client_max_body_size 32m;
-    {location}
-    location ~ /\\. {{ deny all; }}
+    server_tokens off;
+    gzip on;
+    gzip_vary on;
+    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml application/manifest+json;{headers}
+    {routes + chr(10) + '    ' if routes else ''}{location}{assets}
+    # ficheiros escondidos (.env, .git…) nunca saem; /.well-known/ é público (certificados, security.txt, cartões MCP)
+    location ~ /\\.(?!well-known/) {{ deny all; }}
 }}
 '''
 
 
+def drop_vhost(site):
+    """Projeto só interno: não tem virtual host (nenhum nome nem porta pública chega a ele)."""
+    path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf"
+    if path.exists():
+        previous = path.read_text()
+        path.unlink()
+        try:
+            system.run(['nginx', '-t'])
+            system.run(['systemctl', 'reload', 'nginx'])
+        except Exception:
+            path.write_text(previous)
+            raise
+
+
+def refresh_routes_to(site_id, log=print):
+    """Os sites que encaminham um caminho para este projeto voltam a ler a porta dele (pode ter mudado neste deploy)."""
+    for other in store.sites():
+        if other['id'] != site_id and other.get('deployed_at') and any(r.get('site') == site_id for r in other.get('routes') or []):
+            try:
+                rewrite_nginx(other)
+                log(f"Caminhos de «{other['id']}» atualizados.")
+            except Exception as exc:
+                log(f"Aviso: não consegui atualizar os caminhos de «{other['id']}» ({exc}).")
+
+
 def publish_nginx(site):
+    if site.get('access') == 'internal':
+        drop_vhost(site)
+        return
+    ensure_nginx_base()
     path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf"
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -456,6 +657,10 @@ def _exec_start(site):
 
 def rewrite_nginx(site):
     """Reescreve o vhost (usado ao mudar o modo de acesso). Repõe o ficheiro anterior se o Nginx recusar."""
+    if site.get('access') == 'internal':
+        drop_vhost(site)
+        return
+    ensure_nginx_base()
     _replace_vhost(Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf", nginx_text(site))
 
 
@@ -493,6 +698,8 @@ def deploy_manual(site, log):
     verify_published(site, log)
     from . import cfmanage
     cfmanage.purge_after_deploy(site, log)
+    from . import previews
+    previews.schedule(site['id'], delay=3)     # a captura da lista de sites, em segundo plano
     log(f'Pasta pública pronta: {www}. Envia os ficheiros em Sites → Ficheiros.')
 
 
@@ -514,7 +721,7 @@ Environment=HOST=127.0.0.1
 Environment=HOME={user_home(user) or '/nonexistent'}
 {extra}EnvironmentFile=-{site_path(site)}/shared/.env
 ExecStart={_exec_start(site)}
-Restart=on-failure
+Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
@@ -598,6 +805,7 @@ def deploy(site_id, log):
             start_app(site, log)
         publish_nginx(site)
         drop_old_service(site, log)
+        refresh_routes_to(site['id'], log)
     except Exception:
         if previous:
             switch(base / 'current', previous)
@@ -625,6 +833,8 @@ def deploy(site_id, log):
     verify_published(site, log)
     from . import cfmanage
     cfmanage.purge_after_deploy(site, log)
+    from . import previews
+    previews.schedule(site['id'], delay=3)     # a captura da lista de sites, em segundo plano
     log(f"Release publicada: {commit[:12]} · {info.get('message', '')}")
 
 
@@ -729,6 +939,8 @@ def remove(site_id, files, log):
     for key in (f'hook:{site_id}', f'git:status:site:{site_id}'):
         store.execute('DELETE FROM settings WHERE key=?', (key,))
     store.execute('DELETE FROM sites WHERE id=?', (site_id,))
+    from . import previews
+    previews.forget(site_id)
     log('Site eliminado do painel.')
 
 
@@ -753,15 +965,36 @@ def save_environment(site, values, mode='replace', remove=(), dotenv='', generat
     shared = base / 'shared'
     if base.is_symlink() or shared.is_symlink():
         raise RuntimeError('A pasta partilhada do projeto não é segura (ligação simbólica).')
-    current = environment(site) if mode == 'merge' else {}
+    existing = environment(site)
+    # NODE_ENV, HOST… escritas à mão no servidor: ficam no ficheiro (só se apagam de propósito) e já não impedem gravar as outras
+    kept = {k: v for k, v in existing.items() if envfile.managed(k) and k not in (remove or ())}
+    current = {k: v for k, v in existing.items() if not envfile.managed(k)} if mode == 'merge' else {}
     result, skipped = envfile.merged(current, values, remove, dotenv, generate)
     for name, value in result.items():
         envfile.check(name, value)
     if not shared.is_dir():
         shared.mkdir(parents=True, mode=0o700)
-    envfile.write(shared / '.env', result)
+    envfile.write(shared / '.env', result, keep=kept if mode == 'merge' else {})
     own_environment(site)
     return {'keys': list(result), 'skipped': skipped}
+
+
+def managed_environment(site):
+    """O que o painel define no serviço (valores conhecidos e sem segredo), para a página mostrar como só leitura."""
+    if site.get('runtime') not in SERVICED:
+        return []
+    return [{'name': 'NODE_ENV', 'value': 'production'}, {'name': 'PORT', 'value': str(site.get('port') or '')},
+            {'name': 'HOST', 'value': '127.0.0.1'}]
+
+
+def environment_list(site):
+    """Todas as variáveis do `.env` (sem valores), com o que o painel gere marcado como só leitura."""
+    values = environment(site)
+    rows = [{'name': k, 'managed': envfile.managed(k), 'public': k.startswith(envfile.PUBLIC_PREFIXES), 'empty': not v, 'in_file': True}
+            for k, v in values.items()]
+    rows += [{'name': m['name'], 'managed': True, 'public': False, 'empty': False, 'in_file': False, 'value': m['value']}
+             for m in managed_environment(site) if m['name'] not in values]
+    return rows
 
 
 def own_environment(site):

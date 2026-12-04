@@ -40,7 +40,8 @@ class BehindLocalProxy(unittest.TestCase):
             self.assertEqual(client.get('/api/health').status_code, 200)                                          # túnel SSH
             blocked = client.get('/api/health', headers={'X-Real-IP': '203.0.113.9'})
             self.assertEqual((blocked.status_code, blocked.json().get('tunnel_required')), (403, True))            # proxy local sem XDC_ORIGIN
-            self.assertEqual(client.get('/api/health', headers={'X-Real-IP': '127.0.0.1'}).status_code, 200)       # o próprio servidor
+            # atrás do Cloudflare Tunnel o Nginx vê todos os visitantes como 127.0.0.1: um proxy a dizer «127.0.0.1» não é o túnel SSH
+            self.assertEqual(client.get('/api/health', headers={'X-Real-IP': '127.0.0.1'}).status_code, 403)
             self.assertNotEqual(client.get('/api/gateway/auth', headers={'X-Real-IP': '203.0.113.9'}).status_code, 403)   # o gateway das APIs é chamado pelo Nginx
             with patch.dict(os.environ, {'XDC_ORIGIN': 'https://painel.exemplo.pt'}):
                 self.assertEqual(client.get('/api/health', headers={'X-Real-IP': '203.0.113.9'}).status_code, 200)  # proxy montado de propósito
