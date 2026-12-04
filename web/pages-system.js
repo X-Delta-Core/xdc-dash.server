@@ -98,13 +98,14 @@ const Theme = {
 const BrandText = {
   name: '', wrapped: false, obs: null,
   fix(s) {
-    if (!BrandText.name || typeof s !== 'string' || !s.includes('XDC')) return s;
+    if (!BrandText.name || typeof s !== 'string' || !s.includes('XDC') || /XDC/i.test(BrandText.name)) return s;
     return s.replace(/(?<![\w./_-])XDC Control(?![\w./_-])/g, () => BrandText.name).replace(/(?<![\w./_@-])XDC(?![\w./_@-])/g, () => BrandText.name);
   },
   node(n) { const p = n.parentElement; if (!p || p.closest(I18N_KEEP + ',title,[data-brand-name]')) return; const v = n.nodeValue; if (v.includes('XDC')) { const f = BrandText.fix(v); if (f !== v) n.nodeValue = f; } },
   walk(root) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) BrandText.node(n); },
   on(name) {
-    const active = name && name !== 'XDC Control';
+    // um nome que ainda contém «XDC» (ex.: «XDC SERVER») não se substitui: cada troca voltava a conter «XDC» e o observador repetia-a sem parar, a travar a página
+    const active = name && name !== 'XDC Control' && !/XDC/i.test(name);
     BrandText.name = active ? name : '';
     if (!active) { BrandText.obs?.disconnect(); BrandText.obs = null; return; }
     // com outro idioma que não o português o tradutor corre depois (a cada imagem): a troca faz-se dentro dele, para a frase em português ainda se encontrar
@@ -234,7 +235,7 @@ const SettingsTabs = {
     const s = await api('/screen', { force: true }), c = s.config;
     const opt = (list, cur, suffix = '') => list.map(v => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(v)}${suffix}</option>`).join('');
     const toggle = (name, on, label) => `<label class="check"><span class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span></span></span><span>${label}</span></label>`;
-    const VIEW_LABELS = [['main', 'Página 1: visão geral (tudo o que importa)'], ['details', 'Página 2: gráficos e detalhe (núcleos, internet, discos, containers, sessões…)'], ['traffic', 'Página 3: visitas aos sites, sensores e armazenamento (só com XDC_SCREEN_TRAFFIC no servidor)']];
+    const VIEW_LABELS = [['main', 'Página 1: visão geral (tudo o que importa)'], ['details', 'Página 2: gráficos e detalhe (núcleos, internet, discos, containers, sessões…)'], ...(s.traffic_configured ? [['traffic', 'Página 3 (opcional): visitas aos sites, sensores e armazenamento']] : [])];
     const status = s.online ? `${badge('ok', 'Em funcionamento')} <span class="muted">porta ${s.port}, só neste servidor</span>` : `${badge('warn', 'Sem resposta')} <span class="muted">no servidor: <code>sudo xdc-screen enable</code></span>`;
     const dev = s.device || {}, mons = (dev.monitors || []).map(m => `${esc(m.connector)} · ${esc(m.mode)}`).join(', ');
     const modeBadge = dev.mode === 'kiosk' ? badge('ok', 'Ecrã gráfico') : dev.mode === 'text' ? badge('warn', dev.forced_text ? 'Consola de texto (escolhida)' : 'Consola de texto') : badge('mute', 'Desativado');
@@ -449,7 +450,7 @@ Object.assign(ACTIONS, {
   fx: el => { XdcTheme.setEffects(el.dataset.v); App.rerender(); },
   'general-save': async () => { const f = $('#general-form').elements; await post('/settings/general', { acme_email: f.acme_email.value.trim(), session_hours: Number(f.session_hours.value) }); UI.toast('Preferências guardadas.', { type: 'success' }); },
   'screen-save': async () => {
-    const f = $('#screen-form').elements, views = ['main', 'details', 'traffic'].filter(v => f['view_' + v].checked);
+    const f = $('#screen-form').elements, views = ['main', 'details', 'traffic'].filter(v => f['view_' + v]?.checked);
     if (!views.length) { UI.toast('Escolhe pelo menos uma página.', { type: 'warning' }); return; }
     const body = { lang: f.lang.value, views, rotate: Number(f.rotate.value), page: Number(f.page.value), margin: Number(f.margin.value), shift: f.shift.checked, mask_ips: f.mask_ips.checked, dim_enabled: f.dim_enabled.checked, dim_from: f.dim_from.value || '22:00', dim_to: f.dim_to.value || '07:00', dim_level: Number(f.dim_level.value) };
     if (!f.theme.disabled) body.theme = f.theme.value;

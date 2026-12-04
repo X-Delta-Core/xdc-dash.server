@@ -349,7 +349,7 @@ class FeatureTests(unittest.TestCase):
         from server import screen
         first = self.client.get('/api/screen')
         self.assertEqual(first.status_code, 200, first.text)
-        self.assertEqual(first.json()['config']['views'], list(screen.KIOSK_VIEWS))
+        self.assertEqual(first.json()['config']['views'], list(screen.KIOSK_DEFAULT_VIEWS))
         bad = [{'views': ['main', 'nope']}, {'theme': 'neon'}, {'lang': 'xx'}, {'rotate': 1}, {'margin': 40}, {'dim_from': '25:99'}, {'dim_level': 5}]
         for body in bad:
             self.assertEqual(self.client.post('/api/screen', json=body, headers=self.headers).status_code in (400, 422), True, body)

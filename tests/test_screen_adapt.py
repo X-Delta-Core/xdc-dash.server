@@ -152,6 +152,22 @@ class SensorsAndTraffic(unittest.TestCase):
         self.assertEqual((got['events']['firewall'], got['banned_now'], got['mail_queue'], got['disk_health']['pending']), (16, 1, 0, 8))
         self.assertTrue(got['nas']['mounted'])
 
+class ThirdPageIsOptional(unittest.TestCase):
+    def test_default_screen_has_two_pages_and_page_three_needs_the_traffic_file(self):
+        self.assertEqual(screen.DEFAULT_CONFIG['views'], ['main', 'details'])
+        self.assertEqual(screen.clean_config({'views': ['main', 'details', 'traffic']})['views'], ['main', 'details', 'traffic'])    # pode ser escolhida
+        class Fake:
+            def view(self):
+                return {'lang': 'pt', 'hostname': 'x', 'metric': {'cpu': 1.0}, 'traffic': None}, {'cpu': [1], 'mem': [], 'rx': [], 'tx': []}
+        with patch.object(screen, 'screen_config', lambda: {**screen.DEFAULT_CONFIG, 'views': ['main', 'details', 'traffic']}), patch.object(screen, 'current_brand', lambda: {}):
+            self.assertEqual(screen.kiosk_payload(Fake())['config']['views'], ['main', 'details'])          # sem XDC_SCREEN_TRAFFIC a página 3 não existe, mesmo escolhida
 
-if __name__ == '__main__':
-    unittest.main()
+    def test_settings_hide_page_three_without_the_traffic_file_and_brand_text_cannot_loop(self):
+        root = Path(__file__).resolve().parent.parent
+        js = (root / 'web' / 'pages-system.js').read_text(encoding='utf-8')
+        self.assertIn('s.traffic_configured ?', js)
+        self.assertIn("f['view_' + v]?.checked", js)
+        self.assertIn("!/XDC/i.test(name)", js)     # um nome com «XDC» (ex.: «XDC SERVER») fazia o observador repetir a troca sem parar e travava a página
+
+
+if __name__ == '__main__':    unittest.main()
