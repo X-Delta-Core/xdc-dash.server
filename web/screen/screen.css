@@ -268,3 +268,7 @@ svg .k4 { stroke: var(--c4); } svg .ar.k4 { fill: var(--c4); }
 .brand-name .tl-wm-light { display: none; }
 :root.t-claro .brand-name .tl-wm-dark { display: none; }
 :root.t-claro .brand-name .tl-wm-light { display: block; }
+
+/* marca X Delta Core: dourado sobre preto (o tema claro usa um dourado mais escuro, legível no branco) */
+:root[data-brand="xdeltacore"] { --acc: #c9a45c; --acc-ink: #141008; --acc2: #e2c385; }
+:root[data-brand="xdeltacore"].t-claro, :root[data-brand="xdeltacore"].claro { --acc: #8a6a2c; --acc-ink: #ffffff; --acc2: #6f5420; }

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import struct
 import tempfile
 import time
 import unittest
@@ -57,6 +58,66 @@ class TotpTests(unittest.TestCase):
         self.assertFalse(accounts.totp_verify(secret, accounts.totp_code(secret, at=time.time() - 300)))
         self.assertFalse(accounts.totp_verify(secret, 'abc'))
 
+    def test_totp_codes_work_once_and_confirmations_lock_after_failures(self):
+        from fastapi import HTTPException
+        secret = accounts.new_secret()
+        salt = 'ab' * 16
+        store.execute('DELETE FROM users WHERE username=?', ('confirma',))
+        store.execute('INSERT INTO users(username,salt,password,role,totp_secret,totp_enabled) VALUES (?,?,?,?,?,1)',
+                      ('confirma', salt, store.password_hash('palavra-certa-123', salt), 'admin', vault.seal(secret)))
+        user = lambda: store.query('SELECT * FROM users WHERE username=?', ('confirma',))[0]
+        code = accounts.totp_code(secret)
+        self.assertTrue(accounts.verify_second_factor(user(), code))
+        self.assertFalse(accounts.verify_second_factor(user(), code))          # o mesmo código não serve duas vezes
+        for _ in range(accounts.CONFIRM_LIMIT):
+            with self.assertRaises(HTTPException) as caught:
+                accounts.confirm_identity(user(), 'errada-errada-1')
+            self.assertEqual(caught.exception.status_code, 403)
+        with self.assertRaises(HTTPException) as caught:                       # bloqueada, mesmo com a palavra-passe certa
+            accounts.confirm_identity(user(), 'palavra-certa-123')
+        self.assertEqual(caught.exception.status_code, 429)
+        accounts._confirm_failures.clear()
+        accounts.confirm_identity(user(), 'palavra-certa-123')
+
+    def test_forged_forwarding_headers_never_pass_as_the_ssh_tunnel(self):
+        from server import app as core
+
+        class Req:
+            def __init__(self, headers):
+                self.client, self.headers = type('C', (), {'host': '127.0.0.1'})(), headers
+        self.assertIsNone(core.forwarded_peer(Req({})))                                 # túnel SSH: sem cabeçalhos
+        self.assertEqual(core.forwarded_peer(Req({'cf-connecting-ip': '127.0.0.1'})), '0.0.0.0')
+        self.assertEqual(core.forwarded_peer(Req({'x-forwarded-for': '::1'})), '0.0.0.0')
+        self.assertEqual(core.forwarded_peer(Req({'x-real-ip': '203.0.113.9'})), '203.0.113.9')
+
+    def test_ssh_port_follows_drop_ins_and_lockout_checks_need_an_allow_rule(self):
+        from server import features
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'sshd_config.d').mkdir()
+            (root / 'sshd_config').write_text('Include ' + (root / 'sshd_config.d').as_posix() + '/*.conf\nPort 22\n')
+            (root / 'sshd_config.d' / '10-porta.conf').write_text('Port 2222\n')
+            self.assertEqual(features.ssh_port(root), 2222)                   # o drop-in vem primeiro e ganha
+            (root / 'sshd_config.d' / '10-porta.conf').write_text('# nada\n')
+            self.assertEqual(features.ssh_port(root), 22)
+        deny = {'to': '22/tcp', 'action': 'DENY', 'from': 'Anywhere', 'comment': ''}
+        mine = {'to': '22/tcp', 'action': 'ALLOW', 'from': '198.51.100.7', 'comment': ''}
+        everyone = {'to': '22/tcp', 'action': 'LIMIT', 'from': 'Anywhere', 'comment': ''}
+        self.assertFalse(features._ssh_allowed([deny, mine], 22))
+        self.assertTrue(features._ssh_allowed([deny, everyone], 22))
+
+    def test_mariadb_dumps_keep_routines_and_events(self):
+        for command in (backups.dump_command('MariaDB / MySQL', 'loja'), backups.dump_command('MariaDB / MySQL', 'loja', 'maria', 'root')):
+            self.assertIn('--routines', command)
+            self.assertIn('--events', command)
+
+    def test_console_closes_when_its_session_ends(self):
+        from server import terminal
+        store.execute('INSERT INTO sessions(token,csrf,expires,created,ip,agent) VALUES (?,?,?,?,?,?)', ('vivo', 'c', time.time() + 60, time.time(), '', ''))
+        mk = lambda owner: type('T', (), {'owner': owner})()
+        alive, gone = mk('vivo'), mk('terminado')
+        self.assertEqual(terminal.orphans([alive, gone]), [gone])
+
     def test_permission_matrix(self):
         f = accounts.forbidden_for
         self.assertIsNone(f('viewer', 'GET', '/api/sites'))
@@ -67,6 +128,35 @@ class TotpTests(unittest.TestCase):
         self.assertIsNotNone(f('operator', 'POST', '/api/users'))
         self.assertIsNotNone(f('operator', 'GET', '/api/users'))
         self.assertIsNone(f('admin', 'POST', '/api/firewall/rules'))
+        # segredos: «só leitura» não lê ficheiros, dados nem configurações; «operador» não edita configurações nem termina sessões
+        for path in ('/api/files/site/loja/download', '/api/db/pg/loja/rows', '/api/config/nginx', '/api/backups/loja.sql'):
+            self.assertIsNotNone(f('viewer', 'GET', path), path)
+            self.assertIsNone(f('operator', 'GET', path), path)
+        self.assertIsNone(f('viewer', 'GET', '/api/backup/center'))
+        self.assertIsNotNone(f('operator', 'POST', '/api/config/nginx'))
+        self.assertIsNotNone(f('operator', 'DELETE', '/api/sessions/abc'))
+
+    def test_container_mounts_cannot_reach_the_panel_or_docker(self):
+        from server import containers
+        for source in ('/', '/run', '/var/run/docker.sock', '/run/docker.sock', '/var', '/var/lib', '/var/lib/xdc-panel', '/opt', '/opt/xdc-panel/server', '/var/lib/docker/volumes', '/etc/passwd'):
+            self.assertTrue(containers._bad_mount(source), source)
+        for source in ('dados', '/srv/xdc/stacks/app/data', '/mnt/disco', '/home/joao/app'):
+            self.assertFalse(containers._bad_mount(source), source)
+
+    def test_postgres_restore_replaces_existing_objects_atomically(self):
+        for command in (backups.dump_command('PostgreSQL', 'loja'), backups.dump_command('PostgreSQL', 'loja', 'pg1', 'app')):
+            self.assertIn('--clean', command)
+            self.assertIn('--if-exists', command)
+        for command in (backups.restore_command('PostgreSQL', 'loja'), backups.restore_command('PostgreSQL', 'loja', 'pg1', 'app')):
+            self.assertIn('-1', command)
+
+    def test_tuning_skips_values_pinned_by_ufw(self):
+        from server import hardware
+        read = lambda key: '0' if key.endswith('log_martians') else '1'
+        item = lambda facts: next(p for p in hardware.build_plan(read=read, facts=facts) if p['id'] == 'log-martians')
+        self.assertEqual(item({})['status'], 'todo')
+        self.assertEqual(item({'ufw_sysctl': {'net.ipv4.conf.all.log_martians': '0'}})['status'], 'na')
+        self.assertEqual(item({'ufw_sysctl': {'net.ipv4.conf.all.log_martians': '1'}})['status'], 'todo')
 
 
 class AccountsApiTests(unittest.TestCase):
@@ -156,6 +246,33 @@ class AccountsApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/branding/preset', json={'preset': 'nao-existe'}, headers=self.headers).status_code, 400)
         r = self.client.post('/api/branding/preset', json={'preset': ''}, headers=self.headers).json()
         self.assertEqual((r['name'], r['subtitle'], r['preset'], r['wordmark']), ('XDC Control', 'X DELTA CORE', '', None))
+
+    def test_x_delta_core_brand_preset_has_its_assets_and_gold_palette_and_xdc_stays_default(self):
+        from server import accounts, alerts, screen
+        default = self.client.get('/api/branding').json()
+        self.assertEqual((default['name'], default['preset'], default['accent']), ('XDC Control', '', None))    # a XDC Control é a padrão
+        r = self.client.post('/api/branding/preset', json={'preset': 'xdeltacore'}, headers=self.headers).json()
+        self.assertEqual((r['name'], r['subtitle'], r['preset']), ('X Delta Core', '', 'xdeltacore'))
+        self.assertEqual((r['icon'], r['favicon']), ('/assets/brand/xdc-icon.png', '/assets/brand/xdc-icon-64.png'))
+        self.assertEqual(r['wordmark'], {'dark': '/assets/brand/xdeltacore-dark.png', 'light': '/assets/brand/xdeltacore-light.png'})
+        self.assertEqual(r['accent'], {'dark': '#c9a45c', 'light': '#8a6a2c'})
+        root = Path(__file__).resolve().parent.parent / 'web' / 'brand'
+        for name, size in (('xdc-icon.png', (256, 256)), ('xdc-icon-64.png', (64, 64))):
+            data = (root / name).read_bytes()
+            self.assertTrue(data.startswith(b'\x89PNG'), name)
+            self.assertEqual(struct.unpack('>II', data[16:24]), size, name)                         # ícones quadrados nos tamanhos certos
+        for name in ('xdeltacore-dark.png', 'xdeltacore-light.png'):
+            data = (root / name).read_bytes()
+            self.assertEqual(data[25], 6, name)                                                        # PNG RGBA: fundo transparente
+            self.assertEqual(self.client.get('/assets/brand/' + name).status_code, 200)
+        brand = screen.current_brand()
+        self.assertEqual((brand['icon'], brand['wordmark']['light'], brand['accent']['dark']), ('/brand/xdc-icon.png', '/brand/xdeltacore-light.png', '#c9a45c'))
+        for route in ('/brand/xdc-icon.png', '/brand/xdc-icon-64.png', '/brand/xdeltacore-dark.png', '/brand/xdeltacore-light.png'):
+            self.assertIn(route, screen.KIOSK_ROUTES)
+        self.assertIn('issuer=X%20Delta%20Core', accounts.otpauth_uri('ana', 'ABC'))
+        self.assertEqual(alerts._brand(), 'X Delta Core')                                             # assunto dos alertas
+        r = self.client.post('/api/branding/preset', json={'preset': ''}, headers=self.headers).json()
+        self.assertEqual((r['name'], r['preset'], r['accent']), ('XDC Control', '', None))
 
 
 class FirewalldTests(unittest.TestCase):
@@ -1248,7 +1365,12 @@ class SiteUserHomeTests(unittest.TestCase):
         seen = {}
         with patch.object(deploy.system, 'run', lambda args, **k: seen.update(env=k.get('env'), args=args) or ''):
             deploy.as_user('xdc-site-abc123', ['npm', 'ci'])
-        env = seen['env']
+        # o ambiente vai limpo (env -i): só o que se passa explicitamente, nada do painel
+        self.assertEqual(seen['args'][:2], ['env', '-i'])
+        self.assertIsNone(seen['env'])
+        upto = seen['args'].index('runuser')
+        env = dict(a.split('=', 1) for a in seen['args'][2:upto])
+        self.assertNotIn('XDC_SECRET_KEY', env)
         home = env['HOME'].replace('\\', '/')
         self.assertIn('/homes/xdc-site-abc123', home)
         self.assertTrue(env['npm_config_cache'].replace('\\', '/').startswith(home))

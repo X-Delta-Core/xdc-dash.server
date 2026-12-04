@@ -4,7 +4,7 @@
    notification centre (alerts + activity), panel update banner, command palette, shortcuts, global actions. */
 
 const NAV = [
-  ['Monitorização', [['overview', 'Visão geral', 'grid'], ['server', 'Servidor', 'server']]],
+  ['Monitorização', [['overview', 'Visão geral', 'grid'], ['ready', 'Servidor pronto', 'shield-check'], ['server', 'Servidor', 'server']]],
   ['Aplicações', [['sites', 'Sites e aplicações', 'globe'], ['apis', 'APIs protegidas', 'plug'], ['databases', 'Bases de dados', 'database'], ['containers', 'Containers', 'box'], ['services', 'Serviços', 'layers']]],
   ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield']]],
   ['Sistema', [['console', 'Consola', 'terminal'], ['settings', 'Definições', 'settings']]],

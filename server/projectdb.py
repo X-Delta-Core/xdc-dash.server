@@ -65,8 +65,10 @@ def variables(engine, name, user, password, prefix=''):
 
 def statements(engine, name, user, password):
     if engine == 'postgresql':
-        return [f'CREATE ROLE "{user}" LOGIN PASSWORD \'{password}\';', f'CREATE DATABASE "{name}" OWNER "{user}";',
-                f'REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;']
+        # a role é criada ou atualizada (uma tentativa anterior que falhou no CREATE DATABASE deixava-a órfã e bloqueava a seguinte)
+        return [f'DO $xdc$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = \'{user}\') THEN ALTER ROLE "{user}" LOGIN PASSWORD \'{password}\'; '
+                f'ELSE CREATE ROLE "{user}" LOGIN PASSWORD \'{password}\'; END IF; END $xdc$;',
+                f'CREATE DATABASE "{name}" OWNER "{user}";', f'REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;']
     out = [f'CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;']
     for host in ('localhost', '127.0.0.1'):
         out += [f"CREATE OR REPLACE USER '{user}'@'{host}' IDENTIFIED BY '{password}';", f"GRANT ALL PRIVILEGES ON `{name}`.* TO '{user}'@'{host}';"]

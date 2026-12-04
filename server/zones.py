@@ -298,6 +298,8 @@ def sub_create(name: str, data: SubIn):
     elif data.target == 'site':
         if not store.site(data.site):
             raise HTTPException(400, 'Projeto inválido.')
+        if store.site(data.site).get('access') == 'internal':
+            raise HTTPException(409, 'Este projeto é só interno (sem endereço público). Para o publicar num subdomínio, muda primeiro o acesso dele.')
         d['site'] = data.site
     elif data.target == 'proxy':
         if not data.port or not 1 <= data.port <= 65535:

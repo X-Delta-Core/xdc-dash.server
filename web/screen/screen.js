@@ -184,6 +184,7 @@
   // ---------------------------------------------------------------- cabeçalho e incidentes
   function renderBrand(brand) {
     const name = (brand && brand.name) || 'XDC Control', sub = brand ? (brand.subtitle || '') : 'X DELTA CORE', wm = brand && brand.wordmark;
+    document.documentElement.dataset.brand = (brand && brand.preset) || '';   // paleta da marca pronta (screen.css)
     $('brand-name').textContent = name; $('brand-sub').textContent = sub; $('brand-sub').hidden = !sub || !!wm; $('f-brand').textContent = name;
     document.title = name;
     // marca com logótipo completo (claro e escuro): substitui o texto do nome

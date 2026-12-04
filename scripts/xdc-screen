@@ -163,7 +163,20 @@ kiosk_run() {
     wait "$pid"
 }
 
+data_memory() {  # limite de memória do serviço de dados, proporcional à RAM do servidor: "alto máximo" em MB
+    # Com 110/180 MB fixos, um servidor com dezenas de sites passava o limite: o systemd empurrava o serviço para a swap e o ecrã
+    # mostrava «Dados desatualizados» e «Sem contacto» aos soluços. 1/16 da RAM, entre 160 e 400 MB, chega com folga.
+    local total high
+    total=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
+    high=$(( ${total:-2048} / 16 ))
+    (( high < 160 )) && high=160
+    (( high > 400 )) && high=400
+    echo "$high $(( high * 3 / 2 ))"
+}
+
 write_data_unit() {
+    local high max
+    read -r high max < <(data_memory)
     cat > "$DATA_UNIT" <<EOF
 [Unit]
 Description=XDC Control status screen data (127.0.0.1 only)
@@ -177,8 +190,8 @@ ExecStart=$PY -m server.screen --serve
 Restart=always
 RestartSec=5
 Nice=10
-MemoryHigh=110M
-MemoryMax=180M
+MemoryHigh=${high}M
+MemoryMax=${max}M
 CPUQuota=30%
 
 [Install]

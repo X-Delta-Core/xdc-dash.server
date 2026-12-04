@@ -41,22 +41,25 @@ def config():
 
 # ---------------------------------------------------------------- dump / restore
 def dump_command(engine, name, container=None, db_user=None):
+    # --clean --if-exists: o dump apaga primeiro o que vai recriar, para o restauro funcionar numa base que já tem dados.
     if container:
         if engine == 'PostgreSQL':
-            return ['docker', 'exec', container, 'pg_dump', '-U', db_user or 'postgres', '--', name]
-        return dbexplorer.container_dump(container, name, '--single-transaction')
+            return ['docker', 'exec', container, 'pg_dump', '--clean', '--if-exists', '-U', db_user or 'postgres', '--', name]
+        return dbexplorer.container_dump(container, name, '--single-transaction', '--routines', '--events', '--triggers')
     if engine == 'PostgreSQL':
-        return ['runuser', '-u', 'postgres', '--', 'pg_dump', '--', name]
-    return [shutil.which('mariadb-dump') or 'mysqldump', '--single-transaction', '--', name]
+        return ['runuser', '-u', 'postgres', '--', 'pg_dump', '--clean', '--if-exists', '--', name]
+    # --routines/--events: sem eles, procedimentos e eventos agendados perdiam-se no restauro
+    return [shutil.which('mariadb-dump') or 'mysqldump', '--single-transaction', '--routines', '--events', '--triggers', '--', name]
 
 
 def restore_command(engine, name, container=None, db_user=None):
+    # -1: uma só transação; se algo falhar a base fica como estava, nunca a meio.
     if container:
         if engine == 'PostgreSQL':
-            return ['docker', 'exec', '-i', container, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', db_user or 'postgres', '-d', name]
+            return ['docker', 'exec', '-i', container, 'psql', '-X', '-q', '-1', '-v', 'ON_ERROR_STOP=1', '-U', db_user or 'postgres', '-d', name]
         return dbexplorer.container_restore(container, name)
     if engine == 'PostgreSQL':
-        return ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', name]
+        return ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-q', '-1', '-v', 'ON_ERROR_STOP=1', '-d', name]
     return [shutil.which('mariadb') or 'mysql', '-D', name]
 
 
@@ -177,8 +180,11 @@ def tick():
     """Chamado pelo ciclo de fundo; enfileira o backup se estiver em atraso."""
     if not system.LINUX or not due(config(), store.setting('backup:last')):
         return False
+    try:
+        _core().enqueue('database.backup.scheduled', run_scheduled)
+    except Exception:
+        return False          # fila cheia: fica por fazer e volta a tentar no próximo ciclo, em vez de se dar por feito
     store.set_setting('backup:last', {'time': time.time(), 'count': 0, 'queued': True})
-    _core().enqueue('database.backup.scheduled', run_scheduled)
     return True
 
 

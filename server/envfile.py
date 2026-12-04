@@ -62,30 +62,44 @@ def check(name, value):
         raise ValueError(f'{name} é gerida pelo sistema e não pode ser alterada.')
 
 
-def read(path: Path):
-    if not path.is_file() or path.is_symlink():
-        return {}
+def _lenient(text):
+    """Como `parse`, mas uma linha estranha (escrita à mão no servidor) é saltada em vez de esconder o ficheiro inteiro."""
     values = {}
-    for raw in path.read_text(errors='replace').splitlines():
-        name, found, value = raw.partition('=')
-        if found and NAME.fullmatch(name):
-            values[name] = _unquote(value)
+    for raw in str(text or '').splitlines():
+        try:
+            values.update(parse(raw))
+        except ValueError:
+            continue
     return values
 
 
-def write(path: Path, values):
-    if len(values) > LIMIT:
+def read(path: Path):
+    if not path.is_file() or path.is_symlink():
+        return {}
+    # antes só se viam as linhas NOME=valor exatas: `export X=1`, `X = 1` ou `X=1 # nota` ficavam de fora da lista
+    return _lenient(path.read_text(errors='replace'))
+
+
+def write(path: Path, values, keep=None):
+    """`keep`: variáveis geridas pelo painel que já estavam no ficheiro (escritas à mão). Ficam como estavam, sem bloquear o resto."""
+    keep = {k: v for k, v in (keep or {}).items() if k not in values}
+    if len(values) + len(keep) > LIMIT:
         raise ValueError(f'Máximo de {LIMIT} variáveis.')
     for name, value in values.items():
         check(name, value)
     fd, temporary = tempfile.mkstemp(prefix='.env-', dir=path.parent)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as file:
+            file.write(''.join(line(name, re.sub(r'[\r\n\x00]', ' ', value)) + '\n' for name, value in keep.items()))
             file.write(''.join(line(name, value) + '\n' for name, value in values.items()))
         Path(temporary).chmod(0o600)
         Path(temporary).replace(path)
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def managed(name):
+    return name.upper() in MANAGED
 
 
 def merged(current, set_values=None, remove=(), dotenv='', generate=None):

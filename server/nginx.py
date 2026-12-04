@@ -49,7 +49,8 @@ def server(names, body, log_name, extra_http=''):
     else:
         cert = cert_paths(names[0])
     acme = f'    location ^~ /.well-known/acme-challenge/ {{ root {ACME}; default_type text/plain; }}\n'
-    logs = f'    access_log /var/log/nginx/xdc-{log_name}.access.log;\n    error_log /var/log/nginx/xdc-{log_name}.error.log;\n'
+    fmt = ' xdc_combined' if Path('/etc/nginx/conf.d/xdc-00-logformat.conf').is_file() else ''   # ver deploy.LOG_FORMAT
+    logs = f'    access_log /var/log/nginx/xdc-{log_name}.access.log{fmt};\n    error_log /var/log/nginx/xdc-{log_name}.error.log;\n'
     common = '    server_tokens off;\n    add_header X-Content-Type-Options nosniff always;\n    add_header Referrer-Policy strict-origin-when-cross-origin always;\n'
     names_txt = ' '.join(names)
     if not cert:

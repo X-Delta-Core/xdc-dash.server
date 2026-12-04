@@ -276,7 +276,9 @@ def unit_text(site, component, base: Path, user, home, quote):
         directory = current / '.xdc' / component['id']
         project = Path(component.get('project') or '').stem
         executable = f"{shutil.which('dotnet') or '/usr/bin/dotnet'} {directory}/{entry_assembly(directory, project)}"
-        environment += [f"ASPNETCORE_URLS=http://127.0.0.1:{component['port']}", 'ASPNETCORE_ENVIRONMENT=Production', 'DOTNET_ROLL_FORWARD=Minor', 'DOTNET_CLI_TELEMETRY_OPTOUT=1']
+        environment += [f"ASPNETCORE_URLS=http://127.0.0.1:{component['port']}", 'ASPNETCORE_ENVIRONMENT=Production', 'DOTNET_ROLL_FORWARD=Minor', 'DOTNET_CLI_TELEMETRY_OPTOUT=1',
+                        # o Kestrel só escuta em 127.0.0.1, atrás do Nginx: sem isto Request.Scheme era http e o IP do visitante 127.0.0.1
+                        'ASPNETCORE_FORWARDEDHEADERS_ENABLED=true']
     elif component['kind'] == 'node':
         environment.append('NODE_ENV=production')
         executable, path = node_launch(directory)
@@ -296,7 +298,7 @@ WorkingDirectory={directory}
 EnvironmentFile=-{base}/shared/.env
 {lines}
 ExecStart={executable}
-Restart=on-failure
+Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
@@ -343,7 +345,7 @@ def _proxy(port, suffix=''):
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $xdc_connection_upgrade;
         proxy_read_timeout 300s;
 '''
 

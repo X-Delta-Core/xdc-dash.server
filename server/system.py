@@ -34,6 +34,7 @@ PACKAGES = {
     'certbot': {'apt-get': ['certbot', 'python3-certbot-nginx'], 'dnf': ['certbot', 'python3-certbot-nginx'], 'apk': ['certbot', 'certbot-nginx'], 'pacman': ['certbot', 'certbot-nginx']},
     'fail2ban': {k: ['fail2ban'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
     'ufw': {k: ['ufw'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
+    'unbound': {k: ['unbound'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
     'certbot-cloudflare': {'apt-get': ['python3-certbot-dns-cloudflare'], 'dnf': ['python3-certbot-dns-cloudflare'], 'pacman': ['certbot-dns-cloudflare']},
     'nodejs': {'apt-get': ['nodejs', 'npm'], 'dnf': ['nodejs', 'npm'], 'apk': ['nodejs', 'npm'], 'pacman': ['nodejs', 'npm']},
     'docker': {'apt-get': ['docker.io', 'docker-compose-v2'], 'dnf': ['docker', 'docker-compose-plugin'], 'pacman': ['docker', 'docker-compose']},

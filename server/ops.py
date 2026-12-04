@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -544,6 +545,21 @@ def _state():
     return store.setting('ops:uptime_state', {}) or {}
 
 
+_probe = {'client': None}
+_probe_lock = threading.Lock()
+DNS_ERRORS = ('name resolution', 'name or service not known', 'nodename nor servname', 'getaddrinfo failed')
+
+
+def probe_client():
+    """Um só cliente HTTP para todas as verificações: criar um por pedido carregava de cada vez os certificados de raiz (memória e CPU
+    a mais no serviço do ecrã, que verifica dezenas de sites em paralelo)."""
+    with _probe_lock:
+        if _probe['client'] is None:
+            _probe['client'] = httpx.Client(timeout=8, follow_redirects=True, headers={'User-Agent': 'XDC-Control-Uptime/1'},
+                                            limits=httpx.Limits(max_connections=12, max_keepalive_connections=0))
+        return _probe['client']
+
+
 def check_monitor(m):
     started = time.time()
     try:
@@ -552,7 +568,15 @@ def check_monitor(m):
             with socket.create_connection((host, int(port)), timeout=6):
                 pass
             return True, int((time.time() - started) * 1000), ''
-        r = httpx.get(m['target'], timeout=8, follow_redirects=True, headers={'User-Agent': 'XDC-Control-Uptime/1'})
+        for attempt in (1, 2):
+            try:
+                r = probe_client().get(m['target'])
+                break
+            except httpx.ConnectError as exc:
+                # um DNS que perde pedidos (router doméstico) não é o site em baixo: tenta outra vez antes de o dar como falhado
+                if attempt == 2 or not any(w in str(exc).lower() for w in DNS_ERRORS):
+                    raise
+                time.sleep(1.5)
         return r.status_code < 500 and r.status_code != 404, int((time.time() - started) * 1000), f'HTTP {r.status_code}'
     except Exception as exc:
         return False, int((time.time() - started) * 1000), str(exc)[:120]

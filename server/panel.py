@@ -20,7 +20,10 @@ router = APIRouter(prefix='/api')
 BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE', 'preset': ''}
 # Marcas prontas: ícone e logótipo completo (um para fundos escuros, outro para o tema claro) que acompanham o painel. O nome, o subtítulo
 # (que pode ficar vazio) e o logótipo próprio escolhem-se em Definições → Aparência e marca. Só o rodapé («© 2026 X DELTA CORE») é fixo.
-PRESETS = {'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png', 'favicon': 'tl-icon-64.png', 'wordmark': {'dark': 'techlab-dark.png', 'light': 'techlab-light.png'}}}
+# `accent`: a cor da marca (temas escuros e tema claro), aplicada ao painel enquanto a marca está ativa.
+PRESETS = {'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png', 'favicon': 'tl-icon-64.png', 'wordmark': {'dark': 'techlab-dark.png', 'light': 'techlab-light.png'}},
+           'xdeltacore': {'name': 'X Delta Core', 'subtitle': '', 'icon': 'xdc-icon.png', 'favicon': 'xdc-icon-64.png',
+                          'wordmark': {'dark': 'xdeltacore-dark.png', 'light': 'xdeltacore-light.png'}, 'accent': {'dark': '#c9a45c', 'light': '#8a6a2c'}}}
 LOGO_TYPES = {'image/png': 'png', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/jpeg': 'jpg'}
 
 
@@ -73,10 +76,10 @@ def branding():
     b = {**BRAND, **saved}
     preset = b['preset'] if b.get('preset') in PRESETS else ''
     logo = _logo_path()
-    out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None, 'icon': None, 'favicon': None, 'wordmark': None}
+    out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None, 'icon': None, 'favicon': None, 'wordmark': None, 'accent': None}
     if preset:
         p = PRESETS[preset]
-        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()})
+        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'))
     return out
 
 
@@ -342,8 +345,9 @@ def panel_access_set(data: AccessData, request: Request):
     if not user:
         raise HTTPException(401, 'Inicia sessão para continuar.')
     if not data.tunnel_only:
-        if not data.password or not hmac.compare_digest(store.password_hash(data.password, user['salt']), user['password']):
+        if not data.password:
             raise HTTPException(403, 'Palavra-passe incorreta. É necessária para permitir o acesso direto pela rede.')
+        accounts.confirm_identity(user, data.password)
     store.set_setting('panel:access', {'tunnel_only': data.tunnel_only})
     core._access_cache['at'] = 0
     store.audit('panel.access', 'túnel SSH obrigatório' if data.tunnel_only else 'acesso direto permitido', actor=user['username'])

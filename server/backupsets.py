@@ -222,9 +222,14 @@ def friendly(text):
     return (text or '').strip()[-900:]
 
 
+NETWORK_ERRORS = ('connection reset', 'i/o timeout', 'no such host', 'network is unreachable', 'client.timeout', 'context deadline exceeded', 'tls handshake', 'temporary failure')
+RETRY_WAIT = 20
+
+
 def restic(dest, *args, timeout=3600, on_line=None, fast=False):
     command = ['restic', *(speed_options(dest) if fast else []), *args]
-    for attempt in range(3):
+    network_tries = 0
+    for attempt in range(5):
         code, out, err = execute(scoped(command), environment(dest), timeout, on_line=on_line) if on_line else execute(scoped(command), environment(dest), timeout)
         text = (err or out).lower()
         if code and ('transient scope' in text or 'failed to connect to bus' in text) and _scope['ok']:
@@ -232,6 +237,10 @@ def restic(dest, *args, timeout=3600, on_line=None, fast=False):
             continue
         if code and fast and command[1] != args[0] and any(w in text for w in ('unknown flag', 'unknown option', 'unknown shorthand', 'unknown extended option')):
             command = ['restic', *args]             # esta versão não conhece as opções de velocidade
+            continue
+        if code not in (0, 3) and dest.get('kind') != 'local' and network_tries < 2 and any(w in text for w in NETWORK_ERRORS):
+            network_tries += 1                      # a nuvem demorou a responder (ligação lenta): espera e repete, em vez de falhar a cópia
+            time.sleep(RETRY_WAIT)
             continue
         break
     # 3 = cópia criada, mas algum ficheiro não pôde ser lido
@@ -339,7 +348,13 @@ def _safe_name(value):
 def dump_databases(folder, log):
     """Nomes estáveis e SQL sem compressão (o restic só guarda as linhas que mudaram). Vários dumps ao mesmo tempo."""
     folder.mkdir(parents=True, exist_ok=True)
-    rows = [d for d in (system.databases() if system.LINUX else []) if backups.NAME.fullmatch(d.get('name', ''))]
+    listed = system.databases() if system.LINUX else []
+    rows = [d for d in listed if backups.NAME.fullmatch(d.get('name', ''))]
+    # um motor que não respondeu não pode passar por «0 bases copiadas»: a cópia tem de terminar com erro
+    unreachable = [f"{d['engine']}{' (' + str(d['instance']) + ')' if d.get('instance') else ''}" for d in listed if d.get('error')]
+    for d in listed:
+        if d.get('error'):
+            log(f"✗ {d['engine']}: não foi possível listar as bases de dados: {friendly(str(d['error']))}")
 
     def one(d):
         name = d['name']
@@ -358,7 +373,7 @@ def dump_databases(folder, log):
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(one, rows))
     made = [m for m, _ in results if m]
-    failed = [f for _, f in results if f]
+    failed = [f for _, f in results if f] + unreachable
     log(f'Bases de dados copiadas: {len(made)}' + (f' · falharam: {", ".join(failed)}' if failed else ''))
     return made, failed
 
@@ -1183,10 +1198,9 @@ class KeyIn(BaseModel):
 def _confirm_password(request, password):
     from . import accounts
     user = accounts.current_user(request)
-    if not secrets.compare_digest(store.password_hash(password, user['salt']), user['password']):
-        raise HTTPException(403, 'Palavra-passe incorreta.')
     if (user.get('role') or 'admin') != 'admin':
         raise HTTPException(403, 'Esta ação exige uma conta de administrador.')
+    accounts.confirm_identity(user, password)
 
 
 @router.post('/key')

@@ -12,7 +12,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 PREFIX = 'enc:v1:'
 # Chaves de `settings` cujo valor é segredo. O prefixo cobre famílias como cf:token:<domínio>.
-SECRET_KEYS = ('github:oauth_client_secret', 'cloudflare_token', 'alerts:smtp_password', 'alerts:telegram_token', 'backup:remote_secret', 'backup:key', 'npm:password')
+SECRET_KEYS = ('github:oauth_client_secret', 'cloudflare_token', 'alerts:smtp_password', 'alerts:telegram_token', 'backup:remote_secret', 'backup:key', 'npm:password', 'heartbeat:key', 'heartbeat:url')
 SECRET_PREFIXES = ('cf:token:', 'git:token:', 'hook:')
 
 _fernet = None

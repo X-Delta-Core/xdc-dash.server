@@ -47,10 +47,7 @@ def _admin(request: Request):
 
 
 def _confirm(user, password, otp=''):
-    if not password or not hmac.compare_digest(store.password_hash(password, user['salt']), user['password']):
-        raise HTTPException(403, 'Palavra-passe incorreta.')
-    if user.get('totp_enabled') and not accounts.verify_second_factor(user, otp):
-        raise HTTPException(403, 'Código de verificação incorreto.')
+    accounts.confirm_identity(user, password, otp or '')
 
 
 def login_users():
@@ -155,8 +152,21 @@ def _reap():
         now = time.time()
         with _lock:
             stale = [t for t in SESSIONS.values() if now - t.last_input > IDLE_SECONDS or (not t.alive and now - t.last_seen > 120)]
+            open_ = [t for t in SESSIONS.values() if t not in stale]
         for t in stale:
             _drop(t.id, 'inatividade' if t.alive else 'terminada')
+        # uma consola aberta só vive enquanto a sessão de quem a abriu: logout, palavra-passe mudada ou sessão terminada fecham-na
+        for t in orphans(open_, now):
+            _drop(t.id, 'sessão terminada')
+
+
+def orphans(terminals, now=None):
+    now = now or time.time()
+    try:
+        alive = {r['token'] for r in store.query('SELECT token FROM sessions WHERE expires>?', (now,))}
+    except Exception:
+        return []
+    return [t for t in terminals if t.owner not in alive]
 
 
 def _drop(session_id, reason=''):

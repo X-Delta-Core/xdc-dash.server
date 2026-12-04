@@ -101,7 +101,7 @@ const BrandText = {
     if (!BrandText.name || typeof s !== 'string' || !s.includes('XDC') || /XDC/i.test(BrandText.name)) return s;
     return s.replace(/(?<![\w./_-])XDC Control(?![\w./_-])/g, () => BrandText.name).replace(/(?<![\w./_@-])XDC(?![\w./_@-])/g, () => BrandText.name);
   },
-  node(n) { const p = n.parentElement; if (!p || p.closest(I18N_KEEP + ',title,[data-brand-name]')) return; const v = n.nodeValue; if (v.includes('XDC')) { const f = BrandText.fix(v); if (f !== v) n.nodeValue = f; } },
+  node(n) { const p = n.parentElement; if (!p || p.closest(I18N_KEEP + ',title,[data-brand-name],[data-brand-keep]')) return; const v = n.nodeValue; if (v.includes('XDC')) { const f = BrandText.fix(v); if (f !== v) n.nodeValue = f; } },
   walk(root) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) BrandText.node(n); },
   on(name) {
     // um nome que ainda contém «XDC» (ex.: «XDC SERVER») não se substitui: cada troca voltava a conter «XDC» e o observador repetia-a sem parar, a travar a página
@@ -127,7 +127,7 @@ const Brand = {
   /** Ícone da marca: o logótipo carregado, o da marca pronta ou o X original. */
   mark(d = Brand.data) { const src = d.logo || d.icon; return src ? `<img src="${esc(src)}" alt="" class="${d.logo ? '' : 'x-mark tl-mark'}">` : XMARK; },
   apply() {
-    const d = Brand.data, wm = d.wordmark, own = d.subtitle === 'X DELTA CORE';
+    const d = Brand.data, wm = d.wordmark, own = d.subtitle === 'X DELTA CORE' || d.preset === 'xdeltacore';
     $$('[data-brand-name]').forEach(el => el.innerHTML = Brand.markup(d.name));
     $$('[data-brand-sub]').forEach(el => { el.textContent = d.subtitle || ''; el.hidden = !d.subtitle; });
     $$('[data-brand-logo]').forEach(el => { el.innerHTML = Brand.mark(d); el.classList.toggle('has-img', !!(d.logo || d.icon)); });
@@ -137,8 +137,39 @@ const Brand = {
     // só a marca original liga ao site do autor
     $$('.auth-logo, .brand .brand-site').forEach(a => { if (own) a.setAttribute('href', 'https://xdeltacore.com'); else a.removeAttribute('href'); });
     $$('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => { const png = !!d.favicon; l.setAttribute('href', png ? (l.rel === 'icon' ? d.favicon : d.icon) : '/assets/favicon.svg'); if (l.rel === 'icon') l.setAttribute('type', png ? 'image/png' : 'image/svg+xml'); });
+    // paleta da marca pronta (CSS em xdc.css); a cor personalizada do utilizador continua a mandar
+    document.documentElement.dataset.brand = d.preset || '';
     BrandText.on(d.name);
     document.title = App.page && Pages[App.page] ? `${Pages[App.page].title} · ${d.name}` : d.name;
+  },
+};
+
+/** Marcas prontas lado a lado, cada uma com a pré-visualização do painel, do ecrã de entrada e do monitor. A XDC Control é a padrão. */
+const BRAND_CARDS = [
+  { id: '', key: 'xdc', name: 'XDC Control', sub: 'X DELTA CORE', about: 'A marca original do painel: azul, com o X da X Delta Core.', icon: null, wm: null },
+  { id: 'xdeltacore', key: 'xdeltacore', name: 'X Delta Core', sub: '', about: 'Preto, branco e dourado, como em xdeltacore.com. Ícone X e logótipo XDC.', icon: '/assets/brand/xdc-icon.png', wm: '/assets/brand/xdeltacore-dark.png' },
+  { id: 'techlab', key: 'techlab', name: 'TechLab', sub: '', about: 'Ícone TL e logótipo TechLab em fundo escuro.', icon: '/assets/brand/tl-icon.png', wm: '/assets/brand/techlab-dark.png' },
+];
+const BrandGallery = {
+  brand(c, wm = true) {
+    const ico = `<span class="bp-ico">${c.icon ? `<img src="${esc(c.icon)}" alt="">` : XMARK}</span>`;
+    return `<span class="bp-brand">${ico}${wm && c.wm ? `<img class="bp-wm" src="${esc(c.wm)}" alt="">` : `<span class="bp-txt">${Brand.markup(c.name)}</span>`}</span>`;
+  },
+  preview(c) {
+    return `<div class="bp" aria-hidden="true"><div class="bp-app"><div class="bp-top"><i></i><i></i><i></i><b></b></div><div class="bp-side">${BrandGallery.brand(c)}<span class="bp-nav on"></span><span class="bp-nav"></span><span class="bp-nav"></span><span class="bp-nav"></span></div><div class="bp-main"><span></span><span></span><span></span></div><em class="bp-label">Painel</em></div>`
+      + `<div class="bp-login">${c.wm ? `<img class="bp-wm" src="${esc(c.wm)}" alt="">` : BrandGallery.brand(c)}<span class="bp-field"></span><span class="bp-btn"></span><em class="bp-label">Entrada</em></div>`
+      + `<div class="bp-screen">${BrandGallery.brand(c, false)}<span class="bp-bars"><i></i><i></i><i></i><i></i><i></i><i></i></span><em class="bp-label">Monitor</em></div></div>`;
+  },
+  html(b) {
+    const custom = !b.preset && (b.logo || b.name !== 'XDC Control' || b.subtitle !== 'X DELTA CORE');
+    const cards = BRAND_CARDS.map(c => {
+      const on = !custom && (b.preset || '') === c.id;
+      return `<article class="brand-card ${on ? 'on' : ''}" data-bc="${c.key}"><header><span class="bp-ico">${c.icon ? `<img src="${esc(c.icon)}" alt="">` : XMARK}</span><strong>${esc(c.name)}</strong>${c.id ? '' : badge('info', 'Padrão')}${on ? badge('ok', 'Em uso') : ''}</header>${BrandGallery.preview(c)}`
+        + `<footer><small>${esc(c.about)}</small>${on ? `<button type="button" class="button sm" disabled>${icon('check')}Aplicada</button>` : H.btn('Aplicar', 'brand-preset', 'sparkles', 'sm primary', `data-preset="${c.id}"`)}</footer></article>`;
+    }).join('');
+    return `<section class="set-section" data-brand-keep><h3>Marcas prontas</h3><div class="panel set-card"><div class="brand-gallery">${cards}</div>`
+      + `<div class="set-foot">${custom ? '<span class="muted">Estás a usar uma marca personalizada.</span>' : ''}${b.preset || custom ? H.btn('Repor padrão (XDC Control)', 'brand-preset', 'refresh', 'sm', 'data-preset=""') : ''}</div></div>`
+      + '<p class="set-note">Cada marca muda o ícone, o logótipo (claro e escuro), o nome, o favicon, o título da página, o ecrã de entrada, o ecrã do monitor, o assunto dos alertas e o nome no autenticador de dois passos. A X Delta Core muda também a cor de acento para dourado. O rodapé mantém sempre «© 2026 X DELTA CORE».</p></section>';
   },
 };
 
@@ -214,9 +245,9 @@ const SettingsTabs = {
         setRow('Efeitos visuais', 'Em «Leve» o painel desliga animações e desfoques: ideal para computadores antigos ou acesso remoto lento.', seg([['auto', 'Automático'], ['full', 'Completos'], ['lite', 'Leve']], XdcTheme.effects(), 'fx', 'v')),
         setRow('Animações de gráficos e transições', '', `<span class="set-value">${reduced ? 'Reduzidas (definição do sistema)' : 'Segue os efeitos visuais'}</span>`),
       ])
+      + BrandGallery.html(b)
       + setCard('Marca do painel', [
         `<div class="set-block brand-editor"><div class="brand-preview"><span class="brand-x ${b.logo || b.icon ? 'has-img' : ''}">${Brand.mark(b)}</span>${b.wordmark ? `<span class="brand-name"><img class="tl-wordmark tl-wm-dark" src="${esc(b.wordmark.dark)}" alt="${esc(b.name)}"><img class="tl-wordmark tl-wm-light" src="${esc(b.wordmark.light)}" alt="${esc(b.name)}"></span>` : `<span class="brand-name"><b>${Brand.markup(b.name)}</b><small>${esc(b.subtitle || '')}</small></span>`}</div></div>`,
-        setRow('Marca pronta', 'Aplica de uma vez o ícone, o logótipo completo (claro e escuro), o nome e o subtítulo. Podes ajustar tudo depois.', `<div class="row wrap">${H.btn('Aplicar a marca TechLab', 'brand-preset', 'sparkles', b.preset === 'techlab' ? '' : 'primary', 'data-preset="techlab"')}${b.preset || b.logo || b.name !== 'XDC Control' || b.subtitle !== 'X DELTA CORE' ? H.btn('Voltar à marca original', 'brand-preset', 'refresh', '', 'data-preset=""') : ''}</div>`),
         setRow('Nome (barra lateral)', 'A primeira palavra fica a negrito, o resto na cor de acento. Substitui também o nome original nos textos do painel.', `<form id="brand-form"><input name="name" maxlength="28" required aria-label="Nome (barra lateral)" value="${esc(b.name)}"></form>`),
         setRow('Subtítulo', 'Texto pequeno por baixo do nome. Deixa vazio para não mostrar nenhum.', `<input form="brand-form" name="subtitle" maxlength="32" aria-label="Subtítulo" placeholder="sem subtítulo" value="${esc(b.subtitle || '')}">`),
         setRow('Logótipo', 'PNG, SVG, WebP ou JPEG até 256 KB · quadrado, fundo transparente.', `<label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo-file" hidden></label>${b.logo ? H.btn('Repor o símbolo original', 'logo-remove', 'refresh') : ''}`),
@@ -459,7 +490,7 @@ Object.assign(ACTIONS, {
   'screen-repair': () => operation({ title: 'Instalar ou reparar o ecrã gráfico', icon: 'download', confirmLabel: 'Instalar', message: 'Instala o Chromium e o cage (se faltarem), atualiza o serviço do ecrã e reinicia-o. O monitor pode piscar uns segundos.', request: () => post('/screen/repair') }),
   'screen-reset': async () => { try { await post('/screen', {}); UI.toast('Predefinições repostas.', { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); } },
   'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim(), subtitle: (f.elements.subtitle?.value ?? $('[name=subtitle]')?.value ?? '').trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
-  'brand-preset': async el => { Brand.data = await post('/branding/preset', { preset: el.dataset.preset || '' }); Brand.apply(); UI.toast(el.dataset.preset ? 'Marca aplicada.' : 'Marca original reposta.', { type: 'success' }); App.rerender(); },
+  'brand-preset': async el => { Brand.data = await post('/branding/preset', { preset: el.dataset.preset || '' }); Brand.apply(); UI.toast(el.dataset.preset ? `Marca ${Brand.data.name} aplicada.` : 'Marca padrão (XDC Control) reposta.', { type: 'success' }); App.rerender(); },
   'brand-reset': async () => { Brand.data = await post('/branding/preset', { preset: '' }); Brand.apply(); App.rerender(); },
   'logo-remove': async () => { Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo reposto.', { type: 'success' }); App.rerender(); },
   'password-save': async () => {

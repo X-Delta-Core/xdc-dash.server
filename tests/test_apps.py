@@ -81,6 +81,51 @@ class PublishTests(unittest.TestCase):
         self.assertIn('try_files $uri $uri/ /index.html;', deploy.nginx_text(site))
         self.assertIn('=404', deploy.nginx_text(config(runtime='static')))
 
+    def test_a_build_folder_committed_to_git_is_never_published(self):
+        release = self.folder({'package.json': package({'vite': '8'}), 'build/index.html': '<p>antigo'})
+        (release / deploy.CHECKOUT_STAMP).write_text('x')          # o checkout acabou depois do build/ do repositório
+        import os, time
+        old = time.time() - 60
+        os.utime(release / 'build' / 'index.html', (old, old))
+        self.assertIsNone(deploy.find_build_output(release, 'dist'))
+        (release / 'dist').mkdir()
+        (release / 'dist' / 'index.html').write_text('<p>novo')
+        self.assertEqual(deploy.find_build_output(release, 'dist'), 'dist')
+
+    def test_api_stays_internal_and_the_site_serves_it_under_a_path(self):
+        api = deploy.validate(config(id='xdc-api', runtime='node', port=4100, access='internal', domain='api.exemplo.pt'))
+        self.assertEqual((api['domain'], api['ip_port']), ('', None))               # sem nome nem porta pública
+        with self.assertRaises(ValueError):
+            deploy.validate(config(runtime='static', access='internal'))            # estático não tem processo
+        site = deploy.validate(config(id='xdc-main', runtime='node', port=4000, domain='exemplo.pt', routes=[{'path': '/api/', 'site': 'xdc-api'}]))
+        self.assertEqual(site['routes'], [{'path': '/api', 'site': 'xdc-api'}])
+        for bad in ([{'path': '/../x', 'site': 'xdc-api'}], [{'path': '/api', 'site': 'xdc-main'}], [{'path': '/api', 'site': 'X'}]):
+            with self.assertRaises(ValueError):
+                deploy.validate(config(id='xdc-main', runtime='node', port=4000, domain='exemplo.pt', routes=bad))
+        with patch.object(deploy.store, 'site', lambda sid: {**api, 'deployed_at': 1} if sid == 'xdc-api' else None):
+            text = deploy.nginx_text(site)
+        self.assertIn('location ^~ /api/ {', text)
+        self.assertIn('proxy_pass http://127.0.0.1:4100;', text)
+        self.assertIn('proxy_set_header X-Forwarded-For $remote_addr;', text)    # um só salto: o IP não se falsifica
+        self.assertLess(text.index('location ^~ /api/'), text.index('location / {'))
+        with patch.object(deploy.store, 'site', lambda sid: None):
+            self.assertIn('return 503;', deploy.nginx_text(site))                   # API apagada ou por publicar: 503, nunca o site
+        called = []
+        with patch.object(deploy, 'drop_vhost', lambda s: called.append(s['id'])), patch.object(deploy, 'ensure_nginx_base', lambda: called.append('base')):
+            deploy.publish_nginx(api)
+        self.assertEqual(called, ['xdc-api'])                                       # um projeto interno não ganha vhost
+
+    def test_site_vhosts_hide_dotfiles_but_not_well_known_and_only_upgrade_when_asked(self):
+        text = deploy.nginx_text(config(runtime='node', port=4000))
+        self.assertIn('location ~ /\.(?!well-known/) { deny all; }', text)
+        self.assertIn('Connection $xdc_connection_upgrade', text)
+        self.assertNotIn('Connection "upgrade"', text)
+        self.assertIn('server_tokens off;', text)
+        static = deploy.nginx_text(config(runtime='static', build='npm'))
+        self.assertIn('add_header X-Content-Type-Options nosniff always;', static)
+        self.assertIn('location ^~ /assets/', static)
+        self.assertIn('return 444;', deploy.DEFAULT_VHOST_TEXT)
+
     def test_compose_is_generated_for_a_dockerfile_and_publishes_only_locally(self):
         release = self.folder({'Dockerfile': 'FROM node\nEXPOSE 3000\nEXPOSE 8080\n'})
         site = config(runtime='docker', port=4100)

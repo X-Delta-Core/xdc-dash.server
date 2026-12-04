@@ -23,7 +23,8 @@ NAME = re.compile(r'[a-z0-9][a-z0-9_.-]{1,62}')
 IMAGE = re.compile(r'[a-z0-9][a-z0-9._/-]{0,200}(?::[A-Za-z0-9._-]{1,128})?(?:@sha256:[a-f0-9]{64})?')
 PORT = re.compile(r'(?:(?P<host>\d{1,3}(?:\.\d{1,3}){3}):)?(?P<out>\d{1,5}):(?P<in>\d{1,5})(?:/(?:tcp|udp))?')
 ENV_KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,79}')
-BLOCKED_MOUNTS = ('/var/run/docker.sock', '/run/docker.sock', '/etc', '/root', '/proc', '/sys', '/boot', '/dev')
+# /run tem o socket do Docker e de outros serviços; as pastas do painel têm a base de dados e a chave dos segredos.
+BLOCKED_MOUNTS = ('/run', '/var/run', '/etc', '/root', '/proc', '/sys', '/boot', '/dev', '/var/lib/docker', '/var/lib/xdc-panel', '/opt/xdc-panel')
 
 
 def _core():
@@ -41,7 +42,8 @@ def _bad_mount(source):
     if not source.startswith('/'):
         return False  # volume nomeado
     norm = posixpath.normpath(source)
-    return norm == '/' or any(norm == b or norm.startswith(b + '/') for b in BLOCKED_MOUNTS)
+    # bloqueia a pasta, o que está dentro dela e também as pastas acima (montar /var dava acesso a /var/lib/xdc-panel)
+    return norm == '/' or any(norm == b or norm.startswith(b + '/') or b.startswith(norm + '/') for b in BLOCKED_MOUNTS)
 
 
 # ---------------------------------------------------------------- criar container
