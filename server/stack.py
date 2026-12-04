@@ -249,10 +249,17 @@ def build(site, release: Path, user, log, run):
                 raise RuntimeError(f"A pasta publicada «{component['output']}» não tem index.html: confirma a pasta de saída do build.")
         elif kind == 'dotnet':
             project = find_project(directory, component.get('project'))
-            runtimes.ensure_dotnet(log, project.read_text(errors='replace'))
+            text = project.read_text(errors='replace')
+            runtimes.ensure_dotnet(log, text)
             target = release / '.xdc' / component['id']
+            prefix = []
+            if SPA_HOST.search(text):
+                # o .csproj corre «npm ci && npm run build»: o Node certo para o frontend tem de estar no PATH do dotnet
+                spa = next((p for p in (project.parent, *project.parents) if (p / 'package.json').is_file() and release in (p, *p.parents)), release)
+                found = runtimes.ensure_node(log, node_spec(spa))
+                prefix = ['env', f'PATH={found + ":" if found else ""}/usr/local/bin:/usr/bin:/bin']
             log(f'dotnet publish {project.name} (Release)…')
-            log(run(user, ['dotnet', 'publish', str(project), '-c', 'Release', '-o', str(target), '--nologo'], cwd=directory, timeout=1800,
+            log(run(user, [*prefix, 'dotnet', 'publish', str(project), '-c', 'Release', '-o', str(target), '--nologo'], cwd=directory, timeout=1800,
                     env={'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1'}))
             entry_assembly(target, project.stem)
         else:
@@ -350,14 +357,22 @@ def _proxy(port, suffix=''):
 '''
 
 
+def static_root(site, base: Path):
+    """Pasta publicada pelo componente estático de uma aplicação completa (None se não houver).
+    É o `root` do server: o Nginx só aceita um por bloco, por isso não se repete dentro das locations."""
+    for c in site.get('components') or []:
+        if c['kind'] == 'static':
+            parts = [p for p in (c['dir'], c['output']) if p != '.']
+            return '/'.join([f'{base.as_posix()}/current', *parts])
+    return None
+
+
 def locations(site, base: Path):
-    """Blocos `location` (e `root`) de uma aplicação completa."""
+    """Blocos `location` de uma aplicação completa (o `root` vem de static_root)."""
     out = []
     for c in sorted(site['components'], key=lambda c: -len(c['path'])):
         if c['kind'] == 'static':
-            parts = [p for p in (c['dir'], c['output']) if p != '.']
-            root = '/'.join([f'{base.as_posix()}/current', *parts])
-            out.append(f'root "{root}";\n    index index.html;\n    location / {{ try_files $uri $uri/ /index.html; }}')
+            out.append('location / { try_files $uri $uri/ /index.html; }')
         elif c['path'] == '/':
             out.append(f"location / {{\n{_proxy(c['port'])}    }}")
         else:
@@ -433,6 +448,9 @@ def compose_for_dockerfile(inner, env_file=None):
             f'    ports:\n      - "127.0.0.1:${{PORT}}:{inner}"\n    environment:\n      PORT: "{inner}"\n{environment}')
 
 
+SPA_HOST = re.compile(r'<SpaRoot>|npm(?:\.cmd)?\s+(?:ci|install|run\s+build)')
+
+
 def analyze(paths, read):
     """Procura uma aplicação .NET, um par frontend + backend ou um projeto que viva numa subpasta.
     `paths`: todos os ficheiros; `read(path)`: texto. Devolve um candidato «app» ou None."""
@@ -481,6 +499,21 @@ def analyze(paths, read):
         check('start' in server['scripts'], f'{prefix}package.json tem o script «start»')
         return {'id': 'api', 'kind': 'node', 'dir': server['dir'], 'path': path, 'port': 3001, 'build': 'build' in server['scripts'], 'health': '/'}
 
+    # Projeto ASP.NET que compila e serve o próprio frontend (SpaRoot / «npm run build» no .csproj): é o servidor do site,
+    # não uma API. Fica em «/» como componente «web»; o /api, se existir, vem de outro projeto pelos Caminhos.
+    site_host = next((p for p in web_projects if SPA_HOST.search(read(p) or '')), None) if has_front else None
+    if site_host:
+        directory = folder_of(site_host)
+        prefix = '' if directory == '.' else directory + '/'
+        components.append({'id': 'web', 'kind': 'dotnet', 'dir': directory, 'project': site_host.rsplit('/', 1)[-1], 'path': '/', 'port': 5000, 'health': '/'})
+        check(True, f'Projeto ASP.NET que serve o frontend: {site_host}')
+        check(prefix + 'Program.cs' in names, f'{prefix}Program.cs (arranque)')
+        check(any(lock in names for lock in ('package-lock.json', 'pnpm-lock.yaml', 'yarn.lock')) or len(frontends) > 0, 'frontend com ficheiro de bloqueio de dependências')
+        notes.append('O ASP.NET compila o frontend no «dotnet publish» e serve o site em /. Não é uma API: se o site usa /api, liga-o à API noutro projeto em Caminhos.')
+        label = 'Site servido por ASP.NET (frontend incluído)'
+        return {'id': 'app', 'label': label, 'framework': 'Aplicação completa', 'runtime': 'app', 'build': 'none', 'public_dir': '.', 'start_command': '',
+                'compose_file': 'docker-compose.yml', 'confidence': 97, 'reason': 'Projeto ASP.NET que publica o frontend', 'notes': notes, 'checks': checks,
+                'components': components}
     if has_front:
         front = frontends[0]
         prefix = '' if front['dir'] == '.' else front['dir'] + '/'

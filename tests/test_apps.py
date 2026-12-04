@@ -58,6 +58,26 @@ class DetectionTests(unittest.TestCase):
         self.assertIn('main:app', found['components'][1]['start_command'])
         stack.validate(found['components'], deploy.START_COMMAND)
 
+    def test_aspnet_that_serves_the_react_site_is_the_site_not_an_api(self):
+        csproj = ('<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><SpaRoot>../..</SpaRoot></PropertyGroup>'
+                  '<Exec Command="npm ci &amp;&amp; npm run build" /></Project>')
+        files = {'package.json': package({'vite': '8'}), 'package-lock.json': '{}', 'server/src/Xdc.Web/Xdc.Web.csproj': csproj,
+                 'server/src/Xdc.Web/Program.cs': ''}
+        found = stack.analyze(list(files), files.get)
+        self.assertEqual([(c['id'], c['kind'], c['path']) for c in found['components']], [('web', 'dotnet', '/')])
+        self.assertNotIn('/api', ' '.join(c['path'] for c in found['components']))
+        stack.validate(found['components'], deploy.START_COMMAND)
+        # um ASP.NET que não publica o frontend continua a ser a API em /api
+        files['server/src/Xdc.Web/Xdc.Web.csproj'] = '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>'
+        found = stack.analyze(list(files), files.get)
+        self.assertEqual([(c['id'], c['path']) for c in found['components']], [('web', '/'), ('api', '/api')])
+
+    def test_icu_package_picks_the_newest_debian_version(self):
+        listing = 'libicu72 - International Components for Unicode\nlibicu76 - International Components for Unicode\n'
+        with patch.object(system, 'run', lambda *a, **k: listing):
+            self.assertEqual(runtimes.icu_package('apt-get'), 'libicu76')
+        self.assertEqual(runtimes.icu_package('dnf'), 'libicu')
+
 
 class PublishTests(unittest.TestCase):
     @classmethod
