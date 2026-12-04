@@ -189,7 +189,7 @@ def screen_get():
     """Opções do ecrã do monitor e se o serviço dele está a responder."""
     device = screen.screen_status()
     return {'config': screen.screen_config(), 'defaults': screen.DEFAULT_CONFIG, 'themes': list(screen.KIOSK_THEMES), 'views': list(screen.KIOSK_VIEWS),
-            'online': _screen_online(), 'port': screen.KIOSK_PORT, 'theme_locked': bool(os.environ.get('XDC_SCREEN_THEME')), 'traffic_configured': bool(os.environ.get('XDC_SCREEN_TRAFFIC')), 'device': device, 'needs_repair': screen.needs_repair(device)}
+            'online': _screen_online(), 'port': screen.KIOSK_PORT, 'theme_locked': bool(os.environ.get('XDC_SCREEN_THEME')), 'traffic_configured': True, 'traffic_source': 'file' if os.environ.get('XDC_SCREEN_TRAFFIC') else 'nginx','device': device, 'needs_repair': screen.needs_repair(device)}
 
 
 @router.post('/screen/repair')
@@ -208,7 +208,7 @@ def screen_set(data: ScreenIn):
         raise HTTPException(400, 'Idioma desconhecido.')
     if data.theme not in screen.KIOSK_THEMES:
         raise HTTPException(400, 'Tema desconhecido.')
-    config = screen.clean_config(data.model_dump())
+    config = screen.clean_config({**data.model_dump(), 'views_version': screen.VIEWS_VERSION})   # escolha feita agora: respeitar tal e qual
     store.set_setting('screen', config)
     store.audit('screen.updated', ','.join(config['views']))
     return screen_get()

@@ -556,8 +556,25 @@ def _site(site_id):
     return site
 
 
+NGINX_LOGS = Path(os.environ.get('XDC_NGINX_LOGS', '/var/log/nginx'))
+
+
+def access_logs(site_id):
+    """Os registos de acesso de um projeto: o do próprio site e o de cada subdomínio ligado a ele. As visitas feitas por um
+    subdomínio (ex.: loja.exemplo.pt pelo Cloudflare Tunnel) ficam em xdc-sub-<nome>.access.log e antes não eram contadas."""
+    names = [f'xdc-{site_id}']
+    try:
+        from . import zones
+        names += [f"xdc-sub-{d['name']}" for d in zones.subdomains() if d.get('site') == site_id]
+    except Exception:
+        pass
+    return [NGINX_LOGS / f'{n}.access.log' for n in dict.fromkeys(names)]
+
+
 def analytics(site_id, hours):
-    lines = _tail(f'/var/log/nginx/xdc-{site_id}.access.log.1', 15_000_000) + _tail(f'/var/log/nginx/xdc-{site_id}.access.log')
+    lines = []
+    for log in access_logs(site_id):
+        lines += _tail(f'{log}.1', 15_000_000) + _tail(str(log))
     since = time.time() - hours * 3600
     buckets = 24
     step = hours * 3600 / buckets
@@ -601,7 +618,17 @@ def analytics(site_id, hours):
             'error_rate': round(errors / requests * 100, 2) if requests else 0,
             'series': [{'t': since + i * step, 'views': s['views'], 'visitors': len(s['visitors'])} for i, s in enumerate(series)],
             'pages': pages.most_common(8), 'referrers': refs.most_common(6), 'status': dict(status), 'devices': devices.most_common(), 'browsers': browsers.most_common(5),
-            'source': f'/var/log/nginx/xdc-{site_id}.access.log', 'privacy': 'Sem cookies; visitantes contados por rede /24 + navegador, por dia.'}
+            'source': ', '.join(str(p) for p in access_logs(site_id)), 'privacy': 'Sem cookies; visitantes contados por rede /24 + navegador, por dia.'}
+
+
+@router.get('/visits')
+def visits():
+    """Visitas das últimas 24 h a todos os sites deste servidor (registos do Nginx), para a Visão geral. As mesmas contas do ecrã do monitor."""
+    from . import screen
+    if not system.LINUX:
+        return {'available': False, 'totals': {'visitors': 0, 'pages': 0, 'requests': 0}, 'series': [], 'top_sites': []}
+    data = cached('visits', 120, screen.builtin_traffic)
+    return {k: data.get(k) for k in ('available', 'generated', 'totals', 'series', 'top_sites')}
 
 
 @router.get('/sites/{site_id}/analytics')
@@ -1228,6 +1255,27 @@ def notifications():
             add('warning', 'Sem cópias de segurança automáticas', 'Se o disco avariar, perdes os dados. Configura um destino em poucos minutos.', '#settings/backups', 'backup')
     if system.LINUX and system.host_extra().get('reboot_required'):
         add('warning', 'Reinício do servidor pendente', 'Foram instaladas atualizações que exigem reiniciar o sistema.', '#server/sistema', 'reboot')
+    out.extend(advice())
+    return out
+
+
+def advice():
+    """Verificação de boas práticas: o que falta para o servidor estar gerido como deve ser. São conselhos (nível «info»): aparecem nas
+    notificações mas não contam como alertas, não vão por email nem para o ecrã do monitor."""
+    out = []
+    add = lambda title, detail, href: out.append({'id': hashlib.sha1(('advice' + title).encode()).hexdigest()[:10], 'level': 'info', 'title': title, 'detail': detail, 'href': href, 'kind': 'advice'})
+    try:
+        admins = store.query("SELECT username, totp_enabled FROM users WHERE role='admin' OR role IS NULL")
+        if any(not u.get('totp_enabled') for u in admins):
+            add('Administrador sem verificação em dois passos', 'Quem souber a palavra-passe entra e abre um terminal como root. Ativa o segundo passo (aplicação de códigos) na conta de cada administrador.', '#settings/utilizadores')
+        from . import alerts, apis, ops
+        cfg = alerts.config()
+        if not cfg.get('enabled') or not (cfg.get('email', {}).get('enabled') or cfg.get('telegram', {}).get('enabled')):
+            add('Alertas por email ou Telegram desligados', 'Se um serviço falhar, o disco encher ou um site cair, ninguém é avisado. Liga um canal em poucos minutos.', '#settings/alertas')
+        if (store.sites() or apis.all_apis()) and not any(m.get('enabled') for m in ops.monitors()):
+            add('Sites sem monitor de disponibilidade', 'O painel pode verificar os teus sites de minuto a minuto e avisar quando deixam de responder.', '#server/uptime')
+    except Exception:       # um conselho nunca pode impedir as notificações de aparecer
+        pass
     return out
 
 

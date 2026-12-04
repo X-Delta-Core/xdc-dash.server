@@ -510,7 +510,7 @@ class KioskTests(unittest.TestCase):
         c = screen.clean_config({'theme': 'neon', 'lang': 'xx', 'views': ['nope'], 'rotate': 9999, 'page': 'abc', 'margin': -3, 'dim_from': '99:99', 'dim_level': 1})
         self.assertEqual((c['theme'], c['lang'], c['views'], c['rotate'], c['page'], c['margin'], c['dim_from'], c['dim_level']), ('azul', '', ['main'], 120, 5, 0, '22:00', 20))
         self.assertEqual(screen.clean_config(None), screen.DEFAULT_CONFIG)
-        self.assertEqual(screen.clean_config({'views': ['details', 'main']})['views'], ['main', 'details'])    # sempre pela ordem das vistas
+        self.assertEqual(screen.clean_config({'views': ['details', 'main'], 'views_version': screen.VIEWS_VERSION})['views'], ['main', 'details'])    # sempre pela ordem das vistas
 
     def test_each_part_refreshes_on_its_own_and_a_failure_only_ages_it(self):
         collector = screen.Collector()

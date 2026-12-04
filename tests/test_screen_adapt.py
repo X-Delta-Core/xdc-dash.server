@@ -152,20 +152,52 @@ class SensorsAndTraffic(unittest.TestCase):
         self.assertEqual((got['events']['firewall'], got['banned_now'], got['mail_queue'], got['disk_health']['pending']), (16, 1, 0, 8))
         self.assertTrue(got['nas']['mounted'])
 
-class ThirdPageIsOptional(unittest.TestCase):
-    def test_default_screen_has_two_pages_and_page_three_needs_the_traffic_file(self):
-        self.assertEqual(screen.DEFAULT_CONFIG['views'], ['main', 'details'])
-        self.assertEqual(screen.clean_config({'views': ['main', 'details', 'traffic']})['views'], ['main', 'details', 'traffic'])    # pode ser escolhida
+class ThreePages(unittest.TestCase):
+    def test_default_screen_has_three_pages_even_without_the_traffic_file(self):
+        self.assertEqual(screen.DEFAULT_CONFIG['views'], ['main', 'details', 'traffic'])
         class Fake:
             def view(self):
-                return {'lang': 'pt', 'hostname': 'x', 'metric': {'cpu': 1.0}, 'traffic': None}, {'cpu': [1], 'mem': [], 'rx': [], 'tx': []}
-        with patch.object(screen, 'screen_config', lambda: {**screen.DEFAULT_CONFIG, 'views': ['main', 'details', 'traffic']}), patch.object(screen, 'current_brand', lambda: {}):
-            self.assertEqual(screen.kiosk_payload(Fake())['config']['views'], ['main', 'details'])          # sem XDC_SCREEN_TRAFFIC a página 3 não existe, mesmo escolhida
+                return {'lang': 'pt', 'hostname': 'x', 'metric': {'cpu': 1.0}, 'traffic': {}}, {'cpu': [1], 'mem': [], 'rx': [], 'tx': []}
+        with patch.object(screen, 'screen_config', lambda: screen.clean_config({})), patch.object(screen, 'current_brand', lambda: {}):
+            self.assertEqual(screen.kiosk_payload(Fake())['config']['views'], ['main', 'details', 'traffic'])
 
-    def test_settings_hide_page_three_without_the_traffic_file_and_brand_text_cannot_loop(self):
+    def test_old_two_page_config_gets_page_three_but_a_new_choice_is_kept(self):
+        self.assertEqual(screen.clean_config({'views': ['main', 'details']})['views'], ['main', 'details', 'traffic'])          # gravado antes: a página 3 estava escondida
+        self.assertEqual(screen.clean_config({'views': ['main', 'details'], 'views_version': screen.VIEWS_VERSION})['views'], ['main', 'details'])   # escolhido agora
+        self.assertEqual(screen.clean_config({'views': ['details']})['views'], ['details'])                                      # escolha deliberada de uma página fica
+
+    def test_visits_come_from_nginx_logs_without_the_traffic_file(self):
+        logs = Path(tempfile.mkdtemp())
+        now = time.time()
+        stamp = lambda ago: time.strftime('%d/%b/%Y:%H:%M:%S +0000', time.gmtime(now - ago))
+        line = lambda ago, ip, path, code=200, ua='Mozilla/5.0 Firefox/130', method='GET': f'{ip} - - [{stamp(ago)}] "{method} {path} HTTP/1.1" {code} 512 "-" "{ua}"\n'
+        (logs / 'xdc-loja.access.log').write_text(
+            line(60, '1.2.3.4', '/') + line(120, '1.2.3.9', '/produtos') + line(130, '1.2.3.4', '/app.js') + line(140, '9.9.9.9', '/', ua='Googlebot/2.1')
+            + line(150, '5.6.7.8', '/x', code=404) + line(160, '5.6.7.8', '/api', method='POST') + line(30 * 3600, '7.7.7.7', '/antigo')
+            + 'linha estragada\n', encoding='utf-8')
+        (logs / 'access.log').write_text(line(200, '8.8.4.4', '/'), encoding='utf-8')
+        with patch.object(screen, '_log_hosts', lambda: {'loja': 'loja.exemplo.pt'}):
+            got = screen.builtin_traffic(now=now, logs=logs)
+        self.assertEqual(got['totals'], {'visitors': 2, 'pages': 3, 'requests': 7})          # o de há 30 h fica de fora; bots, erros, POST e ficheiros não são páginas
+        self.assertEqual(len(got['series']), 24)
+        self.assertEqual(sum(s['pages'] for s in got['series']), 3)
+        self.assertEqual(got['top_sites'][0], {'host': 'loja.exemplo.pt', 'pages': 2, 'visitors': 1})   # 1.2.3.4 e 1.2.3.9 são a mesma rede /24 + navegador
+        self.assertEqual(got['top_sites'][1]['host'], 'nginx')                                 # access.log: sites fora do painel
+        self.assertTrue(got['available'])
+        empty = screen.builtin_traffic(now=now, logs=Path(tempfile.mkdtemp()) / 'nao-existe')
+        self.assertEqual((empty['totals']['pages'], empty['available']), (0, False))
+
+    def test_traffic_file_wins_over_nginx_logs(self):
+        path = Path(tempfile.mkdtemp()) / 't.json'
+        path.write_text(json.dumps({'totals': {'visitors': 5, 'pages': 9, 'requests': 20}}), encoding='utf-8')
+        with patch.dict(os.environ, {'XDC_SCREEN_TRAFFIC': str(path)}):
+            self.assertEqual(screen.screen_traffic()['totals']['pages'], 9)
+
+    def test_settings_always_offer_page_three_and_brand_text_cannot_loop(self):
         root = Path(__file__).resolve().parent.parent
         js = (root / 'web' / 'pages-system.js').read_text(encoding='utf-8')
-        self.assertIn('s.traffic_configured ?', js)
+        self.assertNotIn('s.traffic_configured ?', js)
+        self.assertIn("['traffic', s.traffic_source", js)
         self.assertIn("f['view_' + v]?.checked", js)
         self.assertIn("!/XDC/i.test(name)", js)     # um nome com «XDC» (ex.: «XDC SERVER») fazia o observador repetir a troca sem parar e travava a página
 

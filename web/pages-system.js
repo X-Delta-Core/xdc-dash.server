@@ -235,7 +235,7 @@ const SettingsTabs = {
     const s = await api('/screen', { force: true }), c = s.config;
     const opt = (list, cur, suffix = '') => list.map(v => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(v)}${suffix}</option>`).join('');
     const toggle = (name, on, label) => `<label class="check"><span class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span></span></span><span>${label}</span></label>`;
-    const VIEW_LABELS = [['main', 'Página 1: visão geral (tudo o que importa)'], ['details', 'Página 2: gráficos e detalhe (núcleos, internet, discos, containers, sessões…)'], ...(s.traffic_configured ? [['traffic', 'Página 3 (opcional): visitas aos sites, sensores e armazenamento']] : [])];
+    const VIEW_LABELS = [['main', 'Página 1: visão geral (tudo o que importa)'], ['details', 'Página 2: gráficos e detalhe (núcleos, internet, discos, containers, sessões…)'], ['traffic', s.traffic_source === 'file' ? 'Página 3: visitas aos sites (XDC_SCREEN_TRAFFIC), sensores e armazenamento' : 'Página 3: visitas aos sites (registos do Nginx), sensores e armazenamento']];
     const status = s.online ? `${badge('ok', 'Em funcionamento')} <span class="muted">porta ${s.port}, só neste servidor</span>` : `${badge('warn', 'Sem resposta')} <span class="muted">no servidor: <code>sudo xdc-screen enable</code></span>`;
     const dev = s.device || {}, mons = (dev.monitors || []).map(m => `${esc(m.connector)} · ${esc(m.mode)}`).join(', ');
     const modeBadge = dev.mode === 'kiosk' ? badge('ok', 'Ecrã gráfico') : dev.mode === 'text' ? badge('warn', dev.forced_text ? 'Consola de texto (escolhida)' : 'Consola de texto') : badge('mute', 'Desativado');

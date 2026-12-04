@@ -325,7 +325,7 @@ const H = {
 
 /* ---------------- API client ---------------- */
 const Net = {
-  csrf: '', cache: new Map(), inflight: new Map(), onUnauthorized: () => {}, instant: false, timer: 0,
+  csrf: '', cache: new Map(), etags: new Map(), inflight: new Map(), onUnauthorized: () => {}, instant: false, timer: 0,
   /* Pede de novo em segundo plano; só redesenha a página se os dados mudaram. */
   refresh(url, options, old) {
     api(url, { ...options, force: true }).then(data => { if (JSON.stringify(data) !== JSON.stringify(old)) { clearTimeout(Net.timer); Net.timer = setTimeout(() => App.patch(), 120); } }).catch(() => { });
@@ -342,7 +342,10 @@ async function api(url, options = {}) {
   const promise = (async () => {
     let response;
     try {
-      response = await fetch('/api' + url, { method, body: options.body, signal: options.signal || AbortSignal.timeout(options.timeout || 25000), headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': Net.csrf } });
+      // respostas com ETag (ex.: /jobs, pedida de 5 em 5 s): quando nada mudou o servidor responde 304 e reutiliza-se a cópia em memória
+      const kept = read ? Net.etags.get(url) : null;
+      response = await fetch('/api' + url, { method, body: options.body, signal: options.signal || AbortSignal.timeout(options.timeout || 25000), headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': Net.csrf, ...(kept ? { 'If-None-Match': kept.etag } : {}) } });
+      if (kept && response.status === 304) return kept.data;
     } catch (error) {
       throw Error(error.name === 'TimeoutError' ? 'O servidor demorou a responder. Os últimos dados foram preservados.' : 'Não foi possível ligar ao servidor.');
     }
@@ -353,6 +356,7 @@ async function api(url, options = {}) {
       const detail = typeof data?.detail === 'string' ? data.detail : Array.isArray(data?.detail) ? data.detail.map(d => `${(d.loc || []).slice(-1)[0] || 'campo'}: ${d.msg}`).join(' · ') : response.status >= 500 ? `O servidor encontrou um erro (${response.status}). Vê os detalhes em Definições → Logs do sistema → xdc-panel.` : 'Verifica os campos da operação.';
       const err = Error(detail); err.status = response.status; err.data = data; throw err;
     }
+    if (read && response.headers.get('ETag')) Net.etags.set(url, { etag: response.headers.get('ETag'), data });
     if (cacheable) Net.cache.set(url, { time: Date.now(), data });
     if (!read) Net.cache.clear();
     return data;
