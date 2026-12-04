@@ -175,7 +175,39 @@ def target_framework(project_text, installed=()):
     return max(found) if found else max(installed or [10])
 
 
+ICU_DIRS = ('/usr/lib', '/usr/lib64', '/lib', '/lib64', '/usr/local/lib')
+ICU_PACKAGES = {'dnf': 'libicu', 'apk': 'icu-libs', 'pacman': 'icu'}
+
+
+def icu_present():
+    return any(glob.glob(f'{base}/**/libicuuc.so*', recursive=True) for base in ICU_DIRS if Path(base).is_dir())
+
+
+def icu_package(manager):
+    """Nome do pacote ICU na distribuição. No Debian/Ubuntu leva a versão no nome (libicu72, libicu76…): escolhe a mais recente."""
+    if manager != 'apt-get':
+        return ICU_PACKAGES.get(manager)
+    found = re.findall(r'(?m)^(libicu\d+)\s', system.run(['apt-cache', 'search', '--names-only', r'^libicu[0-9]+$'], check=False))
+    return max(found, key=lambda name: int(name[6:])) if found else None
+
+
+def ensure_icu(log):
+    """O .NET aborta sem a biblioteca ICU («Couldn't find a valid ICU package»). Instala-a antes de usar o SDK."""
+    if platform.system() != 'Linux' or icu_present():
+        return
+    manager = system.package_manager()
+    if manager == 'apt-get':
+        system.run_stream([manager, 'update'], log, timeout=600)
+    package = icu_package(manager)
+    if not package:
+        raise RuntimeError('O .NET precisa da biblioteca ICU (libicu) e não a encontrei nos pacotes desta distribuição. Instala-a e volta a publicar.')
+    log(f'O .NET precisa da biblioteca ICU: a instalar {package}…')
+    flags = {'apt-get': ['install', '-y'], 'dnf': ['install', '-y'], 'apk': ['add'], 'pacman': ['-S', '--needed', '--noconfirm']}
+    system.run_stream([manager, *flags[manager], package], log, timeout=1200)
+
+
 def ensure_dotnet(log, project_text=''):
+    ensure_icu(log)
     installed = dotnet_sdks()
     major = target_framework(project_text, installed)
     if major in installed:
