@@ -95,8 +95,9 @@ Pages.sites = {
 const Previews = {
   timer: null,
   placeholder(s) {
-    const internal = s.access === 'internal', waiting = s.deployed_at && !internal;
-    return `<span class="thumb-empty">${H.tile(internal ? 'lock' : RUNTIMES[s.runtime]?.[1] || 'globe', internal ? 'mute' : 'info', 'lg')}<small>${internal ? 'Só interno: sem página pública' : waiting ? 'A preparar a pré-visualização…' : 'Publica para ver a pré-visualização'}</small></span>`;
+    // projetos «Só interno» também têm captura: o servidor abre-os pela porta interna, sem endereço público
+    const internal = s.access === 'internal', waiting = !!s.deployed_at;
+    return `<span class="thumb-empty">${H.tile(internal ? 'lock' : RUNTIMES[s.runtime]?.[1] || 'globe', internal ? 'mute' : 'info', 'lg')}<small>${waiting ? 'A preparar a pré-visualização…' : 'Publica para ver a pré-visualização'}</small></span>`;
   },
   apply(root, list) {
     for (const [id, p] of Object.entries(list)) {
@@ -111,7 +112,7 @@ const Previews = {
           next.onload = () => { $('.thumb-empty', box)?.remove(); (img || null)?.remove(); box.prepend(next); };
           next.src = src;
         }
-      } else if (small && p.capturable) small.textContent = p.busy ? 'A tirar a captura…' : p.error ? 'Sem captura: ' + p.error.slice(0, 80) : 'A preparar a pré-visualização…';
+      } else if (small && p.capturable) small.textContent = p.busy ? 'A tirar a captura…' : p.error ? 'Sem captura: ' + p.error.split(/(?<=\.)\s/)[0].slice(0, 90) : 'A preparar a pré-visualização…';
       box.classList.toggle('busy', !!p.busy);
     }
   },

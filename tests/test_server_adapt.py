@@ -1,5 +1,6 @@
 """Adaptação a um servidor que já estava a funcionar: proxy no Docker, aplicações existentes, eliminações,
 catálogo de containers e aplicações completas (frontend + ASP.NET)."""
+import re
 import json
 import tempfile
 import time
@@ -113,6 +114,15 @@ class FullStackTests(unittest.TestCase):
         self.assertIn('current/frontend/dist', text)
         self.assertIn('location ^~ /api/', text)
         self.assertIn('proxy_pass http://127.0.0.1:5080;', text)
+        # o Nginx recusa dois «root» no mesmo server («"root" directive is duplicate»)
+        self.assertEqual(len(re.findall(r'(?m)^\s*root ', text)), 1)
+        self.assertRegex(text, r'(?m)^\s*root \S*current/frontend/dist;')
+        self.assertIn('location ^~ /assets/', text)
+        # só o frontend estático, sem backend
+        alone = deploy.validate(config(runtime='app', components=[{'id': 'web', 'kind': 'static', 'dir': '.', 'path': '/', 'output': 'build', 'build': True}]))
+        text = deploy.nginx_text(alone)
+        self.assertEqual(len(re.findall(r'(?m)^\s*root ', text)), 1)
+        self.assertRegex(text, r'(?m)^\s*root \S*/current/build;')
 
     def test_unsafe_components_are_refused(self):
         for bad in ([], [{'id': 'api', 'kind': 'dotnet', 'path': '/api', 'port': 5000}],

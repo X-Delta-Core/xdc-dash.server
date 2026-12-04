@@ -6,6 +6,20 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.13 · 2026-12-04
+
+**Hide APIs behind the site, Hostinger-style hosting tools, X Delta Core brand and a sturdier monitor**
+- **Internal-only projects and path routes.** A project can run with no domain at all («Internal only») and be reached through a path of another site (`/api` → your API). The API never gets a public address of its own.
+- **Sites like Hostinger:** live screenshots on every card (internal projects too, taken through their internal port), per-site analytics, an environment editor with `.env` import/export and page size on every table (10, 25, 50, 100 or all), with «Page X of Y» navigation.
+- **Database hub:** link a database to a project, import phpMyAdmin dumps, and new empty MariaDB databases now show up in the list.
+- **X Delta Core brand** next to XDC Control and TechLab: logos, gold and platinum palette and its own look on the monitor screen (warm graphite, gold hairlines, small-caps titles).
+- **Monitor screen:** labels are no longer cut to one letter (the value shrinks instead) and the rows use the height better.
+- **Fixed: site screenshots failed with code 133** (the Chromium crash reporter had nowhere to write). Errors now show one useful sentence.
+- **Fixed: duplicate `root` in Nginx** for full-stack apps with a static frontend, which made Nginx refuse the site.
+- **Fixed: .NET builds on Debian** stop with «Couldn't find a valid ICU package»: the panel installs ICU first. An ASP.NET project that builds the frontend is detected as the site, not as an API under `/api`.
+- **Sites page:** only real apps appear under «Apps outside the panel (systemd)»; system services stay in Services.
+- **Server readiness wizard, external heartbeat, monthly restore test and local DNS resolver**, plus hardened Nginx defaults (`server_tokens off`, hidden dotfiles, default vhost answering 444).
+
 ## 0.8.10 · 2026-12-04
 
 **Monitor with three pages and built-in visits, safer behind a proxy, good-practice advice and lighter polling**

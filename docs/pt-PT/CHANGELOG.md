@@ -6,6 +6,20 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.13 · 2026-12-04
+
+**APIs escondidas atrás do site, ferramentas de alojamento como na Hostinger, marca X Delta Core e um monitor mais robusto**
+- **Projetos «Só interno» e caminhos.** Um projeto pode correr sem domínio nenhum e ser alcançado por um caminho de outro site (`/api` → a tua API). A API nunca tem endereço público próprio.
+- **Sites como na Hostinger:** capturas reais em cada cartão (também dos projetos internos, pela porta interna), análises por site, editor de variáveis com importação e exportação de `.env` e tamanho de página em todas as tabelas (10, 25, 50, 100 ou todas), com navegação «Página X de Y».
+- **Centro de bases de dados:** ligar uma base a um projeto, importar exportações do phpMyAdmin, e as bases MariaDB novas (ainda vazias) já aparecem na lista.
+- **Marca X Delta Core** ao lado do XDC Control e do TechLab: logótipos, paleta dourada e platina e um visual próprio no ecrã do monitor (grafite quente, filetes dourados, títulos em versaletes).
+- **Ecrã do monitor:** os rótulos já não ficam cortados a uma letra (é o valor que encolhe) e as filas aproveitam melhor a altura.
+- **Corrigido: capturas dos sites falhavam com o código 133** (o gestor de falhas do Chromium não tinha onde escrever). Os erros mostram agora uma frase útil.
+- **Corrigido: `root` duplicado no Nginx** em aplicações completas com frontend estático, que fazia o Nginx recusar o site.
+- **Corrigido: builds .NET no Debian** paravam com «Couldn't find a valid ICU package»: o painel instala o ICU antes. Um projeto ASP.NET que compila o frontend é detetado como o site e não como uma API em `/api`.
+- **Página de sites:** em «Aplicações fora do painel (systemd)» só aparecem aplicações; os serviços do sistema ficam em Serviços.
+- **Assistente «Servidor pronto», vigia externo, teste mensal de restauro e DNS local**, e Nginx mais seguro por omissão (`server_tokens off`, ficheiros escondidos bloqueados, vhost por omissão a responder 444).
+
 ## 0.8.10 · 2026-12-04
 
 **Monitor com três páginas e visitas incluídas, mais seguro atrás de um proxy, conselhos de boas práticas e menos pedidos**
