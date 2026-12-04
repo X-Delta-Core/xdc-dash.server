@@ -4,7 +4,8 @@
 A captura é feita pelo Chromium em modo headless que o servidor já usa no ecrã do monitor, como o utilizador `nobody`
 (perfil temporário, sem acesso a nada do painel), com tempo limite, numa janela de 1280×800 desenhada a metade da escala
 (miniatura de 640×400). O endereço vem sempre do próprio projeto e é pedido ao Nginx desta máquina (o nome do projeto é
-resolvido para 127.0.0.1): nunca se captura um URL vindo de um pedido. Projetos «Só interno» não têm captura.
+resolvido para 127.0.0.1): nunca se captura um URL vindo de um pedido. Projetos «Só interno» são capturados pela porta
+interna (127.0.0.1:<porta>), sem passar por nenhum endereço público.
 
 Corre numa thread própria, fora da fila de operações: uma página lenta não atrasa publicações nem cópias."""
 import os
@@ -44,8 +45,13 @@ def path_for(site_id):
 
 def target(site):
     """(url, nome a resolver para 127.0.0.1) do próprio projeto, ou None quando não há página pública para capturar."""
-    if not site or not site.get('deployed_at') or site.get('access') == 'internal':
+    if not site or not site.get('deployed_at'):
         return None
+    if site.get('access') == 'internal':
+        # sem endereço público: a captura vai à porta interna do próprio projeto, dentro do servidor
+        from . import deploy
+        port = deploy.route_port(site)
+        return (f'http://127.0.0.1:{int(port)}/', None) if port and 0 < int(port) < 65536 else None
     if site.get('access') == 'ip':
         from . import zones
         linked = [h for h in zones.linked_hosts(site['id']) if HOST.fullmatch(h or '')]
@@ -65,7 +71,9 @@ def command(exe, url, host, work, sandbox=True):
     args = [exe, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check',
             '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-dev-shm-usage',
             f'--user-data-dir={work}/profile', '--window-size=1280,800', '--force-device-scale-factor=0.5', '--virtual-time-budget=8000',
-            f'--user-agent={USER_AGENT}', f'--screenshot={work}/shot.png']
+            f'--user-agent={USER_AGENT}', f'--screenshot={work}/shot.png',
+            # o chrome_crashpad_handler sem base de dados gravável aborta o Chromium (código 133 / SIGTRAP): sem relatórios de falha
+            '--disable-crash-reporter', '--disable-breakpad', f'--crash-dumps-dir={work}/crash', '--no-crashpad']
     if host:
         # só o nome do projeto (e o www) vão para esta máquina; o resto da página carrega como num navegador normal
         args.append(f'--host-resolver-rules=MAP {host} 127.0.0.1, MAP www.{host} 127.0.0.1')
@@ -76,7 +84,15 @@ def command(exe, url, host, work, sandbox=True):
 
 def _run_as_nobody(args, work):
     prefix = ['runuser', '-u', 'nobody', '--'] if os.geteuid() == 0 and shutil.which('runuser') else []
-    process = subprocess.Popen(prefix + args, cwd=work, env={'HOME': work, 'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LANG': 'C.UTF-8'},
+    Path(work, 'crash').mkdir(exist_ok=True)
+    if os.geteuid() == 0:
+        import pwd
+        nobody = pwd.getpwnam('nobody')
+        os.chown(Path(work, 'crash'), nobody.pw_uid, nobody.pw_gid)
+    # tudo o que o Chromium escreve (configuração, cache, crashpad) fica na pasta temporária do `nobody`
+    environment = {'HOME': work, 'XDG_CONFIG_HOME': f'{work}/.config', 'XDG_CACHE_HOME': f'{work}/.cache', 'TMPDIR': work,
+                   'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LANG': 'C.UTF-8'}
+    process = subprocess.Popen(prefix + args, cwd=work, env=environment,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
     try:
         _, err = process.communicate(timeout=TIMEOUT)
@@ -85,6 +101,15 @@ def _run_as_nobody(args, work):
         process.communicate()
         raise RuntimeError(f'A página não acabou de carregar em {TIMEOUT} s.')
     return process.returncode, (err or b'').decode(errors='replace')[-400:]
+
+
+def chromium_reason(err):
+    """Uma frase útil a partir do stderr do Chromium (sem a ajuda do crashpad nem caminhos cortados a meio)."""
+    lines = [line.strip() for line in (err or '').splitlines() if line.strip()]
+    useful = [line for line in lines if re.search(r'ERROR|FATAL|cannot|failed|denied', line, re.I) and 'crashpad' not in line.lower()]
+    picked = (useful or [''])[-1]
+    picked = re.sub(r'^\[[^\]]*\]\s*', '', picked)        # [1204/171500.123:ERROR:file.cc(12)]
+    return picked[:160]
 
 
 def capture(site):
@@ -110,7 +135,7 @@ def capture(site):
             # sem namespaces de utilizador o sandbox do Chromium não arranca: tenta sem ele (continua a ser `nobody`, com tempo limite)
             code, err = _run_as_nobody(command(exe, url, host, work, sandbox=False), work)
         if not shot.is_file():
-            raise RuntimeError(f'O Chromium não gerou a captura (código {code}). {err.strip()[-200:]}')
+            raise RuntimeError(f'O Chromium não gerou a captura (código {code}). {chromium_reason(err)}'.strip())
         data = shot.read_bytes()
         if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data) > MAX_IMAGE:
             raise RuntimeError('A captura não é uma imagem válida.')

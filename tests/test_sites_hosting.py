@@ -172,13 +172,19 @@ class PreviewTests(Case):
         self.assertIsNone(previews.target(self.site))                                         # por publicar
         live = {**self.site, 'deployed_at': 1.0, 'access': 'domain'}
         self.assertEqual(previews.target(live), ('http://loja.exemplo.pt/', 'loja.exemplo.pt'))
-        self.assertIsNone(previews.target({**live, 'access': 'internal'}))
+        # «Só interno»: capturado pela porta interna do próprio projeto, sem nome público a resolver
+        self.assertEqual(previews.target({**live, 'access': 'internal', 'runtime': 'node', 'port': 4110}), ('http://127.0.0.1:4110/', None))
         self.assertEqual(previews.target({**live, 'access': 'ip', 'ip_port': 8110}), ('http://127.0.0.1:8110/', None))
         args = previews.command('/usr/bin/chromium', 'http://loja.exemplo.pt/', 'loja.exemplo.pt', '/tmp/w')
         self.assertEqual(args[-1], 'http://loja.exemplo.pt/')
         self.assertIn('--host-resolver-rules=MAP loja.exemplo.pt 127.0.0.1, MAP www.loja.exemplo.pt 127.0.0.1', args)
         self.assertIn('--window-size=1280,800', args)
         self.assertNotIn('--no-sandbox', args)
+        # o crashpad sem base de dados gravável abortava o Chromium com o código 133
+        self.assertIn('--disable-crash-reporter', args)
+        self.assertTrue(any(a.startswith('--crash-dumps-dir=/tmp/w/') for a in args))
+        stderr = '[1204/1.2:ERROR:gpu.cc(9)] GPU process failed\nchrome_crashpad_handler: --database is required'
+        self.assertEqual(previews.chromium_reason(stderr), 'GPU process failed')
         with self.assertRaises(ValueError):
             previews.path_for('../etc')
 

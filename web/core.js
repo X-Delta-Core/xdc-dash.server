@@ -609,13 +609,18 @@ const UI = (() => {
    */
   function table(cfg) {
     const prev = tables.get(cfg.id);
-    const state = prev ? { ...prev.state } : { q: '', sort: cfg.sort || null, page: 0, filter: 'all' };
+    const state = prev ? { ...prev.state } : { q: '', sort: cfg.sort || null, page: 0, filter: 'all', size: savedSize(cfg.id) };
     tables.set(cfg.id, { cfg, state });
     const searchBox = cfg.search === false ? '' : `<div class="search">${icon('search')}<input type="search" placeholder="${esc(cfg.searchPlaceholder || 'Pesquisar…')}" data-dt-search="${cfg.id}" value="${esc(state.q)}" aria-label="Pesquisar na tabela"></div>`;
     const chips = cfg.filters ? `<div class="chips" data-dt-chips="${cfg.id}" data-morph-skip></div>` : '';
     const toolbar = searchBox || chips || cfg.toolbar ? `<div class="dt-toolbar">${searchBox}${chips}<span class="spacer"></span>${cfg.toolbar || ''}</div>` : '';
     return `<div class="dt" data-dt="${cfg.id}">${toolbar}<div class="table-wrap"><table><thead data-morph-skip><tr>${cfg.columns.map(c => `<th class="${c.sort !== false && c.key ? 'sortable' : ''} ${c.align || ''}" ${c.sort !== false && c.key ? `data-dt-sort="${c.key}" tabindex="0"` : ''} scope="col">${esc(c.label)}${c.sort !== false && c.key ? '<span class="sort-ind">↕</span>' : ''}</th>`).join('')}</tr></thead><tbody data-morph-skip></tbody></table></div><div class="dt-foot" hidden data-morph-skip></div></div>`;
   }
+  // tamanho de página escolhido pelo utilizador (como na Hostinger), lembrado por tabela neste navegador
+  const PAGE_SIZES = [10, 25, 50, 100, 0];
+  function sizeKey(id) { return 'xdc-dt-size:' + String(id).replace(/[^w-]+.*$/, ''); }
+  function savedSize(id) { try { const v = Number(localStorage.getItem(sizeKey(id))); return PAGE_SIZES.includes(v) ? v : null; } catch { return null; } }
+  function pageSize(entry) { const s = entry.state.size; return s === 0 ? Infinity : s || entry.cfg.pageSize || 25; }
   function processRows(entry) {
     const { cfg, state } = entry; let rows = cfg.rows || [];
     if (cfg.filters && state.filter !== 'all') rows = rows.filter(r => String(cfg.filters.get(r)) === state.filter);
@@ -633,7 +638,7 @@ const UI = (() => {
   }
   function renderTable(id, root = document) {
     const entry = tables.get(id), host = root.querySelector(`[data-dt="${id}"]`); if (!entry || !host) return;
-    const { cfg, state } = entry, rows = processRows(entry), size = cfg.pageSize || 25, pages = Math.max(1, Math.ceil(rows.length / size));
+    const { cfg, state } = entry, rows = processRows(entry), size = pageSize(entry), pages = Math.max(1, Math.ceil(rows.length / size));
     state.page = Math.min(state.page, pages - 1);
     const slice = rows.slice(state.page * size, state.page * size + size);
     const tbody = $('tbody', host);
@@ -647,12 +652,16 @@ const UI = (() => {
       chips.innerHTML = [{ value: 'all', label: 'Todos' }, ...cfg.filters.options].map(o => `<button type="button" class="chip ${state.filter === o.value ? 'active' : ''}" data-dt-filter="${id}" data-value="${esc(o.value)}">${esc(o.label)}<span class="n">${o.value === 'all' ? (cfg.rows || []).length : counts[o.value] || 0}</span></button>`).join('');
     }
     const foot = $('.dt-foot', host);
-    const showFoot = rows.length > size || cfg.footer !== false && (cfg.rows || []).length > 8;
+    const showFoot = rows.length > Math.min(size, 10) || cfg.footer !== false && (cfg.rows || []).length > 8;
     foot.hidden = !showFoot;
     if (showFoot) {
       const from = rows.length ? state.page * size + 1 : 0, to = Math.min(rows.length, (state.page + 1) * size);
-      const pageButtons = pages > 1 ? Array.from({ length: pages }, (_, i) => i).filter(i => i === 0 || i === pages - 1 || Math.abs(i - state.page) <= 1).map((i, k, arr) => `${k && i - arr[k - 1] > 1 ? '<span>…</span>' : ''}<button type="button" class="${i === state.page ? 'active' : ''}" data-dt-page="${id}" data-page="${i}">${i + 1}</button>`).join('') : '';
-      foot.innerHTML = `<span>${from}–${to} de ${rows.length}${rows.length !== (cfg.rows || []).length ? ` (filtrados de ${(cfg.rows || []).length})` : ''}</span><div class="pager">${pageButtons}</div>`;
+      const current = state.size === 0 ? 0 : (state.size || cfg.pageSize || 25);
+      const sizes = [...new Set([...PAGE_SIZES.filter(Boolean), current].filter(Boolean))].sort((a, b) => a - b);
+      const picker = `<label class="dt-size"><span>${esc(I18n.t('Tamanho da página'))}:</span><select data-dt-size="${id}" aria-label="${esc(I18n.t('Tamanho da página'))}">${sizes.map(n => `<option value="${n}" ${n === current ? 'selected' : ''}>${n}</option>`).join('')}<option value="0" ${current === 0 ? 'selected' : ''}>${esc(I18n.t('Todas'))}</option></select></label>`;
+      const nav = (page, label, glyph, off) => `<button type="button" class="dt-nav" data-dt-page="${id}" data-page="${page}" aria-label="${esc(I18n.t(label))}" title="${esc(I18n.t(label))}" ${off ? 'disabled' : ''}>${glyph}</button>`;
+      const pager = pages > 1 ? `${nav(0, 'Primeira página', '«', state.page === 0)}${nav(state.page - 1, 'Página anterior', '‹', state.page === 0)}<span class="dt-pageof">${esc(I18n.t('Página'))} <b>${state.page + 1}</b> ${esc(I18n.t('de'))} <b>${pages}</b></span>${nav(state.page + 1, 'Página seguinte', '›', state.page >= pages - 1)}${nav(pages - 1, 'Última página', '»', state.page >= pages - 1)}` : '';
+      foot.innerHTML = `${picker}<span class="dt-range"><b>${from}</b> ${esc(I18n.t('para'))} <b>${to}</b> ${esc(I18n.t('de'))} <b>${rows.length}</b>${rows.length !== (cfg.rows || []).length ? ` <span class="faint">(${esc(I18n.t('filtrados de'))} ${(cfg.rows || []).length})</span>` : ''}</span><div class="pager">${pager}</div>`;
     }
     hydrate(tbody);
   }
@@ -675,6 +684,13 @@ const UI = (() => {
     if (clear) { const id = clear.dataset.dtClear, t = tables.get(id); t.state.q = ''; t.state.filter = 'all'; const s = $(`[data-dt-search="${id}"]`); if (s) s.value = ''; renderTable(id); return; }
     const row = e.target.closest('[data-dt-row]');
     if (row && !e.target.closest('a,button,input,select')) { const id = row.closest('[data-dt]').dataset.dt, t = tables.get(id); t.cfg.onRow?.(t.visible[Number(row.dataset.dtRow)]); }
+  });
+  document.addEventListener('change', e => {
+    const sel = e.target.closest?.('[data-dt-size]'); if (!sel) return;
+    const id = sel.dataset.dtSize, t = tables.get(id); if (!t) return;
+    const value = Number(sel.value); t.state.size = PAGE_SIZES.includes(value) ? value : null; t.state.page = 0;
+    try { localStorage.setItem(sizeKey(id), String(value)); } catch { }
+    renderTable(id);
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;

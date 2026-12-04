@@ -535,6 +535,7 @@ def nginx_text(site):
     root = f"{site_path(site).as_posix()}/current/{site['public_dir']}"
     if site['runtime'] == 'app':
         location = stack.locations(site, site_path(site))
+        root = stack.static_root(site, site_path(site)) or root
     elif site['runtime'] in PROXIED:
         location = f'''location / {{
         proxy_pass http://127.0.0.1:{site['port']};
@@ -569,7 +570,7 @@ def nginx_text(site):
         headers = ('\n    add_header X-Content-Type-Options nosniff always;\n    add_header Referrer-Policy strict-origin-when-cross-origin always;'
                    '\n    add_header X-Frame-Options SAMEORIGIN always;')
     assets = ''
-    if site['runtime'] == 'static' and site.get('build') == 'npm':
+    if (site['runtime'] == 'static' and site.get('build') == 'npm') or (site['runtime'] == 'app' and stack.static_root(site, site_path(site))):
         # Vite, Angular, CRA…: /assets/ tem o hash no nome, nunca muda nesse endereço
         assets = ('\n    location ^~ /assets/ {\n        try_files $uri =404;\n        expires 1y;\n        add_header Cache-Control "public, immutable" always;'
                   '\n        add_header X-Content-Type-Options nosniff always;\n    }')

@@ -99,7 +99,9 @@ const Detected = {
         ...Detected.cardActions(a),
       });
     };
-    const units = services.length ? `<section class="panel"><div class="panel-head"><div><h2>Serviços próprios (systemd)</h2><p>Aplicações que arrancam diretamente no sistema</p></div></div><div class="panel-body stack">${services.map(s => `<div class="row"><span class="sdot ${s.active === 'active' ? '' : s.active === 'failed' ? 'bad' : 'mute'}"></span><div class="grow2"><strong class="mono">${esc(s.name)}</strong><small class="muted"> ${esc(s.tech)} · ${esc(s.description || s.working_dir || '')}</small></div><a class="button tiny" href="#services">Gerir</a></div>`).join('')}</div></section>` : '';
+    // só aplicações (Node, .NET, Python): serviços de manutenção do sistema (ex.: um vigia do Wi-Fi) ficam em Serviços, não entre os sites
+    const ownApps = services.filter(s => s.tech !== 'Serviço');
+    const units = ownApps.length ? `<section class="panel"><div class="panel-head"><div><h2>Aplicações fora do painel (systemd)</h2><p>Arrancam diretamente no sistema e não foram criadas aqui. Geres o arranque em Serviços.</p></div></div><div class="panel-body stack">${ownApps.map(s => `<div class="row"><span class="sdot ${s.active === 'active' ? '' : s.active === 'failed' ? 'bad' : 'mute'}"></span><div class="grow2"><strong class="mono">${esc(s.name)}</strong><small class="muted"> ${esc(s.tech)} · ${esc(s.description || s.working_dir || '')}</small></div><a class="button tiny" href="#services">Gerir</a></div>`).join('')}</div></section>` : '';
     return (apps.length ? AppUI.heading('Já a funcionar neste servidor', 'Detetado no Docker, mesmo sem ter sido criado pelo painel.', apps.length) + `<div class="app-grid">${apps.map(card).join('')}</div>` : '') + units;
   },
   domains(domains = [], proxies = [], errors = [], npm = null, hosts = null) {

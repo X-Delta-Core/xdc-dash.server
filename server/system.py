@@ -599,7 +599,9 @@ def databases():
     mysql = shutil.which('mariadb') or shutil.which('mysql')
     if mysql and LINUX:
         try:
-            output = run([mysql, '--batch', '--skip-column-names', '-e', 'SELECT table_schema,COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables GROUP BY table_schema;'])
+            # a partir de SCHEMATA: uma base acabada de criar (ainda sem tabelas) também aparece
+            output = run([mysql, '--batch', '--skip-column-names', '-e', 'SELECT s.schema_name,COALESCE(SUM(t.data_length+t.index_length),0) FROM information_schema.schemata s '
+                          'LEFT JOIN information_schema.tables t ON t.table_schema=s.schema_name GROUP BY s.schema_name;'])
             for line in output.strip().splitlines():
                 name, size = line.split('\t')
                 results.append({'name': name, 'engine': 'MariaDB / MySQL', 'size': int(size), 'connections': None})
