@@ -754,9 +754,10 @@ def brand_logo():
     return logo.read_bytes(), next(k for k, v in panel.LOGO_TYPES.items() if v == logo.suffix[1:])
 
 
-KIOSK_VIEWS = ('main', 'details', 'traffic')   # duas páginas por omissão; a terceira (visitas, sensores, armazenamento) só aparece com XDC_SCREEN_TRAFFIC
+KIOSK_VIEWS = ('main', 'details', 'traffic')   # a terceira (visitas, sensores, armazenamento) é opcional: só existe com XDC_SCREEN_TRAFFIC e só aparece se for escolhida
+KIOSK_DEFAULT_VIEWS = ['main', 'details']        # por omissão o ecrã tem duas páginas
 KIOSK_LANGS = ('', 'pt', 'pt-br', 'en', 'es', 'fr', 'de')
-DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_VIEWS), 'rotate': 10, 'page': 5, 'margin': 0, 'shift': True, 'mask_ips': True,
+DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_DEFAULT_VIEWS), 'rotate': 10, 'page': 5, 'margin': 0, 'shift': True, 'mask_ips': True,
                   'dim_enabled': True, 'dim_from': '22:00', 'dim_to': '07:00', 'dim_level': 55}
 
 

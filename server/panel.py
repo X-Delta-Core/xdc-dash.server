@@ -163,7 +163,7 @@ def branding_logo_delete():
 class ScreenIn(BaseModel):
     theme: str = 'azul'
     lang: str = ''
-    views: list[str] = Field(default_factory=lambda: list(screen.KIOSK_VIEWS))
+    views: list[str] = Field(default_factory=lambda: list(screen.KIOSK_DEFAULT_VIEWS))
     rotate: int = Field(10, ge=5, le=120)
     page: int = Field(5, ge=3, le=30)
     margin: int = Field(0, ge=0, le=8)
@@ -189,7 +189,7 @@ def screen_get():
     """Opções do ecrã do monitor e se o serviço dele está a responder."""
     device = screen.screen_status()
     return {'config': screen.screen_config(), 'defaults': screen.DEFAULT_CONFIG, 'themes': list(screen.KIOSK_THEMES), 'views': list(screen.KIOSK_VIEWS),
-            'online': _screen_online(), 'port': screen.KIOSK_PORT, 'theme_locked': bool(os.environ.get('XDC_SCREEN_THEME')), 'device': device, 'needs_repair': screen.needs_repair(device)}
+            'online': _screen_online(), 'port': screen.KIOSK_PORT, 'theme_locked': bool(os.environ.get('XDC_SCREEN_THEME')), 'traffic_configured': bool(os.environ.get('XDC_SCREEN_TRAFFIC')), 'device': device, 'needs_repair': screen.needs_repair(device)}
 
 
 @router.post('/screen/repair')
