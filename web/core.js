@@ -619,8 +619,9 @@ const UI = (() => {
   // tamanho de página escolhido pelo utilizador (como na Hostinger), lembrado por tabela neste navegador
   const PAGE_SIZES = [10, 25, 50, 100, 0];
   function sizeKey(id) { return 'xdc-dt-size:' + String(id).replace(/[^w-]+.*$/, ''); }
-  function savedSize(id) { try { const v = Number(localStorage.getItem(sizeKey(id))); return PAGE_SIZES.includes(v) ? v : null; } catch { return null; } }
-  function pageSize(entry) { const s = entry.state.size; return s === 0 ? Infinity : s || entry.cfg.pageSize || 25; }
+  function savedSize(id) { try { const raw = localStorage.getItem(sizeKey(id)); if (raw === null || raw === '') return null; const v = Number(raw); return PAGE_SIZES.includes(v) ? v : null; } catch { return null; } }
+  // «Todas» (0) = uma só página com todas as linhas; nunca Infinity, que dava NaN nas contas da página
+  function pageSize(entry, total) { const s = entry.state.size; return s === 0 ? Math.max(1, total) : s || entry.cfg.pageSize || 25; }
   function processRows(entry) {
     const { cfg, state } = entry; let rows = cfg.rows || [];
     if (cfg.filters && state.filter !== 'all') rows = rows.filter(r => String(cfg.filters.get(r)) === state.filter);
@@ -638,7 +639,7 @@ const UI = (() => {
   }
   function renderTable(id, root = document) {
     const entry = tables.get(id), host = root.querySelector(`[data-dt="${id}"]`); if (!entry || !host) return;
-    const { cfg, state } = entry, rows = processRows(entry), size = pageSize(entry), pages = Math.max(1, Math.ceil(rows.length / size));
+    const { cfg, state } = entry, rows = processRows(entry), size = pageSize(entry, rows.length), pages = Math.max(1, Math.ceil(rows.length / size));
     state.page = Math.min(state.page, pages - 1);
     const slice = rows.slice(state.page * size, state.page * size + size);
     const tbody = $('tbody', host);
@@ -652,7 +653,7 @@ const UI = (() => {
       chips.innerHTML = [{ value: 'all', label: 'Todos' }, ...cfg.filters.options].map(o => `<button type="button" class="chip ${state.filter === o.value ? 'active' : ''}" data-dt-filter="${id}" data-value="${esc(o.value)}">${esc(o.label)}<span class="n">${o.value === 'all' ? (cfg.rows || []).length : counts[o.value] || 0}</span></button>`).join('');
     }
     const foot = $('.dt-foot', host);
-    const showFoot = rows.length > Math.min(size, 10) || cfg.footer !== false && (cfg.rows || []).length > 8;
+    const showFoot = rows.length > 10 || state.size === 0 || cfg.footer !== false && (cfg.rows || []).length > 8;
     foot.hidden = !showFoot;
     if (showFoot) {
       const from = rows.length ? state.page * size + 1 : 0, to = Math.min(rows.length, (state.page + 1) * size);
