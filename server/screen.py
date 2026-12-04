@@ -405,6 +405,137 @@ def traffic(path=None):
     return out
 
 
+# ---------------------------------------------------------------- página 3 sem ficheiro externo: visitas lidas dos registos do Nginx
+NGINX_LOGS = Path(os.environ.get('XDC_NGINX_LOGS', '/var/log/nginx'))
+ACCESS_LINE = re.compile(r'^(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) \S+ "[^"]*" "([^"]*)"')
+STATIC_ASSET = re.compile(r'\.(?:js|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|map|avif|mp4|json|xml|txt)(?:\?|$)', re.I)
+ROBOT = re.compile(r'bot|crawl|spider|slurp|curl|wget|python|monitor|uptime|headless|xdc-screen', re.I)
+_builtin_cache = {'at': 0.0, 'value': None}
+
+
+def _tail_lines(path, max_bytes):
+    """Linhas do fim de um ficheiro, uma a uma (o serviço do ecrã tem pouca memória: nunca se carrega o registo inteiro)."""
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2)
+            start = max(0, f.tell() - max_bytes)
+            f.seek(start)
+            if start:
+                f.readline()           # a primeira linha vem cortada a meio
+            for raw in f:
+                yield raw.decode(errors='replace')
+    except OSError:
+        return
+
+
+def _log_hosts():
+    """Nome de cada registo xdc-<id>.access.log: o domínio do site (ou o próprio id)."""
+    names = {}
+    try:
+        from . import store
+        for s in store.sites():
+            names[str(s.get('id'))] = s.get('domain') or s.get('name') or s.get('id')
+    except Exception:
+        pass
+    return names
+
+
+def _count_since(path, since, pattern, stamp):
+    """Quantas linhas de um registo de sistema batem com `pattern` desde `since` (fail2ban e firewall, últimas 24 h)."""
+    from datetime import datetime
+    total = 0
+    year = time.localtime().tm_year
+    for line in _tail_lines(path, 4_000_000):
+        if pattern not in line:
+            continue
+        m = stamp.match(line)
+        if not m:
+            continue
+        text = m.group(1)
+        try:
+            if text[:4].isdigit():
+                ts = datetime.fromisoformat(text.replace(',', '.').replace(' ', 'T')[:26]).timestamp()
+            else:
+                ts = time.mktime(time.strptime(f'{year} {text}', '%Y %b %d %H:%M:%S'))
+        except (ValueError, OverflowError):
+            continue
+        total += ts >= since
+    return total
+
+
+def builtin_traffic(now=None, logs=None):
+    """Visitas das últimas 24 h a partir dos registos de acesso do Nginx (os sites publicados pelo painel escrevem em xdc-<id>.access.log
+    e o resto em access.log), mais os bloqueios do Fail2ban e da firewall. Sem cookies: um visitante é a rede /24 + navegador, por dia."""
+    import hashlib
+    import ipaddress
+    from datetime import datetime
+    now = time.time() if now is None else now
+    logs = NGINX_LOGS if logs is None else Path(logs)
+    since, buckets = now - 24 * 3600, 24
+    step = 24 * 3600 / buckets
+    series = [{'ts': int(since + i * step), 'pages': 0, 'requests': 0} for i in range(buckets)]
+    visitors, per_host, found = set(), {}, False
+    hosts = _log_hosts()
+    files = sorted(logs.glob('*access.log')) if logs.is_dir() else []
+    for current in files:
+        stem = current.name[:-len('.access.log')] if current.name.endswith('.access.log') else ''
+        key = stem[4:]
+        if key.startswith(('sub-', 'api-')):      # subdomínios e APIs escrevem em xdc-sub-<nome> e xdc-api-<nome>: o nome já é o endereço
+            key = key[4:]
+        host = hosts.get(key, key) if stem.startswith('xdc-') else ('nginx' if stem in ('', 'access') else stem)
+        for path, limit in ((current.with_name(current.name + '.1'), 3_000_000), (current, 8_000_000)):
+            for line in _tail_lines(path, limit):
+                m = ACCESS_LINE.match(line)
+                if not m:
+                    continue
+                found = True
+                try:
+                    ts = datetime.strptime(m[2], '%d/%b/%Y:%H:%M:%S %z').timestamp()
+                except ValueError:
+                    continue
+                if ts < since or ts > now + 60:
+                    continue
+                b = min(buckets - 1, int((ts - since) / step))
+                series[b]['requests'] += 1
+                code, ua = int(m[5]), m[6]
+                if m[3] != 'GET' or code >= 400 or ROBOT.search(ua) or STATIC_ASSET.search(m[4]):
+                    continue
+                series[b]['pages'] += 1
+                try:
+                    net = str(ipaddress.ip_network(m[1] + ('/24' if '.' in m[1] else '/48'), strict=False))
+                except ValueError:
+                    net = m[1]
+                who = hashlib.sha256(f'{net}|{ua}|{time.strftime("%Y%m%d", time.localtime(ts))}'.encode()).hexdigest()[:16]
+                visitors.add(who)
+                h = per_host.setdefault(host, {'pages': 0, 'visitors': set()})
+                h['pages'] += 1
+                h['visitors'].add(who)
+    top = sorted(({'host': str(k)[:48], 'pages': v['pages'], 'visitors': len(v['visitors'])} for k, v in per_host.items()), key=lambda x: -x['pages'])[:8]
+    stamp_iso = re.compile(r'^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)')
+    stamp_any = re.compile(r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?|[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2})')
+    bans = _count_since('/var/log/fail2ban.log', since, ' Ban ', stamp_iso) if Path('/var/log/fail2ban.log').exists() else None
+    fw_log = next((p for p in ('/var/log/ufw.log', '/var/log/firewalld') if Path(p).exists()), None)
+    firewall = _count_since(fw_log, since, 'BLOCK', stamp_any) if fw_log else None
+    return {'generated': int(now), 'source': 'nginx', 'available': found,
+            'totals': {'visitors': len(visitors), 'pages': sum(s['pages'] for s in series), 'requests': sum(s['requests'] for s in series)},
+            'series': series, 'top_sites': top, 'events': {'firewall': firewall, 'bans': bans}, 'banned_now': None, 'mail_queue': None}
+
+
+def screen_traffic():
+    """Página 3: o JSON de XDC_SCREEN_TRAFFIC quando existe (os scripts do servidor sabem mais), senão os registos do Nginx (guardados 5 min)."""
+    external = traffic()
+    if external:
+        return external
+    if time.time() - _builtin_cache['at'] > 300 or _builtin_cache['value'] is None:
+        try:
+            _builtin_cache['value'] = builtin_traffic()
+        except Exception as exc:       # um registo estranho nunca apaga a página
+            print(f'xdc-screen: traffic: {exc}', file=sys.stderr)
+            _builtin_cache['value'] = _builtin_cache['value'] or {}
+        _builtin_cache['at'] = time.time()
+    return _builtin_cache['value']
+
+
 def unit_states(units):
     """Estado de várias unidades systemd numa só chamada."""
     if not units or not shutil.which('systemctl'):
@@ -510,7 +641,7 @@ class Collector:
         return {'health': health}
 
     def _traffic(self):
-        return {'traffic': traffic()}
+        return {'traffic': screen_traffic()}
 
     def _processes(self):
         """O que mais pesa, por aplicação (somando os processos com o mesmo nome): é o que o ecrã mostra, na mesma medição do painel."""
@@ -754,10 +885,11 @@ def brand_logo():
     return logo.read_bytes(), next(k for k, v in panel.LOGO_TYPES.items() if v == logo.suffix[1:])
 
 
-KIOSK_VIEWS = ('main', 'details', 'traffic')   # a terceira (visitas, sensores, armazenamento) é opcional: só existe com XDC_SCREEN_TRAFFIC e só aparece se for escolhida
-KIOSK_DEFAULT_VIEWS = ['main', 'details']        # por omissão o ecrã tem duas páginas
+KIOSK_VIEWS = ('main', 'details', 'traffic')   # visão geral, gráficos e detalhe, visitas (registos do Nginx ou XDC_SCREEN_TRAFFIC) com sensores e armazenamento
+KIOSK_DEFAULT_VIEWS = list(KIOSK_VIEWS)           # por omissão o ecrã roda pelas três páginas
+VIEWS_VERSION = 2       # configurações gravadas antes da v2 tinham a página 3 escondida: passam a ter as três
 KIOSK_LANGS = ('', 'pt', 'pt-br', 'en', 'es', 'fr', 'de')
-DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_DEFAULT_VIEWS), 'rotate': 10, 'page': 5, 'margin': 0, 'shift': True, 'mask_ips': True,
+DEFAULT_CONFIG = {'theme': 'azul', 'lang': '', 'views': list(KIOSK_DEFAULT_VIEWS), 'views_version': VIEWS_VERSION, 'rotate': 10, 'page': 5, 'margin': 0, 'shift': True, 'mask_ips': True,
                   'dim_enabled': True, 'dim_from': '22:00', 'dim_to': '07:00', 'dim_level': 55}
 
 
@@ -779,9 +911,12 @@ def clean_config(raw):
         except (TypeError, ValueError):
             return d[key]
     theme = os.environ.get('XDC_SCREEN_THEME') or raw.get('theme') or d['theme']
-    views = [v for v in KIOSK_VIEWS if v in (raw.get('views') if isinstance(raw.get('views'), list) else d['views'])] or ['main']
+    chosen = raw.get('views') if isinstance(raw.get('views'), list) else d['views']
+    if isinstance(raw.get('views'), list) and raw.get('views_version', 1) < VIEWS_VERSION and 'traffic' not in chosen and {'main', 'details'} <= set(chosen):
+        chosen = [*chosen, 'traffic']     # antes a página 3 nem se podia escolher sem ficheiro externo: quem tinha as duas recebe as três
+    views = [v for v in KIOSK_VIEWS if v in chosen] or ['main']
     flag = lambda key: bool(raw.get(key, d[key]))
-    return {'theme': theme if theme in KIOSK_THEMES else d['theme'], 'lang': raw.get('lang') if raw.get('lang') in KIOSK_LANGS else '', 'views': views,
+    return {'theme': theme if theme in KIOSK_THEMES else d['theme'], 'lang': raw.get('lang') if raw.get('lang') in KIOSK_LANGS else '', 'views': views, 'views_version': VIEWS_VERSION,
             'rotate': number('rotate', 5, 120), 'page': number('page', 3, 30), 'margin': number('margin', 0, 8), 'shift': flag('shift'), 'mask_ips': flag('mask_ips'),
             'dim_enabled': flag('dim_enabled'), 'dim_from': _clock(raw.get('dim_from'), d['dim_from']), 'dim_to': _clock(raw.get('dim_to'), d['dim_to']), 'dim_level': number('dim_level', 20, 100)}
 
@@ -807,8 +942,6 @@ def kiosk_payload(collector, points=120):
     except Exception as exc:    # sem marca o ecrã usa a predefinida; nunca deixa de desenhar
         print(f'xdc-screen: brand: {exc}', file=sys.stderr)
     config = screen_config()
-    if data.get('traffic') is None:      # sem XDC_SCREEN_TRAFFIC a página 3 não existe: o ecrã continua com duas páginas
-        config = {**config, 'views': [v for v in config['views'] if v != 'traffic'] or ['main']}
     if config['lang']:
         data['lang'] = config['lang']
     return {'data': data, 'history': {k: v[-points:] for k, v in history.items()}, 'now': time.time(), 'theme': config['theme'], 'config': config, 'build': build_id()}

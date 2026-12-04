@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.9'
+VERSION = '0.8.10'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -212,6 +212,31 @@ def is_loopback(host):
     return ip.is_loopback or bool(getattr(ip, 'ipv4_mapped', None) and ip.ipv4_mapped.is_loopback)
 
 
+def forwarded_peer(request):
+    """O endereço real de quem pede quando o painel está atrás de um proxy nesta máquina (Nginx, Caddy, cloudflared), ou None.
+
+    Um pedido que chega de 127.0.0.1 com cabeçalhos de reencaminhamento não veio pelo túnel SSH: veio de um proxy local, e quem pede
+    está algures na rede. Sem isto, esses pedidos passavam por «túnel SSH» e partilhavam todos o mesmo limite de tentativas de login.
+    Os cabeçalhos só contam quando a ligação vem desta máquina (de fora, qualquer um os podia inventar)."""
+    peer = request.client.host if request.client else ''
+    if not is_loopback(peer):
+        return None
+    for name in ('cf-connecting-ip', 'x-real-ip', 'x-forwarded-for'):
+        value = request.headers.get(name, '')
+        if not value:
+            continue
+        try:
+            return str(ipaddress.ip_address(value.split(',')[-1].strip().split('%')[0]))
+        except ValueError:
+            return '0.0.0.0'      # cabeçalho presente mas ilegível: é um proxy, não o túnel
+    return None
+
+
+def client_address(request):
+    """O endereço a usar no limite de tentativas e na auditoria: o real, mesmo atrás de um proxy local."""
+    return forwarded_peer(request) or (request.client.host if request.client else 'local')
+
+
 _access_cache = {'at': 0.0, 'value': True}
 
 
@@ -252,10 +277,37 @@ def asset_build():
     return _build['value']
 
 
+_reach = {'at': 0.0, 'value': ''}
+SAFE_ORIGIN = re.compile(r'^https?://[A-Za-z0-9.\-\[\]:]{1,255}$')
+
+
+def reach_origins():
+    """Os endereços dos projetos, para a página os poder testar «a partir deste computador» (connect-src). Sem isto a política de
+    segurança do próprio painel bloqueava o teste e todos os endereços apareciam como «não abre»."""
+    if time.time() - _reach['at'] > 60:
+        found = set()
+        try:
+            from . import tunnel
+            for site in store.sites():
+                for address in tunnel.site_addresses(site)['list']:
+                    origin = '/'.join(str(address.get('url') or '').split('/')[:3])
+                    if SAFE_ORIGIN.fullmatch(origin):
+                        found.add(origin)
+        except Exception:
+            found = set()
+        _reach.update(at=time.time(), value=' '.join(sorted(found)[:60]))
+    return _reach['value']
+
+
 @app.middleware('http')
 async def security(request: Request, call_next):
     path = request.url.path
     peer = request.client.host if request.client else ''
+    # atrás de um proxy local o pedido chega de 127.0.0.1 mas não veio pelo túnel SSH. Quem declarou o endereço público em XDC_ORIGIN
+    # montou o proxy de propósito (continua a entrar, com login); sem isso, «só por túnel» vale também para o que o proxy traz.
+    proxied = forwarded_peer(request) if path != '/api/gateway/auth' else None
+    if proxied and not is_loopback(proxied) and not os.environ.get('XDC_ORIGIN'):
+        peer = proxied
     if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/') \
             and not (await asyncio.to_thread(cfaccess.username_for, request.headers, request.cookies))[0]:   # login Cloudflare Access válido também serve
         if path.startswith('/api/'):
@@ -284,7 +336,8 @@ async def security(request: Request, call_next):
             return JSONResponse({'detail': 'Origem não autorizada.'}, status_code=403)
     response = await call_next(request)
     response.headers.update({'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin'})
-    response.headers.setdefault('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    extra = await asyncio.to_thread(reach_origins) if path == '/' else ''
+    response.headers.setdefault('Content-Security-Policy', f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; connect-src 'self'{' ' + extra if extra else ''}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     if path.startswith('/api/') and 'cache-control' not in response.headers:
         response.headers['Cache-Control'] = 'no-store'
     elif path.startswith('/assets/') and response.status_code == 200 and request.query_params.get('v') == asset_build():
@@ -323,15 +376,20 @@ def session_response(request=None, user_id=None):
     store.execute('INSERT INTO sessions(token,csrf,expires,created,ip,agent,user_id) VALUES (?,?,?,?,?,?,?)',
                   (hashlib.sha256(token.encode()).hexdigest(), csrf, time.time() + hours * 3600, time.time(), ip, agent, user_id))
     response = JSONResponse({'ok': True, 'csrf': csrf})
-    response.set_cookie('xdc_session', token, httponly=True, secure=os.environ.get('XDC_SECURE_COOKIE', '0') == '1', samesite='strict', max_age=hours * 3600)
+    # o cookie só viaja por HTTPS quando o pedido chegou por HTTPS (direto ou por um proxy desta máquina), mesmo sem XDC_SECURE_COOKIE=1
+    https = bool(request) and (request.url.scheme == 'https' or (is_loopback(request.client.host if request.client else '') and request.headers.get('x-forwarded-proto', '').split(',')[0].strip() == 'https'))
+    response.set_cookie('xdc_session', token, httponly=True, secure=os.environ.get('XDC_SECURE_COOKIE', '0') == '1' or https, samesite='strict', max_age=hours * 3600)
     return response
 
 
 def throttle(request):
-    ip = request.client.host if request.client else 'local'
+    ip = client_address(request)
     now = time.time()
-    if len(attempts) > 10000:
-        attempts.clear()
+    if len(attempts) > 10000:      # só se esquecem os endereços cujo prazo já passou: limpar tudo devolvia tentativas a quem estava bloqueado
+        for key in [k for k, times in attempts.items() if not times or now - times[-1] >= 900]:
+            del attempts[key]
+        if len(attempts) > 50000:
+            attempts.clear()
     attempts[ip] = [t for t in attempts.get(ip, []) if now - t < 900]
     if len(attempts[ip]) >= 10:
         raise HTTPException(429, 'Demasiadas tentativas. Aguarda 15 minutos.')
@@ -406,7 +464,7 @@ def login(data: Credentials, request: Request):
     if not accounts.verify_second_factor(users[0], data.otp):
         return JSONResponse({'detail': 'Código de verificação incorreto.', 'otp_required': True}, status_code=401)
     store.execute('UPDATE users SET last_login=? WHERE id=?', (time.time(), users[0]['id']))
-    store.audit('session.login', request.client.host if request.client else 'local', actor=users[0]['username'])
+    store.audit('session.login', client_address(request), actor=users[0]['username'])
     return session_response(request, users[0]['id'])
 
 
@@ -1059,8 +1117,14 @@ def site_files(site_id: str, path: str = ''):
 
 
 @app.get('/api/jobs')
-def jobs():
-    return store.query('SELECT * FROM jobs ORDER BY created DESC LIMIT 100')
+def jobs(request: Request):
+    # a página pergunta de 5 em 5 s e a resposta leva os registos completos das últimas 100 operações: quando nada mudou
+    # (o normal) responde-se 304, sem ler nem enviar os registos
+    marks = store.query('SELECT id, status, finished, LENGTH(log) AS size FROM jobs ORDER BY created DESC LIMIT 100')
+    etag = '"' + hashlib.sha256(json.dumps(marks, sort_keys=True).encode()).hexdigest()[:24] + '"'
+    if request.headers.get('if-none-match') == etag:
+        return Response(status_code=304, headers={'ETag': etag})
+    return JSONResponse(store.query('SELECT * FROM jobs ORDER BY created DESC LIMIT 100'), headers={'ETag': etag})
 
 
 @app.get('/api/audit')

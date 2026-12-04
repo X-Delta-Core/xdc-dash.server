@@ -6,6 +6,21 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.10 · 2026-12-04
+
+**Monitor with three pages and built-in visits, safer behind a proxy, good-practice advice and lighter polling**
+- **Monitor screen: three pages by default, visits without extra setup.** Page 3 (visits, sensors, storage) no longer needs `XDC_SCREEN_TRAFFIC`: the panel reads the Nginx access logs of your sites (`xdc-*.access.log` and `access.log`) and shows visitors, page views and requests of the last 24 hours, the most visited sites and the Fail2ban and firewall blocks. With `XDC_SCREEN_TRAFFIC` set, that file still wins. Screens saved with pages 1 and 2 get page 3 automatically; a choice made from now on in *Settings → Server screen* is kept as it is.
+- **«SSH tunnel only» also holds behind a local proxy.** A request that reaches the panel from this machine with forwarding headers (`X-Real-IP`, `X-Forwarded-For`, `CF-Connecting-IP`) came through a local proxy, not through the SSH tunnel, and is now treated as coming from the network. If you put Nginx or Caddy in front of the panel on purpose, keep `XDC_ORIGIN` set to the public address (as the example file says) or choose *Direct access* in *Settings → Security*; both keep working, sign-in is always required.
+- **Sign-in attempt limit per real visitor:** behind a local proxy every visitor shared the same limit, so ten wrong passwords from anyone locked everybody out for 15 minutes. The limit now uses the real address, and when the table fills up only expired entries are forgotten.
+- **Session cookie marked `Secure` whenever the request arrived over HTTPS** (directly or through a proxy on this machine), even without `XDC_SECURE_COOKIE=1`. Plain `http://127.0.0.1` through the SSH tunnel works as before.
+- **Fixed: «Opens on this computer» always said no.** The panel's own security policy blocked the test. The page may now test the addresses of your projects (and nothing else); an address created after the page loaded asks for a reload instead of showing a false «does not open».
+- **Good-practice advice in the notification centre:** administrators without two-step verification, alerts with no channel turned on, and sites without an uptime monitor. Advice is informative: it does not light the counter, is not sent by email or Telegram and does not show on the monitor.
+- **Notification centre grouped by severity:** problems, warnings, updates and advice, each under its own heading.
+- **Lighter polling:** the operations list (asked every 5 seconds) answers «not modified» when nothing changed, instead of sending the full logs of the last 100 operations each time.
+- **Overview: ping on the Network card, an Internet chart and a visits chart.** The *Network* card now shows the measured ping, coloured by the connection grade. The internet measurements left the top of the page and became a latency chart further down (with download, upload, jitter, loss and link under it), next to a new **Website visits** chart: page views and requests of the last 24 hours across every site, with visitors and the most visited site.
+- **Fixed: site statistics missed the visits made through a subdomain.** A project reached through a linked subdomain (for example over the Cloudflare Tunnel) writes to its own access log, which *Analytics* did not read: the site showed almost no visits. Analytics, the Overview and the monitor now add up the site's log and the logs of its subdomains.
+- **Tabs never hide pages any more.** With a narrow window the sub-pages of *Server* (and of any other tabbed page) slid out of view with no scrollbar to reach them; tabs now wrap onto the next line, so every page is always visible.
+
 ## 0.8.9 · 2026-12-03
 
 **Monitor restart loop fixed, real internet quality and a redesigned monitor screen**

@@ -106,14 +106,20 @@ const Reach = {
     lan: 'Só abre a partir da mesma rede do servidor.',
   },
   test: url => new Promise(done => {
-    const stop = new AbortController(), timer = setTimeout(() => { stop.abort(); done(false); }, 7000);
-    fetch(url, { mode: 'no-cors', cache: 'no-store', signal: stop.signal }).then(() => { clearTimeout(timer); done(true); }).catch(() => { clearTimeout(timer); done(false); });
+    const stop = new AbortController(), timer = setTimeout(() => { stop.abort(); finish(false); }, 7000);
+    // endereço criado depois de a página abrir: a política de segurança ainda não o conhece e o teste não diz nada (null), em vez de dizer «não abre»
+    let blocked = false;
+    const origin = url.split('/').slice(0, 3).join('/'), onBlock = e => { if (String(e.blockedURI || '').startsWith(origin)) blocked = true; };
+    const finish = ok => { clearTimeout(timer); document.removeEventListener('securitypolicyviolation', onBlock); done(blocked ? null : ok); };
+    document.addEventListener('securitypolicyviolation', onBlock);
+    fetch(url, { mode: 'no-cors', cache: 'no-store', signal: stop.signal }).then(() => finish(true)).catch(() => setTimeout(() => finish(false), 50));
   }),
   async run(root) {
     await Promise.all($$('[data-reach]', root).map(async node => {
       node.innerHTML = '<span class="badge">A testar neste computador…</span>';
       const ok = await Reach.test(node.dataset.reach);
       if (!node.isConnected) return;
+      if (ok === null) { node.innerHTML = '<span class="badge">Atualiza a página para testar</span>'; return; }
       node.innerHTML = ok ? badge('ok', 'Abre neste computador') : badge('warn', 'Não abre neste computador');
       if (!ok) node.title = Reach.HINTS[node.dataset.kind] || '';
       if (!ok && Reach.HINTS[node.dataset.kind]) node.closest('.row')?.insertAdjacentHTML('afterend', `<p class="muted reach-hint">${esc(Reach.HINTS[node.dataset.kind])}</p>`);

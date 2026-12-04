@@ -239,6 +239,11 @@ svg.bars rect:nth-child(4n+2) { animation-delay: .04s; } svg.bars rect:nth-child
 .notif { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .notif strong { display: block; font-size: 13.5px; } .notif small { display: block; color: var(--muted); font-size: 12.5px; margin: 2px 0 8px; line-height: 1.5; }
 .notif .row { gap: 6px; }
+.kpi .k-note { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi .k-note.ok { color: var(--success); } .kpi .k-note.warn { color: var(--warning); } .kpi .k-note.bad { color: var(--danger); }
+.notif-group { margin-top: 14px; } .notif-group:first-of-type { margin-top: 4px; }
+.notif-title { margin: 0; padding-bottom: 2px; font-size: 11px; line-height: 16px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); }
+.notif-group .notif:last-child { border-bottom: 0; }
 
 /* Wizard modal */
 dialog.ui-dialog.wizard { width: 820px; }

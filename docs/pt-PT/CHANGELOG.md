@@ -6,6 +6,21 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.10 · 2026-12-04
+
+**Monitor com três páginas e visitas incluídas, mais seguro atrás de um proxy, conselhos de boas práticas e menos pedidos**
+- **Ecrã do monitor: três páginas por omissão, visitas sem configuração extra.** A página 3 (visitas, sensores, armazenamento) já não precisa de `XDC_SCREEN_TRAFFIC`: o painel lê os registos de acesso do Nginx dos teus sites (`xdc-*.access.log` e `access.log`) e mostra visitantes, páginas vistas e pedidos das últimas 24 horas, os sites mais visitados e os bloqueios do Fail2ban e da firewall. Com `XDC_SCREEN_TRAFFIC` definido, esse ficheiro continua a mandar. Os ecrãs guardados com as páginas 1 e 2 recebem a página 3 sozinhos; uma escolha feita a partir de agora em *Definições → Ecrã do servidor* fica tal e qual.
+- **«Só por túnel SSH» vale também atrás de um proxy local.** Um pedido que chega ao painel desta máquina com cabeçalhos de reencaminhamento (`X-Real-IP`, `X-Forwarded-For`, `CF-Connecting-IP`) veio por um proxy local, não pelo túnel SSH, e passa a ser tratado como vindo da rede. Se puseste o Nginx ou o Caddy à frente do painel de propósito, mantém `XDC_ORIGIN` com o endereço público (como diz o ficheiro de exemplo) ou escolhe *Acesso direto* em *Definições → Segurança*; ambos continuam a funcionar, sempre com início de sessão.
+- **Limite de tentativas de login por visitante real:** atrás de um proxy local todos os visitantes partilhavam o mesmo limite, e dez palavras-passe erradas de qualquer pessoa bloqueavam toda a gente durante 15 minutos. O limite usa agora o endereço real e, quando a tabela enche, só se esquecem as entradas já vencidas.
+- **Cookie de sessão marcado `Secure` sempre que o pedido chegou por HTTPS** (direto ou por um proxy desta máquina), mesmo sem `XDC_SECURE_COOKIE=1`. O `http://127.0.0.1` pelo túnel SSH funciona como antes.
+- **Corrigido: «Abre neste computador» dizia sempre que não.** A política de segurança do próprio painel bloqueava o teste. A página pode agora testar os endereços dos teus projetos (e nada mais); um endereço criado depois de a página abrir pede para a atualizar em vez de mostrar um falso «não abre».
+- **Conselhos de boas práticas no centro de notificações:** administradores sem verificação em dois passos, alertas sem nenhum canal ligado e sites sem monitor de disponibilidade. Os conselhos são informativos: não acendem o contador, não vão por email nem Telegram e não aparecem no monitor.
+- **Centro de notificações agrupado por gravidade:** problemas, avisos, atualizações e conselhos, cada grupo com o seu título.
+- **Menos pedidos pesados:** a lista de operações (pedida de 5 em 5 segundos) responde «não modificado» quando nada mudou, em vez de enviar de cada vez os registos completos das últimas 100 operações.
+- **Visão geral: ping no cartão Rede, um gráfico da Internet e um gráfico de visitas.** O cartão *Rede* mostra agora o ping medido, com a cor da nota da ligação. As medições da internet saíram do topo da página e passaram a um gráfico de latência mais abaixo (com descarga, envio, variação, perda e ligação por baixo), ao lado de um novo gráfico **Visitas aos sites**: páginas vistas e pedidos das últimas 24 horas em todos os sites, com os visitantes e o site mais visitado.
+- **Corrigido: as estatísticas de um site não contavam as visitas feitas por um subdomínio.** Um projeto aberto por um subdomínio ligado (por exemplo pelo Cloudflare Tunnel) escreve no seu próprio registo de acessos, que o *Analytics* não lia: o site aparecia quase sem visitas. O Analytics, a Visão geral e o monitor somam agora o registo do site e os dos seus subdomínios.
+- **Os separadores já não escondem páginas.** Numa janela estreita as subpáginas de *Servidor* (e de qualquer outra página com separadores) saíam de vista sem barra de deslocamento para lá chegar; os separadores passam agora para a linha seguinte e estão sempre todos visíveis.
+
 ## 0.8.9 · 2026-12-03
 
 **Ciclo de reinícios do monitor corrigido, qualidade real da internet e ecrã do monitor redesenhado**
