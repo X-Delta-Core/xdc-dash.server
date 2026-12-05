@@ -41,7 +41,9 @@ PACKAGES = {
     'python-venv': {'apt-get': ['python3-venv', 'python3-pip'], 'dnf': ['python3-pip'], 'apk': ['py3-pip'], 'pacman': ['python-pip']},
     'composer': {'apt-get': ['composer'], 'dnf': ['composer'], 'apk': ['composer'], 'pacman': ['composer']},
     'build-tools': {'apt-get': ['build-essential', 'python3'], 'dnf': ['gcc-c++', 'make', 'python3'], 'apk': ['build-base', 'python3'], 'pacman': ['base-devel', 'python']},
-    'php': {'apt-get': ['php-fpm', 'php-cli', 'php-mysql'], 'dnf': ['php-fpm', 'php-cli', 'php-mysqlnd'], 'apk': ['php83-fpm', 'php83', 'php83-mysqli'], 'pacman': ['php-fpm']},
+    # curl, mbstring e opcache: o que os sites PHP vindos da Hostinger esperam ter (chamadas a APIs, texto UTF-8, cache de bytecode)
+    'php': {'apt-get': ['php-fpm', 'php-cli', 'php-mysql', 'php-curl', 'php-mbstring', 'php-xml', 'php-opcache'], 'dnf': ['php-fpm', 'php-cli', 'php-mysqlnd', 'php-mbstring', 'php-xml', 'php-opcache'],
+            'apk': ['php83-fpm', 'php83', 'php83-mysqli', 'php83-curl', 'php83-mbstring', 'php83-session', 'php83-opcache'], 'pacman': ['php-fpm']},
 }
 
 

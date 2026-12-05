@@ -187,6 +187,31 @@ class ThreePages(unittest.TestCase):
         empty = screen.builtin_traffic(now=now, logs=Path(tempfile.mkdtemp()) / 'nao-existe')
         self.assertEqual((empty['totals']['pages'], empty['available']), (0, False))
 
+    def test_live_traffic_reads_only_new_lines_and_survives_rotation(self):
+        logs = Path(tempfile.mkdtemp())
+        now = time.time()
+        stamp = lambda ago: time.strftime('%d/%b/%Y:%H:%M:%S +0000', time.gmtime(now - ago))
+        line = lambda ago, ip, path='/': f'{ip} - - [{stamp(ago)}] "GET {path} HTTP/1.1" 200 512 "-" "Mozilla/5.0 Firefox/130"\n'
+        log = logs / 'xdc-loja.access.log'
+        log.write_text(line(90, '1.2.3.4') + line(80, '5.6.7.8'), encoding='utf-8')
+        with patch.object(screen, '_log_hosts', lambda: {'loja': 'loja.exemplo.pt'}):
+            live = screen.LiveTraffic(logs)
+            self.assertEqual(live.update(now).snapshot(now)['totals'], {'visitors': 2, 'pages': 2, 'requests': 2})
+            self.assertEqual(live.update(now).snapshot(now)['totals']['requests'], 2)             # nada novo: nada contado duas vezes
+            with log.open('a', encoding='utf-8') as f:
+                f.write(line(5, '9.9.9.9', '/novo') + '1.1.1.1 - - [' + stamp(2))                      # a última linha ainda está a meio
+            got = live.update(now).snapshot(now)
+            self.assertEqual((got['totals']['requests'], got['totals']['visitors'], got['live']['requests']), (3, 3, 3))
+            with log.open('a', encoding='utf-8') as f:
+                f.write('] "GET /fim HTTP/1.1" 200 1 "-" "Mozilla/5.0 Firefox/130"\n')                # agora completa: conta uma vez
+            self.assertEqual(live.update(now).snapshot(now)['totals']['requests'], 4)
+            log.rename(logs / 'xdc-loja.access.log.1')                                                # o logrotate rodou o registo
+            log.write_text(line(1, '2.2.2.2', '/depois'), encoding='utf-8')
+            self.assertEqual(live.update(now).snapshot(now)['totals']['requests'], 5)                 # o novo desde o início, o antigo não se repete
+            later = now + 25 * 3600
+            self.assertEqual(live.update(later).snapshot(later)['totals'], {'visitors': 0, 'pages': 0, 'requests': 0})   # passadas 24 h sai tudo
+            self.assertEqual((live.minutes, live.visitors, live.host_pages), ({}, {}, {}))            # e a memória fica limpa
+
     def test_traffic_file_wins_over_nginx_logs(self):
         path = Path(tempfile.mkdtemp()) / 't.json'
         path.write_text(json.dumps({'totals': {'visitors': 5, 'pages': 9, 'requests': 20}}), encoding='utf-8')

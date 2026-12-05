@@ -194,6 +194,9 @@ def verify(repository, branch=None, credential=None):
             'candidates': _safe_candidates(files, owner, repo, branch, token)}
 
 
+SITE_FOLDERS = ('public_html', 'htdocs', 'www', 'public', 'site', 'web')
+
+
 def analyze_from(names, read, paths=None):
     """Analisa a raiz de um repositório e devolve os tipos de projeto possíveis, do mais provável para o menos provável.
     `names` são os nomes na raiz; `read(path)` devolve o texto de um ficheiro (ou None). Cada candidato traz tudo o que o
@@ -285,6 +288,22 @@ def analyze_from(names, read, paths=None):
         add(id='dockerfile', label='Dockerfile', runtime='docker', compose_file=stack.GENERATED_COMPOSE, confidence=86 if not out else 60, reason='Dockerfile na raiz',
             notes=['O painel cria o Compose sozinho e publica o container só em 127.0.0.1.',
                    f'Porta do container: {inner} (EXPOSE).' if inner else 'O Dockerfile não tem EXPOSE: a aplicação tem de escutar na porta da variável PORT.'])
+    if not {'package.json', 'composer.json', 'index.php', 'index.html'} & n:
+        # site numa subpasta, ao lado de outras coisas (API, app móvel…): é o caso de quem vem da Hostinger com public_html/
+        names_all = set(paths)
+        for folder in SITE_FOLDERS:
+            score = 98 if folder == 'public_html' else 80
+            if f'{folder}/index.php' in names_all:
+                notes = ['O .htaccess não é lido pelo Nginx: o painel traduz as regras de bloqueio (pastas internas, /admin…) para o Nginx.']
+                if f'{folder}/composer.json' in names_all:
+                    notes.append('Corre composer install na publicação.')
+                add(id=f'php-{folder}', label=f'PHP (pasta {folder})', runtime='php', public_dir=folder, confidence=score,
+                    reason=f'{folder}/index.php: o site está nesta pasta', notes=notes)
+                break
+            if f'{folder}/index.html' in names_all:
+                add(id=f'static-{folder}', label=f'Site estático (pasta {folder})', runtime='static', public_dir=folder, confidence=score - 4,
+                    reason=f'{folder}/index.html: o site está nesta pasta')
+                break
     if 'index.html' in n:
         add(id='static', label='Site estático (HTML)', runtime='static', confidence=82 if not out else 40, reason='index.html na raiz')
     elif not out:
@@ -336,9 +355,15 @@ def _safe_candidates(files, owner, repo, branch, token):
         full = stack.analyze(paths, read)
     except (GitError, ValueError, OSError, KeyError, AttributeError):
         full = None
-    if full:
-        out = [full, *[c for c in out if c['id'] != 'static-unknown']]
-    return out
+    return merge_candidates(out, full)
+
+
+def merge_candidates(out, full):
+    """A aplicação completa (.NET, frontend + API) entra pela sua confiança, não sempre à frente: um site em public_html/
+    ao lado de uma API é o site. Com ela, o «Site estático» por exclusão deixa de fazer sentido."""
+    if not full:
+        return out
+    return sorted([full, *[c for c in out if c['id'] != 'static-unknown']], key=lambda c: -c['confidence'])
 
 
 def detect_files(names):

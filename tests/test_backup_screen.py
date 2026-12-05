@@ -539,7 +539,25 @@ class KioskTests(unittest.TestCase):
         data = collector.view()[0]
         self.assertEqual(data['value'], 1)
         self.assertIn('fine', data['ages'])
-        self.assertEqual({name for name, _ in screen.Collector.PARTS} >= {'_security', '_certs', '_docker', '_apps', '_network', '_system'}, True)
+        self.assertEqual({name for name, _ in screen.Collector.PARTS} >= {'_security', '_certs', '_processes', '_apps', '_network', '_system'}, True)
+        self.assertNotIn('_docker', {name for name, _ in screen.Collector.PARTS})     # o «docker stats» de 15 em 15 s saiu: o ecrã mostra processos
+
+    def test_process_summary_counts_states_and_reads_proc(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc = Path(folder)
+            (proc / 'sys' / 'fs').mkdir(parents=True)
+            (proc / 'net').mkdir()
+            (proc / 'stat').write_text('cpu  1 2 3\nprocesses 123456\nprocs_running 2\n')
+            (proc / 'sys' / 'fs' / 'file-nr').write_text('4096\t96\t9223372036854775807\n')
+            (proc / 'net' / 'sockstat').write_text('sockets: used 300\nTCP: inuse 40 orphan 0 tw 12 alloc 50 mem 3\n')
+            (proc / 'net' / 'sockstat6').write_text('TCP6: inuse 5\n')
+            top = [{'pid': 1, 'name': 'nginx', 'user': 'www', 'cpu': 1.0, 'memory': 10}, {'pid': 2, 'name': 'node', 'user': 'xdc', 'cpu': 9.5, 'memory': 5}]
+            s = screen.process_summary(top, proc=str(proc))
+        self.assertEqual((s['forks'], s['fds'], s['tcp'], s['tcp_tw']), (123456, 4000, 45, 12))
+        self.assertEqual(s['total'], s['running'] + s['sleeping'] + s['zombie'] + s['stopped'])
+        self.assertGreater(s['total'], 0)
+        self.assertEqual([p['name'] for p in s['top']], ['node', 'nginx'])      # os que mais trabalham primeiro
+        self.assertGreater(s['boot'], 0)
 
     def test_old_screen_left_behind_by_a_panel_update_is_detected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -663,6 +681,20 @@ class KioskTests(unittest.TestCase):
             self.assertNotIn('innerHTML', text, name)
             self.assertNotRegex(text, r'\son\w+\s*=' if name.endswith('.html') else r'setAttribute\(\s*[\'"]on', name)
             self.assertNotIn('style="', text, name)
+
+    def test_rotation_never_blanks_reloads_midway_or_wakes_the_console_by_itself(self):
+        js = (screen.KIOSK_WEB / 'screen' / 'screen.js').read_text(encoding='utf-8')
+        css = (screen.KIOSK_WEB / 'screen' / 'screen.css').read_text(encoding='utf-8')
+        html = (screen.KIOSK_WEB / 'screen' / 'index.html').read_text(encoding='utf-8')
+        self.assertNotIn('location.reload(), 3600', js)                       # já não recarrega de hora a hora a meio de uma página
+        self.assertNotIn('++errors >= 5', js)                                 # nem depois de cinco erros (voltava à página 1 com o ecrã de espera)
+        self.assertIn('if (next === 0 && wantsReload(nowMs))', js)            # recarrega só no regresso à página 1…
+        self.assertIn('sessionStorage.setItem(KEEP', js)                      # …levando os dados, para desenhar logo
+        self.assertIn("event.type === 'mousemove' && !moved(event)", js)      # o mousemove do Chromium com o cursor parado não mostra a «Consola»
+        self.assertIn("img.getAttribute('src') !== src", js)                 # o logótipo não é recarregado a cada leitura
+        self.assertNotIn('transition: transform 2s', css)                     # o ecrã não desliza a meio de uma página
+        self.assertIn('id="pr-stats"', html)                                  # processos no lugar dos containers
+        self.assertNotIn('id="ct"', html)
 
 
 if __name__ == '__main__':

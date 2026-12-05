@@ -6,6 +6,17 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.14 · 2026-12-05
+
+**Ecrã do monitor ao vivo e sem piscar, alojamento de sites PHP vindos de alojamento partilhado, afinação para muito tráfego e marca X Delta Core nova**
+- **Ecrã do monitor que nunca fica em branco nem entra em ciclo.** As três páginas rodam com um esbatimento simples; a página deixou de se recarregar a meio da rotação (de hora a hora, ou depois de cinco erros): renova-se de seis em seis horas, só quando a rotação volta à página 1 e levando os últimos dados, por isso o ecrã «À espera…» não volta a aparecer. O botão «Consola» deixou de aparecer sozinho: o Chromium envia um movimento de rato falso quando a página muda por baixo do cursor parado, e agora só conta um movimento real. O logótipo deixou de ser pedido de novo a cada leitura.
+- **Tudo no ecrã é ao vivo.** Leituras de 2 em 2 s; processos, visitas e atividade de 5 em 5 s. As visitas seguem os registos do Nginx linha a linha (lê-se só o que é novo, com a rotação dos registos incluída) em vez de reler o dia inteiro de cinco em cinco minutos, e a página mostra o que aconteceu nos últimos cinco minutos ao lado do total das 24 horas.
+- **Processos em vez de containers.** A página Detalhes mostra quantos processos há, em execução, em espera e zombie, threads, ligações TCP, ficheiros abertos e os que mais trabalham; o cartão Máquina junta a data de arranque, os utilizadores do sistema e os processos criados desde o arranque; a Visão geral mostra o total.
+- **Sites dentro de `public_html/` (ou `www/`, `htdocs/`…) são reconhecidos.** Um repositório com o site numa subpasta é proposto primeiro como PHP ou estático, e já não só como ASP.NET. As regras de bloqueio do `.htaccess` (que o Nginx não lê) são traduzidas para Nginx, por isso pastas como `app/` continuam fechadas.
+- **Pronto para muito tráfego.** O Nginx mantém ligações abertas a cada aplicação (upstreams com keepalive), 16 384 ligações por worker, cache de ficheiros abertos e buffers afinados; o PHP-FPM passa de 5 para até 128 processos conforme a memória, com curl, mbstring e opcache instalados; os serviços das aplicações ficam com 65 536 ficheiros abertos.
+- **As pré-visualizações dos projetos aparecem logo.** A lista de sites desenha cada captura de imediato a partir da cache do navegador (o endereço leva a data da captura e fica em cache um ano) e uma captura nova só substitui a antiga depois de carregada; os cartões deixaram de ficar vazios cada vez que a página se redesenha.
+- **Marca X Delta Core nova.** O X dourado, sem caixa à volta, é a primeira letra do nome escrito por extenso («X DELTA CORE»), no painel, na página de entrada e no monitor. O favicon é só o X, já não um quadrado, também na marca padrão XDC Control.
+
 ## 0.8.13 · 2026-12-04
 
 **APIs escondidas atrás do site, ferramentas de alojamento como na Hostinger, marca X Delta Core e um monitor mais robusto**

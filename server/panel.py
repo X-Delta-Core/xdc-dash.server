@@ -22,8 +22,9 @@ BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE', 'preset': ''}
 # (que pode ficar vazio) e o logótipo próprio escolhem-se em Definições → Aparência e marca. Só o rodapé («© 2026 X DELTA CORE») é fixo.
 # `accent`: a cor da marca (temas escuros e tema claro), aplicada ao painel enquanto a marca está ativa.
 PRESETS = {'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png', 'favicon': 'tl-icon-64.png', 'wordmark': {'dark': 'techlab-dark.png', 'light': 'techlab-light.png'}},
-           'xdeltacore': {'name': 'X Delta Core', 'subtitle': '', 'icon': 'xdc-icon.png', 'favicon': 'xdc-icon-64.png',
-                          'wordmark': {'dark': 'xdeltacore-dark.png', 'light': 'xdeltacore-light.png'}, 'accent': {'dark': '#c9a45c', 'light': '#8a6a2c'}}}
+           # X Delta Core: o X sem fundo (ícone e favicon) seguido do nome por extenso, «X DELTA CORE»; `touch` é o ícone com fundo que o iOS exige
+           'xdeltacore': {'name': 'X Delta Core', 'subtitle': '', 'icon': 'xdc-mark.svg', 'favicon': 'xdc-mark.svg', 'touch': 'xdc-icon.png',
+                          'wordmark': {'dark': 'xdeltacore-dark.svg', 'light': 'xdeltacore-light.svg'}, 'accent': {'dark': '#c9a45c', 'light': '#8a6a2c'}}}
 LOGO_TYPES = {'image/png': 'png', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/jpeg': 'jpg'}
 
 
@@ -76,10 +77,10 @@ def branding():
     b = {**BRAND, **saved}
     preset = b['preset'] if b.get('preset') in PRESETS else ''
     logo = _logo_path()
-    out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None, 'icon': None, 'favicon': None, 'wordmark': None, 'accent': None}
+    out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'accent': None}
     if preset:
         p = PRESETS[preset]
-        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'))
+        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", touch=f"/assets/brand/{p.get('touch') or p['icon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'))
     return out
 
 

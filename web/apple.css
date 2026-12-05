@@ -656,6 +656,7 @@ svg.bars rect { animation-duration: .35s; }
 .site-card[hidden] { display: none; }
 .site-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: 0 0 0 .5px var(--hairline) inset; color: var(--muted); text-decoration: none; }
 .site-thumb .thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; animation: thumb-in .35s ease; }
+.site-thumb .thumb-img.ready { animation: none; }   /* captura já conhecida: aparece logo, sem voltar a entrar */
 .site-thumb .thumb-empty { display: grid; justify-items: center; gap: 8px; padding: 12px; text-align: center; font-size: 12px; }
 .site-thumb.busy::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 8%, transparent) 50%, transparent 70%); background-size: 220% 100%; animation: thumb-shine 1.4s linear infinite; }
 .site-thumb .status-pill { position: absolute; top: 8px; left: 8px; z-index: 1; backdrop-filter: blur(8px); background: color-mix(in srgb, var(--surface) 80%, transparent); }

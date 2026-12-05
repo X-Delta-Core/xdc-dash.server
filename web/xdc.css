@@ -963,8 +963,23 @@ table.db-data tbody tr.clickable:hover td { background:rgba(127,127,127,.13); }
   --acc-glow: color-mix(in srgb, #c9a45c 40%, transparent); --acc-line: color-mix(in srgb, #c9a45c 34%, transparent); --brand: #c9a45c; --brand-soft: color-mix(in srgb, #c9a45c 14%, transparent); }
 :root[data-brand="xdeltacore"].t-claro:not([style*="--acc"]) { --acc: #8a6a2c; --acc-ink: #ffffff; --acc2: #6f5420; --acc-solid: #8a6a2c; --brand: #8a6a2c;
   --acc-line: color-mix(in srgb, #8a6a2c 34%, transparent); --brand-soft: color-mix(in srgb, #8a6a2c 12%, transparent); }
-:root[data-brand="xdeltacore"] .brand-x.has-img { box-shadow: 0 0 0 1px color-mix(in srgb, #c9a45c 35%, transparent), 0 6px 18px -8px #c9a45c66; }
-:root[data-brand="xdeltacore"] .auth-logo-name .tl-wordmark { height: 46px; }
+/* O X é a primeira letra do nome: sem caixa, sem quadrado, seguido de «DELTA CORE» por extenso à mesma altura. */
+:root[data-brand="xdeltacore"] .brand-x.has-img { background: none; border-color: transparent; box-shadow: none; border-radius: 0; overflow: visible; }
+:root[data-brand="xdeltacore"] .brand-x .tl-mark { object-fit: contain; border-radius: 0; padding: 4px 2px; }
+.brand-wm-side { display: none; }
+:root[data-brand="xdeltacore"] .sidebar .brand-name b[data-brand-name] { display: none; }
+:root[data-brand="xdeltacore"] .sidebar .brand-wm-side { display: block; }
+:root[data-brand="xdeltacore"] .tour-logo { width: 72px; height: 64px; background: none; border-color: transparent; box-shadow: none; border-radius: 0; overflow: visible; }
+:root[data-brand="xdeltacore"] .tour-logo .tl-mark { object-fit: contain; }
+:root[data-brand="xdeltacore"] .brand { gap: 8px; }
+:root[data-brand="xdeltacore"] .brand-name .tl-wordmark { height: 14px; width: auto; max-width: none; }
+:root[data-brand="xdeltacore"] .auth-logo { gap: 9px; }
+:root[data-brand="xdeltacore"] .auth-logo-name .tl-wordmark { height: 17px; width: auto; }
+:root[data-brand="xdeltacore"] .brand-preview .tl-wordmark { height: 15px; width: auto; }
+.brand-card[data-bc="xdeltacore"] .bp-ico { background: none; border-radius: 0; }
+.brand-card[data-bc="xdeltacore"] .bp-ico img { object-fit: contain; }
+.brand-card[data-bc="xdeltacore"] .bp-wm { height: 7px; max-width: none; }
+.brand-card[data-bc="xdeltacore"] .bp-brand { gap: 4px; }
 
 /* ---------- galeria de marcas (Definições → Aparência e marca) ---------- */
 .brand-gallery { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); padding: 16px; }

@@ -463,76 +463,187 @@ def _count_since(path, since, pattern, stamp):
     return total
 
 
-def builtin_traffic(now=None, logs=None):
-    """Visitas das últimas 24 h a partir dos registos de acesso do Nginx (os sites publicados pelo painel escrevem em xdc-<id>.access.log
-    e o resto em access.log), mais os bloqueios do Fail2ban e da firewall. Sem cookies: um visitante é a rede /24 + navegador, por dia."""
-    import hashlib
-    import ipaddress
-    from datetime import datetime
+def _log_host(name, hosts):
+    """O site a que pertence um registo: xdc-<id>.access.log → domínio; access.log → «nginx» (sites fora do painel)."""
+    stem = name[:-len('.access.log')] if name.endswith('.access.log') else ''
+    key = stem[4:]
+    if key.startswith(('sub-', 'api-')):      # subdomínios e APIs escrevem em xdc-sub-<nome> e xdc-api-<nome>: o nome já é o endereço
+        key = key[4:]
+    return hosts.get(key, key) if stem.startswith('xdc-') else ('nginx' if stem in ('', 'access') else stem)
+
+
+class LiveTraffic:
+    """Visitas das últimas 24 h, ao vivo. A primeira leitura percorre o fim dos registos do Nginx; as seguintes leem só as linhas novas
+    (posição guardada por ficheiro, rotação detetada pelo inode), por isso pode correr de poucos em poucos segundos sem custo.
+    Contas por minuto; sem cookies: um visitante é a rede /24 + navegador, por dia."""
+    WINDOW = 24 * 3600
+    STEP_MAX = 4_000_000        # no máximo isto por ficheiro e por leitura: um pico de tráfego nunca prende o serviço do ecrã
+
+    def __init__(self, logs=None):
+        self.logs = NGINX_LOGS if logs is None else Path(logs)
+        self.pos = {}                 # ficheiro → (inode, posição)
+        self.minutes = {}             # minuto → [pedidos, páginas]
+        self.host_pages = {}          # site → {minuto: páginas}
+        self.visitors = {}            # visitante → última vez
+        self.host_visitors = {}       # site → {visitante: última vez}
+        self.found = False
+        self.lock = threading.Lock()
+
+    def _take(self, line, host, since, now):
+        import hashlib
+        import ipaddress
+        from datetime import datetime
+        m = ACCESS_LINE.match(line)
+        if not m:
+            return
+        self.found = True
+        try:
+            ts = datetime.strptime(m[2], '%d/%b/%Y:%H:%M:%S %z').timestamp()
+        except ValueError:
+            return
+        if ts < since or ts > now + 60:
+            return
+        minute = int(ts // 60)
+        slot = self.minutes.setdefault(minute, [0, 0])
+        slot[0] += 1
+        code, ua = int(m[5]), m[6]
+        if m[3] != 'GET' or code >= 400 or ROBOT.search(ua) or STATIC_ASSET.search(m[4]):
+            return
+        slot[1] += 1
+        try:
+            net = str(ipaddress.ip_network(m[1] + ('/24' if '.' in m[1] else '/48'), strict=False))
+        except ValueError:
+            net = m[1]
+        who = hashlib.sha256(f'{net}|{ua}|{time.strftime("%Y%m%d", time.localtime(ts))}'.encode()).hexdigest()[:16]
+        self.visitors[who] = max(ts, self.visitors.get(who, 0))
+        pages = self.host_pages.setdefault(host, {})
+        pages[minute] = pages.get(minute, 0) + 1
+        seen = self.host_visitors.setdefault(host, {})
+        seen[who] = max(ts, seen.get(who, 0))
+
+    def _new_lines(self, path, inode, size, limit):
+        """Só o que foi escrito desde a última leitura; uma linha ainda a meio fica para a próxima."""
+        known = self.pos.get(path)
+        start = known[1] if known and known[0] == inode and known[1] <= size else 0      # rodado ou truncado: recomeça do princípio
+        skipped = size - start > limit
+        if skipped:
+            start = size - limit
+        try:
+            with open(path, 'rb') as f:
+                f.seek(start)
+                data = f.read(size - start)
+        except OSError:
+            return
+        begin = data.find(b'\n') + 1 if skipped and start else 0      # saltou para a frente: a primeira linha vem cortada a meio
+        end = data.rfind(b'\n') + 1
+        self.pos[path] = (inode, start + max(begin, end))
+        for raw in data[begin:end].splitlines():
+            yield raw.decode(errors='replace')
+
+    def update(self, now=None):
+        now = time.time() if now is None else now
+        since = now - self.WINDOW
+        files = sorted(self.logs.glob('*access.log')) if self.logs.is_dir() else []
+        hosts = _log_hosts() if files else {}
+        with self.lock:
+            for current in files:
+                host, key = _log_host(current.name, hosts), str(current)
+                try:
+                    st = current.stat()
+                except OSError:
+                    continue
+                first = key not in self.pos
+                if first:                      # primeira vez: também o fim do registo já rodado
+                    for line in _tail_lines(current.with_name(current.name + '.1'), 3_000_000):
+                        self._take(line, host, since, now)
+                for line in self._new_lines(key, st.st_ino, st.st_size, 8_000_000 if first else self.STEP_MAX):
+                    self._take(line, host, since, now)
+            for gone in [k for k in self.pos if not Path(k).exists()]:
+                del self.pos[gone]
+            self._prune(since)
+        return self
+
+    def _prune(self, since):
+        floor = int(since // 60)
+        for minute in [m for m in self.minutes if m < floor]:
+            del self.minutes[minute]
+        for table in (self.visitors, *self.host_visitors.values()):
+            for who in [w for w, ts in table.items() if ts < since]:
+                del table[who]
+        for host in list(self.host_pages):
+            pages = self.host_pages[host]
+            for minute in [m for m in pages if m < floor]:
+                del pages[minute]
+            if not pages:
+                del self.host_pages[host]
+                self.host_visitors.pop(host, None)
+
+    def snapshot(self, now=None, buckets=24):
+        now = time.time() if now is None else now
+        since, step = now - self.WINDOW, self.WINDOW / buckets
+        series = [{'ts': int(since + i * step), 'pages': 0, 'requests': 0} for i in range(buckets)]
+        with self.lock:
+            for minute, (requests, pages) in self.minutes.items():
+                ts = minute * 60 + 59          # o minuto conta inteiro enquanto o seu fim estiver dentro das 24 h
+                if ts < since:
+                    continue
+                b = max(0, min(buckets - 1, int((minute * 60 - since) / step)))
+                series[b]['requests'] += requests
+                series[b]['pages'] += pages
+            top = sorted(({'host': str(h)[:48], 'pages': sum(p.values()), 'visitors': len(self.host_visitors.get(h, {}))} for h, p in self.host_pages.items()),
+                         key=lambda x: -x['pages'])[:8]
+            # últimos 5 minutos: o que está a acontecer agora
+            recent = int(now // 60) - 4
+            live = {'requests': sum(v[0] for m, v in self.minutes.items() if m >= recent), 'pages': sum(v[1] for m, v in self.minutes.items() if m >= recent),
+                    'visitors': sum(1 for ts in self.visitors.values() if ts >= now - 300)}
+            return {'generated': int(now), 'source': 'nginx', 'available': self.found,
+                    'totals': {'visitors': len(self.visitors), 'pages': sum(s['pages'] for s in series), 'requests': sum(s['requests'] for s in series)},
+                    'series': series, 'top_sites': top, 'live': live}
+
+
+_events_cache = {'at': 0.0, 'value': {'firewall': None, 'bans': None}}
+
+
+def security_events(now=None, ttl=60):
+    """Bloqueios do Fail2ban e da firewall nas últimas 24 h (percorre o fim dos registos: guardado um minuto)."""
     now = time.time() if now is None else now
-    logs = NGINX_LOGS if logs is None else Path(logs)
-    since, buckets = now - 24 * 3600, 24
-    step = 24 * 3600 / buckets
-    series = [{'ts': int(since + i * step), 'pages': 0, 'requests': 0} for i in range(buckets)]
-    visitors, per_host, found = set(), {}, False
-    hosts = _log_hosts()
-    files = sorted(logs.glob('*access.log')) if logs.is_dir() else []
-    for current in files:
-        stem = current.name[:-len('.access.log')] if current.name.endswith('.access.log') else ''
-        key = stem[4:]
-        if key.startswith(('sub-', 'api-')):      # subdomínios e APIs escrevem em xdc-sub-<nome> e xdc-api-<nome>: o nome já é o endereço
-            key = key[4:]
-        host = hosts.get(key, key) if stem.startswith('xdc-') else ('nginx' if stem in ('', 'access') else stem)
-        for path, limit in ((current.with_name(current.name + '.1'), 3_000_000), (current, 8_000_000)):
-            for line in _tail_lines(path, limit):
-                m = ACCESS_LINE.match(line)
-                if not m:
-                    continue
-                found = True
-                try:
-                    ts = datetime.strptime(m[2], '%d/%b/%Y:%H:%M:%S %z').timestamp()
-                except ValueError:
-                    continue
-                if ts < since or ts > now + 60:
-                    continue
-                b = min(buckets - 1, int((ts - since) / step))
-                series[b]['requests'] += 1
-                code, ua = int(m[5]), m[6]
-                if m[3] != 'GET' or code >= 400 or ROBOT.search(ua) or STATIC_ASSET.search(m[4]):
-                    continue
-                series[b]['pages'] += 1
-                try:
-                    net = str(ipaddress.ip_network(m[1] + ('/24' if '.' in m[1] else '/48'), strict=False))
-                except ValueError:
-                    net = m[1]
-                who = hashlib.sha256(f'{net}|{ua}|{time.strftime("%Y%m%d", time.localtime(ts))}'.encode()).hexdigest()[:16]
-                visitors.add(who)
-                h = per_host.setdefault(host, {'pages': 0, 'visitors': set()})
-                h['pages'] += 1
-                h['visitors'].add(who)
-    top = sorted(({'host': str(k)[:48], 'pages': v['pages'], 'visitors': len(v['visitors'])} for k, v in per_host.items()), key=lambda x: -x['pages'])[:8]
+    if time.time() - _events_cache['at'] < ttl:
+        return _events_cache['value']
+    since = now - 24 * 3600
     stamp_iso = re.compile(r'^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)')
     stamp_any = re.compile(r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?|[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2})')
     bans = _count_since('/var/log/fail2ban.log', since, ' Ban ', stamp_iso) if Path('/var/log/fail2ban.log').exists() else None
     fw_log = next((p for p in ('/var/log/ufw.log', '/var/log/firewalld') if Path(p).exists()), None)
     firewall = _count_since(fw_log, since, 'BLOCK', stamp_any) if fw_log else None
-    return {'generated': int(now), 'source': 'nginx', 'available': found,
-            'totals': {'visitors': len(visitors), 'pages': sum(s['pages'] for s in series), 'requests': sum(s['requests'] for s in series)},
-            'series': series, 'top_sites': top, 'events': {'firewall': firewall, 'bans': bans}, 'banned_now': None, 'mail_queue': None}
+    _events_cache.update(at=time.time(), value={'firewall': firewall, 'bans': bans})
+    return _events_cache['value']
+
+
+def builtin_traffic(now=None, logs=None):
+    """Visitas das últimas 24 h a partir dos registos de acesso do Nginx (os sites publicados pelo painel escrevem em xdc-<id>.access.log
+    e o resto em access.log), mais os bloqueios do Fail2ban e da firewall. Leitura completa, de uma vez (o painel e os testes)."""
+    now = time.time() if now is None else now
+    return {**LiveTraffic(logs).update(now).snapshot(now), 'events': security_events(now), 'banned_now': None, 'mail_queue': None}
+
+
+_live_traffic = None
 
 
 def screen_traffic():
-    """Página 3: o JSON de XDC_SCREEN_TRAFFIC quando existe (os scripts do servidor sabem mais), senão os registos do Nginx (guardados 5 min)."""
+    """Página 3: o JSON de XDC_SCREEN_TRAFFIC quando existe (os scripts do servidor sabem mais), senão os registos do Nginx seguidos ao vivo."""
+    global _live_traffic
     external = traffic()
     if external:
         return external
-    if time.time() - _builtin_cache['at'] > 300 or _builtin_cache['value'] is None:
-        try:
-            _builtin_cache['value'] = builtin_traffic()
-        except Exception as exc:       # um registo estranho nunca apaga a página
-            print(f'xdc-screen: traffic: {exc}', file=sys.stderr)
-            _builtin_cache['value'] = _builtin_cache['value'] or {}
-        _builtin_cache['at'] = time.time()
+    try:
+        if _live_traffic is None:
+            _live_traffic = LiveTraffic()
+        _builtin_cache['value'] = {**_live_traffic.update().snapshot(), 'events': security_events(), 'banned_now': None, 'mail_queue': None}
+    except Exception as exc:       # um registo estranho nunca apaga a página
+        print(f'xdc-screen: traffic: {exc}', file=sys.stderr)
+        _live_traffic = None
+        _builtin_cache['value'] = _builtin_cache['value'] or {}
+    _builtin_cache['at'] = time.time()
     return _builtin_cache['value']
 
 
@@ -545,6 +656,53 @@ def unit_states(units):
     except (OSError, subprocess.SubprocessError):
         return {}
     return dict(zip(units, out)) if len(out) == len(units) else {}
+
+
+def _proc_text(path):
+    try:
+        return Path(path).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return ''
+
+
+def process_summary(top=(), proc='/proc'):
+    """Quantos processos há e em que estado, threads, ficheiros abertos, ligações TCP e o arranque da máquina.
+    Lê o /proc diretamente (barato mesmo com milhares de ligações); `top` são os processos já medidos por system.processes()."""
+    import psutil
+    states, threads, users = {'running': 0, 'sleeping': 0, 'zombie': 0, 'stopped': 0}, 0, set()
+    for p in psutil.process_iter(['status', 'num_threads', 'username']):
+        try:
+            i = p.info
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        status = i.get('status') or ''
+        key = 'running' if status == psutil.STATUS_RUNNING else 'zombie' if status == psutil.STATUS_ZOMBIE else \
+              'stopped' if status in (psutil.STATUS_STOPPED, getattr(psutil, 'STATUS_TRACING_STOP', 'tracing-stop')) else 'sleeping'
+        states[key] += 1
+        threads += i.get('num_threads') or 0
+        if i.get('username'):
+            users.add(i['username'])
+    out = {'total': sum(states.values()), **states, 'threads': threads, 'users': len(users), 'boot': int(psutil.boot_time()),
+           'forks': None, 'fds': None, 'fds_max': None, 'tcp': None, 'tcp_tw': None,
+           'top': [{'pid': r['pid'], 'name': r['name'], 'user': r.get('user') or '', 'cpu': round(r['cpu'], 1), 'memory': r['memory']}
+                   for r in sorted(top, key=lambda r: (r['cpu'], r['memory']), reverse=True)[:8]]}
+    for line in _proc_text(f'{proc}/stat').splitlines():
+        if line.startswith('processes '):       # processos criados desde o arranque
+            out['forks'] = int(line.split()[1])
+    nr = _proc_text(f'{proc}/sys/fs/file-nr').split()
+    if len(nr) == 3:
+        out['fds'], out['fds_max'] = int(nr[0]) - int(nr[1]), int(nr[2])
+    tcp = tw = 0
+    for name in ('sockstat', 'sockstat6'):
+        for line in _proc_text(f'{proc}/net/{name}').splitlines():
+            if line.startswith(('TCP:', 'TCP6:')):
+                parts = line.split()
+                fields = dict(zip(parts[1::2], parts[2::2]))
+                tcp += int(fields.get('inuse', 0))
+                tw += int(fields.get('tw', 0))
+    if tcp or tw or Path(f'{proc}/net/sockstat').exists():
+        out['tcp'], out['tcp_tw'] = tcp, tw
+    return out
 
 
 class Collector:
@@ -577,8 +735,9 @@ class Collector:
 
     # (parte, segundos entre leituras): cada uma corre no seu próprio fio, por isso um site que não responde
     # ou um `docker` lento nunca atrasa as outras.
-    PARTS = (('_identity', 30), ('_health', 30), ('_processes', 10), ('_sites', 60), ('_services', 20), ('_backup', 60), ('_alerts', 30),
-             ('_security', 60), ('_certs', 600), ('_docker', 15), ('_apps', 30), ('_activity', 30), ('_network', 45), ('_system', 60), ('_internet', 30), ('_traffic', 30))
+    # Ecrã ao vivo: o que muda depressa (processos, visitas, atividade) lê-se de 5 em 5 s; o que custa mais (sites, segurança) um pouco mais devagar.
+    PARTS = (('_identity', 20), ('_health', 15), ('_processes', 5), ('_sites', 30), ('_services', 10), ('_backup', 30), ('_alerts', 15),
+             ('_security', 20), ('_certs', 300), ('_apps', 15), ('_activity', 5), ('_network', 15), ('_system', 30), ('_internet', 10), ('_traffic', 5))
 
     def refresh(self, name):
         part = getattr(self, name)
@@ -647,7 +806,7 @@ class Collector:
         """O que mais pesa, por aplicação (somando os processos com o mesmo nome): é o que o ecrã mostra, na mesma medição do painel."""
         from . import system
         top = system.processes()
-        return {'processes': top[:6], 'consumers': {k: system.CONSUMERS[k][:5] for k in ('memory', 'cpu')}}
+        return {'processes': top[:6], 'consumers': {k: system.CONSUMERS[k][:5] for k in ('memory', 'cpu')}, 'procs': process_summary(top)}
     def _sites(self):
         from . import ops, store
         state, found, seen = ops._state(), [], set()
@@ -858,7 +1017,8 @@ KIOSK_WEB = Path(__file__).resolve().parent.parent / 'web'
 KIOSK_ROUTES = {'/': ('screen/index.html', 'text/html; charset=utf-8'), '/screen.css': ('screen/screen.css', 'text/css; charset=utf-8'),
                 '/screen.js': ('screen/screen.js', 'text/javascript; charset=utf-8'), '/favicon.svg': ('favicon.svg', 'image/svg+xml'),
                 # os ficheiros de todas as marcas prontas (TechLab, X Delta Core…), servidos pelo próprio ecrã
-                **{f'/brand/{p.name}': (f'brand/{p.name}', 'image/png') for p in (Path(__file__).resolve().parent.parent / 'web' / 'brand').glob('*.png')}}
+                **{f'/brand/{p.name}': (f'brand/{p.name}', 'image/svg+xml' if p.suffix == '.svg' else 'image/png')
+                   for p in (Path(__file__).resolve().parent.parent / 'web' / 'brand').iterdir() if p.suffix in ('.png', '.svg')}}
 CONSOLE_COMMAND = '/usr/local/bin/xdc-screen'
 KIOSK_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 KIOSK_THEMES = ('azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro')
@@ -993,7 +1153,9 @@ def make_handler(collector, port=KIOSK_PORT):
             if not route:
                 return self.reply(404, b'not found', 'text/plain')
             try:
-                return self.reply(200, (KIOSK_WEB / route[0]).read_bytes(), route[1])
+                # imagens da marca em cache: sem ela o navegador do monitor voltava a pedi-las e o logótipo piscava
+                cache = 'public, max-age=86400' if path.startswith('/brand/') or path == '/favicon.svg' else 'no-store'
+                return self.reply(200, (KIOSK_WEB / route[0]).read_bytes(), route[1], cache)
             except OSError:
                 return self.reply(404, b'not found', 'text/plain')
 

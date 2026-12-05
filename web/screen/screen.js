@@ -89,9 +89,17 @@
     no_sensors: ['No sensors available', 'Sem sensores disponíveis', 'Sin sensores disponibles', 'Aucun capteur disponible', 'Keine Sensoren verfügbar'],
     no_traffic: ['No visit data yet', 'Ainda sem dados de visitas', 'Aún sin datos de visitas', 'Pas encore de données de visites', 'Noch keine Besuchsdaten'], last24: ['last 24 h', 'últimas 24 h', 'últimas 24 h', 'dernières 24 h', 'letzte 24 h'],
     inc_more: ['more incidents', 'incidentes a mais', 'incidentes más', 'incidents de plus', 'weitere Vorfälle'],
+    now5: ['last 5 min', 'últimos 5 min', 'últimos 5 min', '5 dernières min', 'letzte 5 Min.'],
+    procs_t: ['Processes', 'Processos', 'Procesos', 'Processus', 'Prozesse'], procs_top: ['Working the most', 'Os que mais trabalham', 'Los que más trabajan', 'Les plus actifs', 'Am aktivsten'],
+    p_running: ['Running', 'Em execução', 'En ejecución', 'En cours', 'Laufend'], p_sleeping: ['Waiting', 'Em espera', 'En espera', 'En attente', 'Wartend'],
+    p_zombie: ['Zombie', 'Zombie', 'Zombi', 'Zombie', 'Zombie'], p_stopped: ['Stopped', 'Parados', 'Detenidos', 'Arrêtés', 'Gestoppt'],
+    p_threads: ['Threads', 'Threads', 'Hilos', 'Threads', 'Threads'], p_fds: ['Open files', 'Ficheiros abertos', 'Archivos abiertos', 'Fichiers ouverts', 'Offene Dateien'],
+    p_tcp: ['TCP connections', 'Ligações TCP', 'Conexiones TCP', 'Connexions TCP', 'TCP-Verbindungen'], p_forks: ['Started since boot', 'Criados desde o arranque', 'Creados desde el arranque', 'Lancés depuis le démarrage', 'Seit Start gestartet'],
+    p_boot: ['Booted', 'Ligado desde', 'Encendido desde', 'Démarré le', 'Gestartet am'], p_users: ['System users', 'Utilizadores do sistema', 'Usuarios del sistema', 'Utilisateurs système', 'Systembenutzer'],
+    p_total: ['Processes', 'Processos', 'Procesos', 'Processus', 'Prozesse'], p_waiting_tcp: ['closing', 'a fechar', 'cerrando', 'en fermeture', 'schließend'],
   };
   const LANG_INDEX = { en: 0, pt: 1, 'pt-br': 1, es: 2, fr: 3, de: 4 };
-  const BR = { fan: 'Ventilador', console: 'Terminal', console_ask: 'Pressione de novo para abrir o terminal', console_wait: 'Abrindo o terminal…', nas: 'NAS', not_mounted: 'não conectado', pending: 'Setores pendentes', reallocated: 'Setores realocados', running: 'rodando', y_reboot: 'Reinicialização pendente', bk_local: 'Só há cópia neste servidor: adicione outro disco ou a nuvem.', waiting: 'Aguardando a primeira leitura…', no_logins: 'Ninguém logado.', logins: 'Usuários logados' };
+  const BR = { fan: 'Ventilador', console: 'Terminal', console_ask: 'Pressione de novo para abrir o terminal', console_wait: 'Abrindo o terminal…', nas: 'NAS', not_mounted: 'não conectado', pending: 'Setores pendentes', reallocated: 'Setores realocados', running: 'rodando', p_fds: 'Arquivos abertos', p_tcp: 'Conexões TCP', p_boot: 'Ligado desde', p_users: 'Usuários do sistema', p_sleeping: 'Aguardando', p_waiting_tcp: 'fechando', y_reboot: 'Reinicialização pendente', bk_local: 'Só há cópia neste servidor: adicione outro disco ou a nuvem.', waiting: 'Aguardando a primeira leitura…', no_logins: 'Ninguém logado.', logins: 'Usuários logados' };
   const THEMES = ['azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro'];
   const VIEW_IDS = ['main', 'details', 'traffic'];
   const $ = id => document.getElementById(id);
@@ -124,6 +132,10 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const locale = () => ({ 'pt-br': 'pt-BR', pt: 'pt-PT' }[state.lang] || state.lang);
   const when = ts => ts ? t('ago', span(Date.now() / 1000 - state.skew - ts)) : '';
+  /** Um dado estranho num cartão nunca derruba o ecrã: o erro fica na consola do navegador e o resto continua a desenhar. */
+  const safely = (where, fn) => { try { fn(); } catch (error) { state.errors = (state.errors || 0) + 1; console.error(`xdc-screen: ${where}:`, error); } };
+  const num = n => n == null ? '—' : Number(n).toLocaleString(locale());
+  const stamp = ts => new Date(ts * 1000).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const mask = ip => !state.config?.mask_ips ? String(ip) : String(ip).includes(':') ? String(ip).replace(/(:[^:]*){2}$/, ':…') : String(ip).replace(/\.\d+$/, '.•');
 
   // ---------------------------------------------------------------- peças
@@ -186,11 +198,13 @@
     const name = (brand && brand.name) || 'XDC Control', sub = brand ? (brand.subtitle || '') : 'X DELTA CORE', wm = brand && brand.wordmark;
     document.documentElement.dataset.brand = (brand && brand.preset) || '';   // paleta da marca pronta (screen.css)
     $('brand-name').textContent = name; $('brand-sub').textContent = sub; $('brand-sub').hidden = !sub || !!wm; $('f-brand').textContent = name;
-    document.title = name;
+    if (document.title !== name) document.title = name;
     // marca com logótipo completo (claro e escuro): substitui o texto do nome
     const shop = p => PREVIEW ? String(p).replace(/^\/brand\//, '/assets/brand/') : p;
     $('wm-dark').hidden = $('wm-light').hidden = !wm; $('brand-name').hidden = !!wm;
-    if (wm) { $('wm-dark').src = shop(wm.dark); $('wm-light').src = shop(wm.light); $('wm-dark').alt = $('wm-light').alt = name; }
+    // só se troca a imagem quando muda: voltar a pôr o mesmo src recarrega-a (sem cache no monitor) e o logótipo piscava a cada leitura
+    const setSrc = (img, src) => { if (img.getAttribute('src') !== src) img.src = src; };
+    if (wm) { setSrc($('wm-dark'), shop(wm.dark)); setSrc($('wm-light'), shop(wm.light)); $('wm-dark').alt = $('wm-light').alt = name; }
     const slot = $('brand-logo');
     let wanted = brand && (brand.logo || brand.icon) ? (brand.logo || shop(brand.icon)) : '';
     if (PREVIEW && wanted) wanted = wanted.replace(/^\/logo/, '/api/branding/logo');
@@ -332,7 +346,9 @@
     ].filter(Boolean), '—');
 
     const h = data.health || {}, clock = data.clock || {}, inet = data.network || {};
-    const sys = [kv('ok', t('y_uptime'), `${span(m.uptime || 0)}${m.load ? ` · ${m.load[0].toFixed(2)}` : ''}`)];
+    const pr = data.procs, sys = [kv('ok', t('y_uptime'), `${span(m.uptime || 0)}${m.load ? ` · ${m.load[0].toFixed(2)}` : ''}`)];
+    const count = pr ? pr.total : m.process_count;
+    if (count != null) sys.push(kv(pr && pr.zombie > 20 ? 'warn' : 'ok', t('p_total'), pr ? `${num(count)} · ${num(pr.running)} ${t('p_running').toLowerCase()}` : num(count)));
     if (h.updates != null) sys.push(kv(h.updates ? 'warn' : 'ok', t('y_updates'), h.updates ? `${h.updates}${h.security ? ` (${h.security} ${t('sec')})` : ''}` : t('uptodate')));
     if (h.reboot != null) sys.push(kv(h.reboot ? 'warn' : 'ok', t('y_reboot'), h.reboot ? t('yes') : t('no')));
     if (h.firewall != null) sys.push(kv(h.firewall ? 'ok' : 'bad', t('y_fw'), h.firewall ? t('on') : t('off')));
@@ -355,7 +371,7 @@
     }));
   }
   function details(data, hist, m) {
-    const cores = m.per_cpu || [], inet = data.network || {}, io = m.io || {}, docker = data.docker, s = data.security || {}, q = data.netq || {};
+    const cores = m.per_cpu || [], inet = data.network || {}, io = m.io || {}, s = data.security || {}, q = data.netq || {};
     fill($('cores'), cores.map((v, i) => { const c = el('div', 'core'); c.append(el('span', 'n', `${i}`), meter(v, tone(v)), el('span', 'p', `${Math.round(v)}%`)); return c; }), '—');
     chart('h-chart', 'h-legend', [{ values: hist.cpu || [], cls: 'k1', label: t('cpu') }, { values: hist.mem || [], cls: 'k2', label: t('memory_t') }], { max: 100, fmt: v => `${Math.round(v)}%` });
     const peak = Math.max(1024, ...(hist.rx || []), ...(hist.tx || []));
@@ -372,9 +388,18 @@
     fill($('disks'), (data.disks || []).map(d => { const r = el('div', 'diskrow'); r.append(el('span', 'n', String(d.label || d.mount)), meter(d.percent, tone(d.percent, 80, 90)), el('span', 'p', `${Math.round(d.percent)}%`), el('span', 'f', `${size(d.free)} ${t('free')}`)); return r; }), '—');
     fill($('io'), [row(el('i', 'dotl'), t('read'), `${size(io.read)}/s`), row(el('i', 'dotl'), t('write'), `${size(io.write)}/s`)], '—');
 
-    const cts = docker ? docker.containers : [];
-    $('ct-count').textContent = docker ? `${cts.filter(c => c.state === 'running').length}/${cts.length}` : '';
-    fill($('ct'), cts.map(c => row(c.state === 'running' ? true : c.state === 'restarting' || c.state === 'paused' ? 'warn' : false, String(c.name), c.state === 'running' ? [c.cpu != null ? `${c.cpu.toFixed(1)}%` : '', c.mem].filter(Boolean).join(' · ') : String(c.status || c.state))), docker ? t('nothing') : t('no_docker'));
+    // processos: quantos há, em que estado, e os que mais trabalham agora
+    const pr = data.procs;
+    $('pr-count').textContent = pr ? num(pr.total) : m.process_count != null ? num(m.process_count) : '';
+    // números em grelha (cabem sempre, nunca passam de página): estados, threads, ligações, ficheiros abertos e quantos já foram criados
+    const short = n => n == null ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} M` : n >= 1e4 ? `${Math.round(n / 1e3)} k` : num(n);
+    const tile = (value, label, level) => { const b = el('div', `ps ${level || ''}`); b.append(el('b', '', short(value)), el('span', '', label)); return b; };
+    $('pr-stats').replaceChildren(...(pr ? [
+      tile(pr.running, t('p_running'), 'ok'), tile(pr.sleeping, t('p_sleeping')), tile(pr.zombie, t('p_zombie'), pr.zombie > 20 ? 'warn' : ''),
+      tile(pr.threads, t('p_threads')), tile(pr.tcp, t('p_tcp')), tile(pr.fds, t('p_fds'), pr.fds_max && pr.fds / pr.fds_max > .8 ? 'warn' : ''),
+    ] : []));
+    $('pr-stats').title = pr && pr.forks != null ? `${t('p_forks')}: ${num(pr.forks)}` : '';
+    fill($('pr-top'), (pr ? pr.top : []).map(p => { const r = el('div', 'cons'); r.append(el('span', 'n', `${p.name}${p.user && p.user !== '—' ? ` · ${p.user}` : ''}`), el('span', 'd', `${Number(p.cpu || 0).toFixed(1)}% · ${size(p.memory)}`), meter(Math.min(100, p.cpu || 0), tone(p.cpu || 0))); return r; }), '—');
 
     // sites e APIs com o tempo de resposta medido a partir do servidor
     const live = new Map((data.sites || []).map(x => [String(x.name).toLowerCase(), x])), apps = data.apps || [];
@@ -400,7 +425,10 @@
       kv('mute', t('cpu'), `${m.cores || '—'} ${t('cores')} · ${size(mem.total)}`),
       data.ip ? kv('mute', t('address'), String(data.ip)) : null,
       h.temp != null ? kv(tone(h.temp, 70, 85), t('y_temp'), `${Math.round(h.temp)}°C${h.fan ? ` · ${Math.round(h.fan)} rpm` : ''}`) : null,
-      m.uptime ? kv('ok', t('y_uptime'), `${span(m.uptime)}${m.load ? ` · ${m.load[0].toFixed(2)}` : ''}`) : null,
+      m.uptime ? kv('ok', t('y_uptime'), `${span(m.uptime)}${m.load ? ` · ${m.load.map(v => v.toFixed(2)).join(' ')}` : ''}`) : null,
+      pr && pr.boot ? kv('mute', t('p_boot'), stamp(pr.boot)) : null,
+      pr ? kv('mute', t('p_users'), num(pr.users)) : null,
+      pr && pr.forks != null ? kv('mute', t('p_forks'), num(pr.forks)) : null,
     ].filter(Boolean), '—');
   }
   /** Barras dos últimos testes de velocidade: descarga e envio lado a lado. */
@@ -419,7 +447,8 @@
   // ---------------------------------------------------------------- página 3: visitas, sensores e armazenamento
   function traffic(data, hist, m) {
     const tr = data.traffic || {}, tot = tr.totals || {}, series = tr.series || [], fmt = n => n == null ? '—' : Number(n).toLocaleString(locale());
-    $('visits-when').textContent = t('last24');
+    const live = tr.live;      // o que está a acontecer agora (últimos 5 minutos), ao lado do total do dia
+    $('visits-when').textContent = live ? `${t('last24')}  ·  ${t('now5')}: ${fmt(live.requests)} ${t('requests').toLowerCase()} · ${fmt(live.visitors)} ${t('visitors').toLowerCase()}` : t('last24');
     $('vnums').replaceChildren(...[['visitors', tot.visitors], ['pages', tot.pages], ['requests', tot.requests]].map(([k, v], i) => {
       const b = el('div', `vnum k${i + 1}`); b.append(el('b', '', fmt(v)), el('span', '', t(k))); return b;
     }));
@@ -472,10 +501,13 @@
     const payload = state.data;
     if (!payload) return;
     const data = payload.data, hist = payload.history || {}, m = data.metric, cfg = state.config;
-    state.lang = data.lang in LANG_INDEX ? data.lang : 'en';
-    document.documentElement.lang = locale();
-    document.querySelectorAll('[data-t]').forEach(n => { n.textContent = t(n.dataset.t); });
-    renderBrand(data.brand);
+    const lang = data.lang in LANG_INDEX ? data.lang : 'en';
+    if (lang !== state.drawnLang) {      // os rótulos fixos só se reescrevem quando muda a língua
+      state.lang = state.drawnLang = lang;
+      document.documentElement.lang = locale();
+      document.querySelectorAll('[data-t]').forEach(n => { n.textContent = t(n.dataset.t); });
+    }
+    safely('brand', () => renderBrand(data.brand));
     $('host-name').textContent = data.hostname || '';
     $('host-info').textContent = [data.ip, data.os].filter(Boolean).join('  ·  ');
     $('f-version').textContent = data.version || '';
@@ -485,19 +517,24 @@
     panel.hidden = data.panel === undefined;
     const access = String(data.access || '').replace(/\s*->\s*/, '  →  ');
     $('access').textContent = access; $('access').title = access;
-    $('waiting').hidden = !!m;
+    // «À espera da primeira leitura» só antes da primeira leitura de sempre: depois disso o ecrã nunca volta a ficar em branco
+    $('waiting').hidden = !!m || state.drawn;
     $('waiting-text').textContent = t('waiting');
     if (!m) return;
+    state.drawn = true;
 
-    renderIncidents(incidents(data));
+    safely('incidents', () => renderIncidents(incidents(data)));
     const views = cfg.views, current = views[state.view % views.length];
-    for (const v of VIEW_IDS) $('v-' + v).hidden = v !== current;
-    VIEWS[current](data, hist, m);
+    for (const v of VIEW_IDS) { const node = $('v-' + v); if (node.hidden !== (v !== current)) node.hidden = v !== current; }
+    safely(current, () => VIEWS[current](data, hist, m));
     // blocos cujo dado envelheceu (a verificação falha ou demora): ficam apagados em vez de mentirem
     const ages = data.ages || {}, nowS = Date.now() / 1000 - state.skew;
     document.querySelectorAll(`#v-${current} [data-part]`).forEach(n => { const at = ages[n.dataset.part]; n.classList.toggle('stale', at !== undefined && nowS - at > 300); });
-    const box = $('dots');
-    box.replaceChildren(...(views.length < 2 ? [] : views.map(v => el('span', v === current ? 'on' : '', t('v_' + v)))));
+    const box = $('dots'), key = `${state.lang}|${views.join()}|${current}`;
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren(...(views.length < 2 ? [] : views.map(v => el('span', v === current ? 'on' : '', t('v_' + v)))));
+    }
   }
 
   // ---------------------------------------------------------------- configuração aplicada ao ecrã
@@ -537,25 +574,68 @@
     if (!cfg) return;
     const nowMs = Date.now();
     let redraw = false;
-    if (cfg.views.length > 1 && nowMs - state.viewSince >= cfg.rotate * 1000) { state.view = (state.view + 1) % cfg.views.length; state.viewSince = nowMs; state.tick = 0; state.pageSince = nowMs; redraw = true; }
+    const rotating = cfg.views.length > 1;
+    if (rotating && nowMs - state.viewSince >= cfg.rotate * 1000) {
+      const next = (state.view + 1) % cfg.views.length;
+      // recarregar (código novo do painel, ou a renovação de algumas em algumas horas) só no regresso à página 1 e sem ecrã de espera
+      if (next === 0 && wantsReload(nowMs)) { reloadSeamlessly(); return; }
+      state.view = next; state.viewSince = nowMs; state.tick = 0; state.pageSince = nowMs; redraw = true;
+      // o pequeno deslocamento contra marcas no monitor acontece na troca de página, escondido por ela (nunca a meio de uma página)
+      if (nowMs - (state.shiftSince || 0) >= 180000) { state.shift++; state.shiftSince = nowMs; applyShift(); }
+    }
     if (nowMs - (state.pageSince || 0) >= cfg.page * 1000) { state.tick++; state.pageSince = nowMs; redraw = true; }
-    if (nowMs - (state.shiftSince || 0) >= 180000) { state.shift++; state.shiftSince = nowMs; applyShift(); }
+    if (!rotating) {
+      if (wantsReload(nowMs)) { reloadSeamlessly(); return; }
+      if (nowMs - (state.shiftSince || 0) >= 180000) { state.shift++; state.shiftSince = nowMs; applyShift(); }
+    }
     if (redraw) render();
     if (now.getSeconds() % 20 === 0) applyNight();
   }
 
+  /** Aplica a configuração quando ela muda; a primeira vez arranca os relógios das páginas. Mudar a configuração volta à página 1. */
+  function takeConfig(payload, view = 0) {
+    const raw = JSON.stringify(payload.config);
+    if (state.config && raw === state.raw) return;
+    const first = !state.config;
+    state.raw = raw;
+    applyConfig(payload.config, payload);
+    state.view = view;
+    if (first) { state.viewSince = state.pageSince = state.shiftSince = Date.now(); applyNight(); applyShift(); }
+  }
+
+  // ---------------------------------------------------------------- recarregar sem se notar
+  // O ecrã fica ligado meses. De algumas em algumas horas (ou quando o painel traz código novo, ou depois de muitos erros) a página
+  // recarrega-se, mas só quando a rotação volta à página 1 e levando consigo os últimos dados: desenha logo, sem «À espera…» nem ecrã em branco.
+  const BOOTED = Date.now(), RENEW_MS = 6 * 3600 * 1000, KEEP = 'xdc-screen-state';
+  const wantsReload = nowMs => !PREVIEW && (state.newBuild || nowMs - BOOTED >= RENEW_MS || (state.errors || 0) >= 50);
+  function reloadSeamlessly() {
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), payload: state.data, shift: state.shift })); } catch { /* sem armazenamento: recarrega na mesma */ }
+    location.reload();
+  }
+  function restore() {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); sessionStorage.removeItem(KEEP); } catch { saved = null; }
+    if (!saved || !saved.payload || Date.now() - saved.at > 60000) return;
+    state.data = saved.payload; state.shift = saved.shift || 0;
+    state.build = null;     // a versão nova chega na primeira leitura
+    takeConfig(saved.payload);
+    render();
+  }
+
   async function poll() {
-    let next = 3000;
+    let next = 2000;      // o serviço mede CPU, memória e rede de 2 em 2 s: a página acompanha
     try {
       const response = await fetch(SOURCE, { cache: 'no-store', headers: PREVIEW ? { 'X-XDC-Preview': '1' } : {} });
       if (!response.ok) throw new Error(response.status);
       const payload = await response.json();
+      // o serviço de dados acabou de arrancar e ainda não mediu nada: fica o último desenho em vez de um ecrã vazio
+      if (payload.data && !payload.data.metric && state.data && state.data.data.metric) payload.data.metric = state.data.data.metric;
       state.lastOk = Date.now(); state.data = payload;
       state.skew = Date.now() / 1000 - (payload.now || Date.now() / 1000);
-      // depois de uma atualização do painel a página recarrega-se sozinha para correr o código novo
-      if (state.build && payload.build && payload.build !== state.build) { location.reload(); return; }
-      state.build = payload.build || state.build;
-      if (!state.config || JSON.stringify(payload.config) !== state.raw) { const first = !state.config; state.raw = JSON.stringify(payload.config); applyConfig(payload.config, payload); if (first) { state.viewSince = Date.now(); state.pageSince = Date.now(); applyNight(); applyShift(); } state.view = 0; }
+      // depois de uma atualização do painel a página recarrega-se para correr o código novo, mas só no regresso à página 1
+      if (state.build && payload.build && payload.build !== state.build) state.newBuild = true;
+      else state.build = payload.build || state.build;
+      takeConfig(payload);
       render();
     } catch (error) {
       next = 1000;      // sem ligação (o serviço está a reiniciar): tenta outra vez de segundo a segundo
@@ -568,8 +648,18 @@
   const consoleButton = $('console-btn'), pointer = $('ptr');
   let awake = 0, armed = 0;
   const arm = on => { clearTimeout(armed); consoleButton.dataset.armed = on ? '1' : ''; consoleButton.textContent = t('console'); if (on) { consoleButton.textContent = t('console_ask'); armed = setTimeout(() => arm(false), 4000); } };
+  // O Chromium envia um «mousemove» sozinho sempre que o desenho muda debaixo do cursor parado (a troca de página fazia-o):
+  // só conta como alguém a mexer no rato quando o ponteiro muda mesmo de sítio.
+  let lastX = null, lastY = null;
+  const moved = event => {
+    const x = event.screenX, y = event.screenY, first = lastX === null;
+    const far = !first && Math.abs(x - lastX) + Math.abs(y - lastY) > 3;
+    if (first || far) { lastX = x; lastY = y; }
+    return far;
+  };
   const wake = event => {
     if (PREVIEW) return;
+    if (event && event.type === 'mousemove' && !moved(event)) return;
     document.body.classList.add('awake');
     if (event && event.clientX !== undefined) { pointer.style.left = `${event.clientX}px`; pointer.style.top = `${event.clientY}px`; }
     clearTimeout(awake);
@@ -584,11 +674,10 @@
   });
   consoleButton.textContent = t('console');
 
-  tick(); poll();
-  setInterval(tick, 1000);
-  window.addEventListener('resize', () => render());
-  // O ecrã fica ligado meses: um erro inesperado ou a memória a crescer resolvem-se recarregando a página (de hora a hora).
-  let errors = 0;
-  window.addEventListener('error', () => { if (++errors >= 5) location.reload(); });
-  setTimeout(() => location.reload(), 3600 * 1000);
+  restore(); tick(); poll();
+  setInterval(() => safely('tick', tick), 1000);
+  let resizing = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(() => safely('resize', render), 250); });
+  // um erro fora do desenho também conta: depois de muitos, a página renova-se sozinha no regresso à página 1 (nunca a meio)
+  window.addEventListener('error', () => { state.errors = (state.errors || 0) + 1; });
 })();

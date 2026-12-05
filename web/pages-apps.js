@@ -68,7 +68,7 @@ Pages.sites = {
     const toolbar = `<div class="toolbar app-toolbar"><div class="chips">${kinds.map(([k, l, n]) => `<a class="chip ${filter === k ? 'active' : ''}" href="#sites?f=${k}&v=${view}">${l}<span class="n">${n}</span></a>`).join('')}</div><span class="spacer"></span><label class="search-field">${icon('search')}<input type="search" id="site-search" placeholder="Filtrar projetos…" aria-label="Filtrar projetos" autocomplete="off"></label><div class="button-group" role="group" aria-label="Vista">${[['grid', 'Cartões', 'grid'], ['list', 'Lista', 'menu']].map(([v, l, i]) => `<a class="${view === v ? 'active' : ''}" href="#sites?f=${filter}&v=${v}" aria-label="${l}" aria-pressed="${view === v}" title="${l}">${icon(i)}</a>`).join('')}</div></div>`;
     const newCard = `<button type="button" class="panel app-card new-card" data-action="new-site">${H.tile('plus', 'info', 'lg')}<strong>Novo projeto</strong><small class="muted">Estático, Node.js, Python, PHP ou Docker a partir do GitHub</small></button>`;
     const table = rows.length ? `<section class="panel">${UI.table({ id: 'sites-list', rows: listRows, search: false, footer: false, onRow: s => App.go('sites/' + s.id), columns: [
-      { key: 'name', label: 'Projeto', render: s => `<a class="table-name" href="#sites/${esc(s.id)}"><span class="site-thumb mini" data-preview="${esc(s.id)}">${H.tile(RUNTIMES[s.runtime]?.[1] || 'globe', siteStatus(s)[0], 'sm')}</span><span><strong>${esc(s.name)}</strong><small class="mono">${esc(siteHost(s))}</small></span></a>` },
+      { key: 'name', label: 'Projeto', render: s => `<a class="table-name" href="#sites/${esc(s.id)}"><span class="site-thumb mini" data-preview="${esc(s.id)}">${s.deployed_at && Previews.known[s.id] ? Previews.placeholder(s) : H.tile(RUNTIMES[s.runtime]?.[1] || 'globe', siteStatus(s)[0], 'sm')}</span><span><strong>${esc(s.name)}</strong><small class="mono">${esc(siteHost(s))}</small></span></a>` },
       { key: 'runtime', label: 'Tipo', render: s => `<span class="badge plain">${esc(RUNTIMES[s.runtime]?.[0] || s.runtime)}</span>${['node', 'python', 'docker'].includes(s.runtime) ? `<small class="mono">:${s.port}</small>` : ''}` },
       { key: '_status', label: 'Estado', render: s => { const [tone, label] = siteStatus(s); return `<span class="status-pill ${tone}"><i></i>${label}</span>`; } },
       { key: 'branch', label: 'Código', render: s => `${s.source === 'manual' ? '<span class="muted">Ficheiros enviados</span>' : `<span class="mono">${esc(repoName(s.repository))}</span><small>${esc(s.branch)}${s.commit ? ' · ' + esc(s.commit.slice(0, 7)) : ''}</small>`}` },
@@ -94,7 +94,19 @@ Pages.sites = {
 /** Capturas reais da página inicial de cada projeto (tiradas pelo servidor com o Chromium headless). */
 const Previews = {
   timer: null,
+  // Capturas já conhecidas (id → data da captura). Guardadas entre visitas: a lista desenha logo a imagem, que o navegador tem em cache,
+  // em vez de começar pelo marcador vazio e esperar pelo estado de cada vez que a página se redesenha.
+  known: (() => { try { return JSON.parse(localStorage.getItem('xdc-previews') || '{}') || {}; } catch { return {}; } })(),
+  src: (id, at) => `/api/sites/${encodeURIComponent(id)}/preview?v=${Math.round(at)}`,
+  remember(list) {
+    const next = {};
+    for (const [id, p] of Object.entries(list)) if (p.at && p.capturable) next[id] = Math.round(p.at);
+    Previews.known = next;
+    try { localStorage.setItem('xdc-previews', JSON.stringify(next)); } catch { /* sem armazenamento: fica só nesta visita */ }
+  },
   placeholder(s) {
+    const at = s.deployed_at && Previews.known[s.id];
+    if (at) return `<img class="thumb-img ready" alt="" decoding="async" src="${esc(Previews.src(s.id, at))}">`;
     // projetos «Só interno» também têm captura: o servidor abre-os pela porta interna, sem endereço público
     const internal = s.access === 'internal', waiting = !!s.deployed_at;
     return `<span class="thumb-empty">${H.tile(internal ? 'lock' : RUNTIMES[s.runtime]?.[1] || 'globe', internal ? 'mute' : 'info', 'lg')}<small>${waiting ? 'A preparar a pré-visualização…' : 'Publica para ver a pré-visualização'}</small></span>`;
@@ -106,12 +118,15 @@ const Previews = {
       if (!box) continue;
       const small = $('.thumb-empty small', box);
       if (p.at && p.capturable) {
-        const src = `/api/sites/${encodeURIComponent(id)}/preview?v=${Math.round(p.at)}`, img = $('img', box);
+        const src = Previews.src(id, p.at), img = $('img', box);
         if (img?.getAttribute('src') !== src) {
-          const next = new Image(); next.alt = ''; next.decoding = 'async'; next.className = 'thumb-img';
-          next.onload = () => { $('.thumb-empty', box)?.remove(); (img || null)?.remove(); box.prepend(next); };
+          // a captura nova só troca a antiga depois de carregada: o cartão nunca fica vazio pelo meio
+          const next = new Image(); next.alt = ''; next.decoding = 'async'; next.className = img ? 'thumb-img ready' : 'thumb-img';
+          next.onload = () => { if (!box.isConnected) return; $('.thumb-empty', box)?.remove(); $$('img', box).forEach(old => old.remove()); box.prepend(next); };
           next.src = src;
         }
+      } else if (!p.capturable && $('img', box)) {
+        $$('img', box).forEach(old => old.remove());      // deixou de ter página para capturar
       } else if (small && p.capturable) small.textContent = p.busy ? 'A tirar a captura…' : p.error ? 'Sem captura: ' + p.error.split(/(?<=\.)\s/)[0].slice(0, 90) : 'A preparar a pré-visualização…';
       box.classList.toggle('busy', !!p.busy);
     }
@@ -122,6 +137,7 @@ const Previews = {
     if (!r || !root.isConnected) return;
     // projetos publicados ainda sem captura: pede uma (o servidor tira uma de cada vez e não repete a que já está a correr)
     if (ask && r.browser) for (const [id, p] of Object.entries(r.previews)) if (p.capturable && !p.at && !p.busy && !p.error) { p.busy = true; post(`/sites/${encodeURIComponent(id)}/preview`).catch(() => { }); }
+    Previews.remember(r.previews);
     Previews.apply(root, r.previews);
     if (Object.values(r.previews).some(p => p.busy)) Previews.timer = setTimeout(() => Previews.load(root, false), 4000);
   },
