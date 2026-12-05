@@ -314,7 +314,8 @@ ProtectHome=true
 ReadWritePaths={base} {home}
 CPUAccounting=true
 MemoryAccounting=true
-TasksMax=512
+LimitNOFILE=65536
+TasksMax=1024
 [Install]
 WantedBy=multi-user.target
 '''

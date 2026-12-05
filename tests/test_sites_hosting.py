@@ -196,6 +196,10 @@ class PreviewTests(Case):
             (folder / 'host-site.png').write_bytes(b'\x89PNG\r\n\x1a\nfake')
             r = self.call('GET', '/api/sites/host-site/preview')
             self.assertEqual((r.status_code, r.headers['content-type']), (200, 'image/png'))
+            self.assertEqual(r.headers['cache-control'], 'private, max-age=300')
+            # com a versão da captura no endereço fica em cache longa: a lista de projetos mostra as imagens de imediato
+            self.assertIn('immutable', self.call('GET', '/api/sites/host-site/preview?v=1796436000').headers['cache-control'])
+            self.assertNotIn('immutable', self.call('GET', '/api/sites/host-site/preview?v=abc').headers['cache-control'])
             listed = self.call('GET', '/api/previews').json()['previews']['host-site']
             self.assertFalse(listed['capturable'])
             self.assertIsNotNone(listed['at'])

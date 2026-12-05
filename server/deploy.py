@@ -449,7 +449,89 @@ def _listen(site):
 
 UPGRADE_MAP = Path('/etc/nginx/conf.d/xdc-00-maps.conf')
 UPGRADE_MAP_TEXT = ('# Managed by XDC Control: WebSocket só quando o cliente o pede (Connection: upgrade sempre prendia ligações).\n'
-                    "map $http_upgrade $xdc_connection_upgrade {\n    default upgrade;\n    '' close;\n}\n")
+                    '# Sem upgrade vai vazio: as ligações às aplicações ficam abertas no upstream (keepalive) e servem o pedido seguinte.\n'
+                    "map $http_upgrade $xdc_connection_upgrade {\n    default upgrade;\n    '' '';\n}\n")
+PERFORMANCE = Path('/etc/nginx/conf.d/xdc-00-performance.conf')
+PERFORMANCE_TEXT = ('# Managed by XDC Control: afinação para picos de tráfego (milhares de visitantes ao mesmo tempo).\n'
+                    'keepalive_requests 10000;\n'
+                    'reset_timedout_connection on;\n'
+                    'client_body_timeout 30s;\n'
+                    'send_timeout 30s;\n'
+                    'open_file_cache max=20000 inactive=60s;\n'
+                    'open_file_cache_valid 60s;\n'
+                    'open_file_cache_min_uses 2;\n'
+                    'open_file_cache_errors on;\n'
+                    'proxy_buffer_size 16k;\n'
+                    'proxy_buffers 32 16k;\n'
+                    'proxy_busy_buffers_size 64k;\n'
+                    'proxy_next_upstream error timeout http_502 http_503;\n'
+                    'proxy_next_upstream_tries 2;\n'
+                    'fastcgi_buffer_size 32k;\n'
+                    'fastcgi_buffers 16 32k;\n'
+                    'gzip_comp_level 5;\n'
+                    'gzip_min_length 1024;\n'
+                    'gzip_proxied any;\n')
+NGINX_MAIN = Path('/etc/nginx/nginx.conf')
+WORKER_CONNECTIONS = 16384
+WORKER_NOFILE = 65536
+
+
+def tune_nginx_main(text):
+    """nginx.conf de origem (Ubuntu): 768 ligações por worker, ~2 300 visitantes em simultâneo com proxy. Sobe para 16 384 e
+    o limite de ficheiros abertos para 65 536. Só aumenta; devolve None se já está bem."""
+    out = text
+    m = re.search(r'(?m)^(\s*)worker_connections\s+(\d+)\s*;', out)
+    if m and int(m[2]) < WORKER_CONNECTIONS:
+        out = out[:m.start()] + f'{m[1]}worker_connections {WORKER_CONNECTIONS};' + out[m.end():]
+    elif not m:
+        events = re.search(r'(?m)^events\s*\{', out)
+        if events:
+            out = out[:events.end()] + f'\n\tworker_connections {WORKER_CONNECTIONS};' + out[events.end():]
+    if not re.search(r'(?m)^\s*worker_rlimit_nofile\s', out):
+        anchor = re.search(r'(?m)^\s*worker_processes[^;]*;\s*$', out)
+        line = f'worker_rlimit_nofile {WORKER_NOFILE};'
+        out = (out[:anchor.end()] + '\n' + line + out[anchor.end():]) if anchor else line + '\n' + out
+    if not re.search(r'(?m)^\s*multi_accept\s', out):
+        events = re.search(r'(?m)^events\s*\{', out)
+        if events:
+            out = out[:events.end()] + '\n\tmulti_accept on;' + out[events.end():]
+    return out if out != text else None
+
+
+def _write_checked(path, text, previous=None):
+    """Escreve, valida com nginx -t e volta ao que estava (ou apaga) se o Nginx recusar."""
+    path.write_text(text)
+    try:
+        system.run(['nginx', '-t'])
+        return True
+    except Exception:
+        if previous is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(previous)
+        return False
+
+
+def ensure_nginx_performance():
+    """Capacidade para picos: ligações por worker, ficheiros abertos, cache de ficheiros e buffers. Validado com nginx -t."""
+    if not system.LINUX or not Path('/etc/nginx/conf.d').is_dir():
+        return False
+    changed = False
+    if NGINX_MAIN.is_file():
+        current = NGINX_MAIN.read_text()
+        tuned = tune_nginx_main(current)
+        if tuned and _write_checked(NGINX_MAIN, tuned, current):
+            changed = True
+    if not PERFORMANCE.exists() or PERFORMANCE.read_text() != PERFORMANCE_TEXT:
+        previous = PERFORMANCE.read_text() if PERFORMANCE.exists() else None
+        # uma diretiva que o nginx.conf já define dá «duplicate»: tira-se essa linha e tenta-se de novo
+        text = PERFORMANCE_TEXT
+        main = NGINX_MAIN.read_text() if NGINX_MAIN.is_file() else ''
+        text = ''.join(line for line in text.splitlines(True)
+                       if line.startswith('#') or not re.search(rf'(?m)^\s*{re.escape(line.split()[0])}\s', main))
+        if _write_checked(PERFORMANCE, text, previous):
+            changed = True
+    return changed
 DEFAULT_VHOST = Path('/etc/nginx/conf.d/xdc-00-default.conf')
 DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: nomes que nenhum projeto serve não recebem resposta (antes mostravam «Welcome to nginx!»).\n'
                       'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
@@ -478,6 +560,12 @@ def ensure_nginx_base():
         except Exception:
             UPGRADE_MAP.unlink(missing_ok=True)
             raise
+    elif UPGRADE_MAP.read_text() != UPGRADE_MAP_TEXT and 'Managed by XDC Control' in UPGRADE_MAP.read_text():
+        _write_checked(UPGRADE_MAP, UPGRADE_MAP_TEXT, UPGRADE_MAP.read_text())     # versão antiga ('' close): sem keepalive
+    try:
+        ensure_nginx_performance()
+    except OSError:
+        pass
     if not LOG_FORMAT.exists():
         LOG_FORMAT.write_text(LOG_FORMAT_TEXT)
         try:
@@ -557,6 +645,15 @@ def nginx_text(site):
     }}'''
     else:
         location = f'location / {{ try_files $uri $uri/ {static_fallback(site)}; }}'
+    if site['runtime'] in {'static', 'php'}:
+        # pastas internas que o .htaccess escondia (config, dados): antes das outras locations, para ganharem à do PHP
+        from . import htaccess
+        try:
+            blocked = htaccess.nginx(htaccess.collect(Path(root)))
+        except OSError:
+            blocked = ''
+        if blocked:
+            location = blocked + '\n    ' + location
     from . import tunnel
     listen = _listen(site)
     tunnelled = site.get('access') != 'ip' and tunnel.covers(site.get('domain'))
@@ -574,7 +671,7 @@ def nginx_text(site):
         # Vite, Angular, CRA…: /assets/ tem o hash no nome, nunca muda nesse endereço
         assets = ('\n    location ^~ /assets/ {\n        try_files $uri =404;\n        expires 1y;\n        add_header Cache-Control "public, immutable" always;'
                   '\n        add_header X-Content-Type-Options nosniff always;\n    }')
-    return f'''# Managed by XDC Server. Site: {site['id']}
+    return with_upstreams(site, f'''# Managed by XDC Server. Site: {site['id']}
 server {{
     {listen}
     root {root};
@@ -590,7 +687,25 @@ server {{
     # ficheiros escondidos (.env, .git…) nunca saem; /.well-known/ é público (certificados, security.txt, cartões MCP)
     location ~ /\\.(?!well-known/) {{ deny all; }}
 }}
-'''
+''')
+
+
+PROXY_TARGET = re.compile(r'proxy_pass http://127\.0\.0\.1:(\d{2,5})')
+
+
+def with_upstreams(site, text):
+    """Cada `proxy_pass http://127.0.0.1:porta` passa por um upstream com ligações persistentes. Sem isto o Nginx abria
+    e fechava uma ligação TCP à aplicação por pedido: num pico de milhares de visitantes esgota portas (TIME_WAIT) e CPU.
+    O nome leva o id do site, para dois virtual hosts que apontam à mesma porta não declararem o mesmo upstream."""
+    ports = sorted(set(PROXY_TARGET.findall(text)), key=int)
+    if not ports:
+        return text
+    tag = re.sub(r'[^A-Za-z0-9_]', '_', site['id'])
+    blocks = ''.join(f'upstream xdc_{tag}_{p} {{\n    server 127.0.0.1:{p} max_fails=0;\n    keepalive 64;\n    keepalive_requests 10000;\n    keepalive_timeout 60s;\n}}\n'
+                     for p in ports)
+    body = PROXY_TARGET.sub(lambda m: f'proxy_pass http://xdc_{tag}_{m[1]}', text)
+    head, _, rest = body.partition('\n')
+    return f'{head}\n{blocks}{rest}'
 
 
 def drop_vhost(site):
@@ -731,7 +846,9 @@ ProtectHome=true
 ReadWritePaths={site_path(site)} {user_home(user) or site_path(site)}
 CPUAccounting=true
 MemoryAccounting=true
-TasksMax=256
+# milhares de ligações em simultâneo (e um processo por núcleo, se a app usar cluster): o limite de origem é 1024 ficheiros
+LimitNOFILE=65536
+TasksMax=1024
 [Install]
 WantedBy=multi-user.target
 '''

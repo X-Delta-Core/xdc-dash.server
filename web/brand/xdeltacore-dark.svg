@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 932 116" role="img" aria-label="Delta Core">
+  <!-- XDC Control - (c) 2026 X Delta Core - logotipo por extenso (temas escuros): segue o simbolo X e le-se «X DELTA CORE». Letras desenhadas, sem tipo de letra. -->
+  <g fill="none" stroke="#f6f1e7" stroke-width="15" stroke-linejoin="miter" stroke-miterlimit="6">
+    <path d="M7.5 7.5H36A42.5 42.5 0 0 1 36 92.5H7.5Z"/>
+    <path d="M176 7.5H113.5V92.5H176M113.5 50H164"/>
+    <path d="M205.500 0V92.5H264"/>
+    <path d="M280 7.500H360M320 7.500V100"/>
+    <path d="M370 100L411 12L452 100"/>
+    <path d="M592.6 22.700A42.500 42.500 0 1 0 592.600 77.300"/>
+    <circle cx="678" cy="50" r="42.500"/>
+    <path d="M757.500 100V7.500H794A23.500 23.500 0 0 1 794 54.500H757.500M790 54.500L822 100"/>
+    <path d="M916 7.500H853.500V92.500H916M853.500 50H904"/>
+  </g>
+</svg>

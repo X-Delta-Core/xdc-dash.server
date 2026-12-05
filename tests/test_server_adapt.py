@@ -113,7 +113,8 @@ class FullStackTests(unittest.TestCase):
         text = deploy.nginx_text(site)
         self.assertIn('current/frontend/dist', text)
         self.assertIn('location ^~ /api/', text)
-        self.assertIn('proxy_pass http://127.0.0.1:5080;', text)
+        self.assertIn('proxy_pass http://xdc_test_site_5080;', text)          # upstream com keepalive
+        self.assertIn('server 127.0.0.1:5080 max_fails=0;', text)
         # o Nginx recusa dois «root» no mesmo server («"root" directive is duplicate»)
         self.assertEqual(len(re.findall(r'(?m)^\s*root ', text)), 1)
         self.assertRegex(text, r'(?m)^\s*root \S*current/frontend/dist;')

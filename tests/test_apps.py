@@ -125,7 +125,8 @@ class PublishTests(unittest.TestCase):
         with patch.object(deploy.store, 'site', lambda sid: {**api, 'deployed_at': 1} if sid == 'xdc-api' else None):
             text = deploy.nginx_text(site)
         self.assertIn('location ^~ /api/ {', text)
-        self.assertIn('proxy_pass http://127.0.0.1:4100;', text)
+        self.assertIn('proxy_pass http://xdc_xdc_main_4100;', text)           # upstream com keepalive
+        self.assertIn('server 127.0.0.1:4100 max_fails=0;', text)
         self.assertIn('proxy_set_header X-Forwarded-For $remote_addr;', text)    # um só salto: o IP não se falsifica
         self.assertLess(text.index('location ^~ /api/'), text.index('location / {'))
         with patch.object(deploy.store, 'site', lambda sid: None):

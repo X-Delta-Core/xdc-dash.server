@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- XDC Control - (c) 2026 X Delta Core - XDC-SIG:c6ef02a33590d83b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server -->
-<!-- XDC Control - ecrã do monitor do servidor. No máximo duas páginas, sem deslocação, servidas só em 127.0.0.1 pelo serviço xdc-screen-data. -->
+<!-- XDC Control - ecrã do monitor do servidor. Três páginas que rodam sozinhas, sem deslocação, servidas só em 127.0.0.1 pelo serviço xdc-screen-data. -->
 <html lang="en" translate="no" class="notranslate">
 <head>
   <meta charset="utf-8">
@@ -70,7 +70,7 @@
         <div class="row4">
           <article class="card chart-card" data-part="internet"><h2><span data-t="inet_t"></span><em id="inet-now"></em></h2><svg class="big" id="l-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"></svg><div class="legend" id="l-legend"></div><div class="sub" data-t="speed_t"></div><div class="speeds" id="speeds"></div></article>
           <article class="card" data-part="identity"><h2><span data-t="disks"></span></h2><div class="list" id="disks"></div><div class="sub" data-t="diskio"></div><ul class="list short" id="io"></ul></article>
-          <article class="card" data-part="docker"><h2><span data-t="containers"></span><em id="ct-count"></em></h2><ul class="list" id="ct"></ul></article>
+          <article class="card" data-part="processes"><h2><span data-t="procs_t"></span><em id="pr-count"></em></h2><div class="pstats" id="pr-stats"></div><div class="sub" data-t="procs_top"></div><div class="list" id="pr-top"></div></article>
           <article class="card" data-part="apps"><h2><span data-t="apps"></span><em id="apps-count"></em></h2><ul class="list" id="apps"></ul></article>
         </div>
         <div class="row4">

@@ -6,6 +6,17 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.14 · 2026-12-05
+
+**A live, flicker-free monitor screen, hosting for PHP sites that came from shared hosting, tuning for heavy traffic and a new X Delta Core mark**
+- **Monitor screen that never blanks or loops.** The three pages rotate with a plain fade; the page no longer reloads in the middle of a rotation (hourly, or after five errors), it renews itself every six hours only when the rotation returns to page 1 and keeps the last data, so the «waiting» screen never shows again. The «Console» button no longer appears by itself: Chromium sends a fake mouse move when the page changes under a still cursor, and only a real move counts now. The logo is no longer fetched again on every reading.
+- **Everything on the screen is live.** Readings every 2 s; processes, visits and activity every 5 s. Visits are followed from the Nginx logs line by line (only what is new is read, log rotation included) instead of re-reading the whole day every five minutes, and the page shows what happened in the last five minutes next to the 24-hour total.
+- **Processes instead of containers.** The Details page shows how many processes there are, running, waiting and zombie, threads, TCP connections, open files and the ones working the most; the Machine card adds boot date, system users and processes started since boot; the Overview shows the total.
+- **Sites inside `public_html/` (or `www/`, `htdocs/`…) are recognised.** A repository whose site is in a subfolder is offered as PHP or static first, no longer only as ASP.NET. Blocking rules in `.htaccess` (which Nginx does not read) are translated to Nginx, so folders such as `app/` stay closed.
+- **Ready for heavy traffic.** Nginx keeps connections open to every app (keepalive upstreams), 16 384 connections per worker, open-file cache and tuned buffers; PHP-FPM goes from 5 to up to 128 workers by available memory, with curl, mbstring and opcache installed; app services get 65 536 open files.
+- **Project previews appear at once.** The list of sites draws each screenshot immediately from the browser cache (the address carries the capture date and is cached for a year) and a new capture replaces the old one only after it has loaded; cards no longer go empty every time the page redraws.
+- **New X Delta Core mark.** The gold X, with no box around it, is the first letter of the name written out in full («X DELTA CORE»), in the panel, the sign-in page and the monitor. The favicon is the X alone, no longer a square, for the default XDC Control brand too.
+
 ## 0.8.13 · 2026-12-04
 
 **Hide APIs behind the site, Hostinger-style hosting tools, X Delta Core brand and a sturdier monitor**

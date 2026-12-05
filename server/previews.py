@@ -205,14 +205,17 @@ def previews():
 
 
 @router.get('/sites/{site_id}/preview')
-def preview_image(site_id: str):
+def preview_image(site_id: str, v: str = ''):
     try:
         path = path_for(site_id)
     except ValueError:
         raise HTTPException(404, 'Sem pré-visualização.')
     if not store.site(site_id) or not path.is_file():
         raise HTTPException(404, 'Sem pré-visualização.')
-    return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff'})
+    # o painel pede sempre ?v=<data da captura>: esse endereço nunca muda de conteúdo, por isso fica em cache um ano e a lista
+    # de projetos mostra as imagens de imediato; sem versão, 5 minutos como antes
+    cache = 'private, max-age=31536000, immutable' if v.isdigit() else 'private, max-age=300'
+    return FileResponse(path, media_type='image/png', headers={'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff'})
 
 
 @router.post('/sites/{site_id}/preview')

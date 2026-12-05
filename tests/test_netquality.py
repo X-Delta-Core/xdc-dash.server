@@ -128,7 +128,7 @@ class KioskInternetTests(unittest.TestCase):
             part = screen.Collector()._internet()['netq']
         self.assertEqual((part['grade']['level'], part['speed']['up'], len(part['lat_history']), len(part['speed_history'])), ('excellent', 40, 5, 3))
         self.assertNotIn('ssid', part['link'])                       # o ecrã nunca mostra o nome da rede
-        self.assertIn(('_internet', 30), screen.Collector.PARTS)
+        self.assertIn(('_internet', 10), screen.Collector.PARTS)
 
     def test_every_element_the_page_script_uses_exists_in_the_html(self):
         html = (ROOT / 'web' / 'screen' / 'index.html').read_text(encoding='utf-8')

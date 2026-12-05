@@ -293,12 +293,65 @@ def php_sockets():
     return sorted(glob.glob('/run/php/php*-fpm.sock'))
 
 
+PHP_EXTENSIONS = ('curl', 'mbstring')
+PHP_POOL_MARK = '; xdc: afinado pelo painel'
+
+
+def php_missing_extensions():
+    modules = system.run(['php', '-m'], check=False).lower() if shutil.which('php') else ''
+    return [x for x in PHP_EXTENSIONS if x not in modules.split()]
+
+
+def php_pool_plan(text, mem_mb):
+    """Valores do pool www para tráfego real. O pool de origem (pm.max_children = 5) só atende 5 pedidos PHP de cada vez:
+    num pico fica tudo em fila. ~48 MB por processo, até 1/4 da memória, entre 16 e 128. Só sobe, nunca desce o que lá está."""
+    children = max(16, min(128, mem_mb // 4 // 48))
+    current = re.search(r'(?m)^\s*pm\.max_children\s*=\s*(\d+)', text)
+    if current and int(current[1]) >= children:
+        return None
+    wanted = {'pm': 'dynamic', 'pm.max_children': str(children), 'pm.start_servers': str(max(4, children // 8)),
+              'pm.min_spare_servers': str(max(2, children // 16)), 'pm.max_spare_servers': str(max(8, children // 4)), 'pm.max_requests': '1000'}
+    for key, value in wanted.items():
+        line = f'{key} = {value}'
+        pattern = rf'(?m)^\s*;?\s*{re.escape(key)}\s*=.*$'
+        text = re.sub(pattern, line, text, count=1) if re.search(pattern, text) else text.rstrip('\n') + '\n' + line + '\n'
+    return text if PHP_POOL_MARK in text else text.rstrip('\n') + '\n' + PHP_POOL_MARK + '\n'
+
+
+def tune_php_pools(log=None):
+    """Sobe o pool www de cada PHP-FPM instalado (Debian/Ubuntu: /etc/php/<versão>/fpm/pool.d/www.conf) e recarrega-o."""
+    try:
+        mem_mb = int(re.search(r'MemTotal:\s+(\d+)', Path('/proc/meminfo').read_text())[1]) // 1024
+    except (OSError, TypeError):
+        return
+    for pool in sorted(Path('/etc/php').glob('*/fpm/pool.d/www.conf')):
+        text = pool.read_text()
+        tuned = php_pool_plan(text, mem_mb)
+        if not tuned:
+            continue
+        pool.write_text(tuned)
+        version = pool.parts[3]
+        binary = shutil.which(f'php-fpm{version}')
+        if binary and 'test is successful' not in system.run([binary, '-t'], check=False):
+            pool.write_text(text)          # configuração inválida: volta ao que estava
+            continue
+        system.run(['systemctl', 'reload', f'php{version}-fpm'], check=False)
+        if log:
+            log(f'PHP {version}: pool afinado para tráfego ({re.search(r"pm.max_children = (\d+)", tuned)[1]} processos).')
+
+
 def ensure_php(log, composer=False):
     if not php_sockets():
         log('O PHP-FPM não está instalado: a instalar…')
         log(system.install('php'))
         for unit in sorted(Path('/lib/systemd/system').glob('php*-fpm.service')):
             system.run(['systemctl', 'enable', '--now', unit.stem], check=False)
+    elif php_missing_extensions():
+        log(f"Faltam extensões PHP ({', '.join(php_missing_extensions())}): a instalar…")
+        log(system.install('php'))
+        for unit in sorted(Path('/lib/systemd/system').glob('php*-fpm.service')):
+            system.run(['systemctl', 'restart', unit.stem], check=False)
+    tune_php_pools(log)
     if composer and not shutil.which('composer'):
         log('O Composer não está instalado: a instalar…')
         log(system.install('composer'))

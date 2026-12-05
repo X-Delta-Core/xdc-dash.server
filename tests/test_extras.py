@@ -253,22 +253,28 @@ class AccountsApiTests(unittest.TestCase):
         self.assertEqual((default['name'], default['preset'], default['accent']), ('XDC Control', '', None))    # a XDC Control é a padrão
         r = self.client.post('/api/branding/preset', json={'preset': 'xdeltacore'}, headers=self.headers).json()
         self.assertEqual((r['name'], r['subtitle'], r['preset']), ('X Delta Core', '', 'xdeltacore'))
-        self.assertEqual((r['icon'], r['favicon']), ('/assets/brand/xdc-icon.png', '/assets/brand/xdc-icon-64.png'))
-        self.assertEqual(r['wordmark'], {'dark': '/assets/brand/xdeltacore-dark.png', 'light': '/assets/brand/xdeltacore-light.png'})
+        # o X sem fundo é o ícone e o favicon (nada de quadrado); o iOS fica com o ícone com fundo
+        self.assertEqual((r['icon'], r['favicon'], r['touch']), ('/assets/brand/xdc-mark.svg', '/assets/brand/xdc-mark.svg', '/assets/brand/xdc-icon.png'))
+        self.assertEqual(r['wordmark'], {'dark': '/assets/brand/xdeltacore-dark.svg', 'light': '/assets/brand/xdeltacore-light.svg'})
         self.assertEqual(r['accent'], {'dark': '#c9a45c', 'light': '#8a6a2c'})
         root = Path(__file__).resolve().parent.parent / 'web' / 'brand'
-        for name, size in (('xdc-icon.png', (256, 256)), ('xdc-icon-64.png', (64, 64))):
-            data = (root / name).read_bytes()
-            self.assertTrue(data.startswith(b'\x89PNG'), name)
-            self.assertEqual(struct.unpack('>II', data[16:24]), size, name)                         # ícones quadrados nos tamanhos certos
-        for name in ('xdeltacore-dark.png', 'xdeltacore-light.png'):
-            data = (root / name).read_bytes()
-            self.assertEqual(data[25], 6, name)                                                        # PNG RGBA: fundo transparente
-            self.assertEqual(self.client.get('/assets/brand/' + name).status_code, 200)
+        data = (root / 'xdc-icon.png').read_bytes()
+        self.assertTrue(data.startswith(b'\x89PNG'))
+        self.assertEqual(struct.unpack('>II', data[16:24]), (256, 256))
+        for name in ('xdc-mark.svg', 'xdeltacore-dark.svg', 'xdeltacore-light.svg'):
+            text = (root / name).read_text(encoding='utf-8')
+            self.assertTrue(text.startswith('<svg xmlns="http://www.w3.org/2000/svg" viewBox='), name)
+            for banned in ('<script', '<text', '<rect', 'href=', 'font-family'):                       # só formas: sem fundo, sem tipo de letra, sem ligações
+                self.assertNotIn(banned, text, name)
+            got = self.client.get('/assets/brand/' + name)
+            self.assertEqual((got.status_code, got.headers['content-type'].split(';')[0]), (200, 'image/svg+xml'), name)
+        favicon = (root.parent / 'favicon.svg').read_text(encoding='utf-8')
+        self.assertNotIn('<rect', favicon)                                                            # o favicon padrão também deixou de ser um quadrado
         brand = screen.current_brand()
-        self.assertEqual((brand['icon'], brand['wordmark']['light'], brand['accent']['dark']), ('/brand/xdc-icon.png', '/brand/xdeltacore-light.png', '#c9a45c'))
-        for route in ('/brand/xdc-icon.png', '/brand/xdc-icon-64.png', '/brand/xdeltacore-dark.png', '/brand/xdeltacore-light.png'):
+        self.assertEqual((brand['icon'], brand['wordmark']['light'], brand['accent']['dark']), ('/brand/xdc-mark.svg', '/brand/xdeltacore-light.svg', '#c9a45c'))
+        for route in ('/brand/xdc-mark.svg', '/brand/xdc-icon.png', '/brand/xdeltacore-dark.svg', '/brand/xdeltacore-light.svg'):
             self.assertIn(route, screen.KIOSK_ROUTES)
+        self.assertEqual(screen.KIOSK_ROUTES['/brand/xdc-mark.svg'][1], 'image/svg+xml')
         self.assertIn('issuer=X%20Delta%20Core', accounts.otpauth_uri('ana', 'ABC'))
         self.assertEqual(alerts._brand(), 'X Delta Core')                                             # assunto dos alertas
         r = self.client.post('/api/branding/preset', json={'preset': ''}, headers=self.headers).json()
@@ -514,7 +520,8 @@ class SiteRuntimeTests(unittest.TestCase):
     def test_nginx_proxies_python_and_docker(self):
         for runtime in ('python', 'docker', 'node'):
             text = deploy.nginx_text(site_config(runtime=runtime, port=4100))
-            self.assertIn('proxy_pass http://127.0.0.1:4100', text)
+            self.assertIn('proxy_pass http://xdc_test_site_4100;', text)        # upstream com keepalive
+            self.assertIn('server 127.0.0.1:4100 max_fails=0;', text)
 
     def test_python_unit_runs_validated_command(self):
         with patch.object(deploy.shutil, 'which', return_value=None):

@@ -134,9 +134,16 @@ const Brand = {
     // logótipo completo (claro e escuro) no lugar do texto, quando a marca o tem
     $$('[data-brand-wm]').forEach(el => { el.hidden = !wm; const imgs = $$('img', el); if (wm && imgs.length > 1) { imgs[0].src = wm.dark; imgs[1].src = wm.light; imgs[0].alt = imgs[1].alt = d.name; } });
     $$('[data-brand-text]').forEach(el => { el.hidden = !!wm; });
+    // barra lateral: as marcas em que o ícone é a primeira letra do nome (X + «DELTA CORE») mostram o logótipo por extenso em vez do texto (CSS por data-brand)
+    $$('[data-brand-side-wm] img').forEach((img, i) => { const src = wm ? (i ? wm.light : wm.dark) : ''; if (src && img.getAttribute('src') !== src) img.src = src; img.alt = wm ? d.name : ''; });
     // só a marca original liga ao site do autor
     $$('.auth-logo, .brand .brand-site').forEach(a => { if (own) a.setAttribute('href', 'https://xdeltacore.com'); else a.removeAttribute('href'); });
-    $$('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => { const png = !!d.favicon; l.setAttribute('href', png ? (l.rel === 'icon' ? d.favicon : d.icon) : '/assets/favicon.svg'); if (l.rel === 'icon') l.setAttribute('type', png ? 'image/png' : 'image/svg+xml'); });
+    // favicon da marca (PNG ou SVG sem fundo); o iOS pede um ícone com fundo próprio (`touch`)
+    $$('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => {
+      const href = d.favicon ? (l.rel === 'icon' ? d.favicon : d.touch || d.icon) : '/assets/favicon.svg';
+      if (l.getAttribute('href') !== href) l.setAttribute('href', href);
+      if (l.rel === 'icon') l.setAttribute('type', /\.svg(\?|$)/.test(href) ? 'image/svg+xml' : 'image/png');
+    });
     // paleta da marca pronta (CSS em xdc.css); a cor personalizada do utilizador continua a mandar
     document.documentElement.dataset.brand = d.preset || '';
     BrandText.on(d.name);
@@ -147,7 +154,7 @@ const Brand = {
 /** Marcas prontas lado a lado, cada uma com a pré-visualização do painel, do ecrã de entrada e do monitor. A XDC Control é a padrão. */
 const BRAND_CARDS = [
   { id: '', key: 'xdc', name: 'XDC Control', sub: 'X DELTA CORE', about: 'A marca original do painel: azul, com o X da X Delta Core.', icon: null, wm: null },
-  { id: 'xdeltacore', key: 'xdeltacore', name: 'X Delta Core', sub: '', about: 'Preto, branco e dourado, como em xdeltacore.com. Ícone X e logótipo XDC.', icon: '/assets/brand/xdc-icon.png', wm: '/assets/brand/xdeltacore-dark.png' },
+  { id: 'xdeltacore', key: 'xdeltacore', name: 'X Delta Core', sub: '', about: 'Preto, branco e dourado, como em xdeltacore.com. O X sem fundo seguido do nome por extenso: X DELTA CORE.', icon: '/assets/brand/xdc-mark.svg', wm: '/assets/brand/xdeltacore-dark.svg', joined: true },
   { id: 'techlab', key: 'techlab', name: 'TechLab', sub: '', about: 'Ícone TL e logótipo TechLab em fundo escuro.', icon: '/assets/brand/tl-icon.png', wm: '/assets/brand/techlab-dark.png' },
 ];
 const BrandGallery = {
@@ -157,8 +164,8 @@ const BrandGallery = {
   },
   preview(c) {
     return `<div class="bp" aria-hidden="true"><div class="bp-app"><div class="bp-top"><i></i><i></i><i></i><b></b></div><div class="bp-side">${BrandGallery.brand(c)}<span class="bp-nav on"></span><span class="bp-nav"></span><span class="bp-nav"></span><span class="bp-nav"></span></div><div class="bp-main"><span></span><span></span><span></span></div><em class="bp-label">Painel</em></div>`
-      + `<div class="bp-login">${c.wm ? `<img class="bp-wm" src="${esc(c.wm)}" alt="">` : BrandGallery.brand(c)}<span class="bp-field"></span><span class="bp-btn"></span><em class="bp-label">Entrada</em></div>`
-      + `<div class="bp-screen">${BrandGallery.brand(c, false)}<span class="bp-bars"><i></i><i></i><i></i><i></i><i></i><i></i></span><em class="bp-label">Monitor</em></div></div>`;
+      + `<div class="bp-login">${c.wm && !c.joined ? `<img class="bp-wm" src="${esc(c.wm)}" alt="">` : BrandGallery.brand(c)}<span class="bp-field"></span><span class="bp-btn"></span><em class="bp-label">Entrada</em></div>`
+      + `<div class="bp-screen">${BrandGallery.brand(c, !!c.joined)}<span class="bp-bars"><i></i><i></i><i></i><i></i><i></i><i></i></span><em class="bp-label">Monitor</em></div></div>`;
   },
   html(b) {
     const custom = !b.preset && (b.logo || b.name !== 'XDC Control' || b.subtitle !== 'X DELTA CORE');
