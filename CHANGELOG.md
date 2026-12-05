@@ -6,6 +6,15 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.16 · 2026-12-05
+
+**Deploy history for every project, the site's own favicon, a working «Switch site off» button and a tidier Sites page**
+- **Deploy history.** Git and deploys now keeps a permanent record of every publish, automatic update, GitHub push, rollback, promoted preview and each time the site was switched off or on: commit before and after, message, author, who asked for it, how long it took, the result and the error when it failed, with the log one click away. Filters, totals and «Load more»; up to 1000 entries per project. Earlier deploys are imported from the operations list with the commit read from their logs.
+- **Each project shows its own favicon** next to its name (and in the list view), read from the published site and refreshed after every deploy. Only icons from the site itself are fetched, with size and time limits, and an SVG is served sandboxed.
+- **«Switch site off» works again.** The form closed without doing anything; it now switches the site off and opens the operation.
+- **Sites and applications shows your projects first.** Project usage moved below them, above «Discovered in Nginx», and both are collapsible (the panel remembers whether each one is open).
+- **Fixes:** the dependency check of the security audit failed for .NET and Composer projects; long-poll requests (`?wait=`) no longer inflate the response time in the metrics; the preview-link buttons wrap on narrow screens; a task run with «Run now» while paused is now kept in its history with the real result (systemd forgets a unit with no active timer as soon as it ends, so the result is read from the journal) instead of staying «running» or not appearing at all; requests to a path served by another project («Paths», for example `/api/tim` → an internal-only API) now count in that project's usage instead of the public site's, so an internal API no longer shows zero requests.
+
 ## 0.8.15 · 2026-12-05
 
 **Two-factor QR codes, per-project security audit, health checks, metrics and scheduled tasks, first-class PostgreSQL, preview links, and branded offline and «Coming soon» pages**

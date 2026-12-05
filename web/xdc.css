@@ -824,6 +824,45 @@ button.link, .link { padding-block: 4px; }
 .panel-head > .row > div { min-width: 0; }
 .panel-head h2.mono, .panel-head p.mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-head > .badge { flex: none; }
+/* favicon do projeto dentro do quadrado do tipo de projeto: só aparece depois de carregar (sem favicon, fica o ícone) */
+.fav-wrap { position: relative; display: inline-grid; flex-shrink: 0; }
+.fav-wrap > .site-fav { position: absolute; inset: 0; margin: auto; width: 62%; height: 62%; object-fit: contain; opacity: 0; transition: opacity .2s ease; pointer-events: none; }
+.fav-wrap.sm > .site-fav { width: 66%; height: 66%; }
+.fav-wrap.has-fav > .site-fav { opacity: 1; }
+.fav-wrap.has-fav > .tile { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border); }
+.fav-wrap.has-fav > .tile svg { visibility: hidden; }
+/* histórico de publicações (Git e deploys) */
+.dh-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.dh-stats > div { background: var(--surface-2, var(--surface-3)); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.dh-stats small { color: var(--muted); font-size: .72rem; }
+.dh-stats strong { font-size: 1.05rem; }
+.dh-list { list-style: none; margin: 0; padding: 0 20px 12px; position: relative; }
+.dh-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--border); position: relative; }
+.dh-row:first-child { border-top: 0; }
+.dh-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; }
+.dh-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dh-main .commit-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dh-main .commit-line svg { width: 14px; height: 14px; flex: none; opacity: .7; }
+.dh-main .commit-line a { text-decoration: none; }
+.dh-error { display: flex; gap: 6px; align-items: flex-start; color: var(--danger); font-size: .8rem; margin: 0; overflow-wrap: anywhere; }
+.dh-error svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.dh-actions { flex: none; }
+.dh-row.failed .dh-title strong { color: var(--danger); }
+@media (max-width: 640px) { .dh-list { padding: 0 14px 10px; } .dh-row { flex-wrap: wrap; } .dh-actions { width: 100%; padding-left: 42px; } }
+/* secções recolhíveis (<details class="panel fold">): o cabeçalho inteiro abre e fecha */
+details.fold > summary { list-style: none; cursor: pointer; user-select: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary:hover h2 { color: var(--accent, inherit); }
+details.fold > summary:focus-visible { outline: 2px solid var(--accent, #6c47ff); outline-offset: -2px; border-radius: inherit; }
+details.fold .fold-chevron { flex: none; display: inline-flex; transition: transform .18s ease; opacity: .7; }
+details.fold .fold-chevron svg { width: 16px; height: 16px; }
+details.fold[open] .fold-chevron { transform: rotate(90deg); }
+details.fold[open] > summary { border-bottom: 1px solid var(--border, rgba(255,255,255,.08)); }
+details.fold:not([open]) > summary p { display: none; }
+details.fold > summary > .button-group, details.fold > summary > .count { flex: none; }
+details.fold:not([open]) > summary > .button-group { display: none; }
+@media (prefers-reduced-motion: reduce) { details.fold .fold-chevron { transition: none; } }
+.panel-head > .row.head-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
 .g-top { align-items: start; }
 /* Contraste no tema claro: o menu lateral é sempre escuro, por isso usa o seu próprio cinzento; o resto usa o cinzento escuro do tema claro. */
 .sidebar { --faint: #8d94a1; }

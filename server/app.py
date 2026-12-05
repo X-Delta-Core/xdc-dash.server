@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, envfile, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.15'
+VERSION = '0.8.16'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -198,6 +198,8 @@ async def lifespan(app):
     watch_shutdown(asyncio.get_running_loop())
     store.init()
     store.execute("UPDATE jobs SET status='interrupted', finished=? WHERE status IN ('running','queued')", (time.time(),))
+    from . import deployhistory
+    deployhistory.recover()
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
     background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal()), asyncio.create_task(netquality_loop()), asyncio.create_task(heartbeat_loop())]
@@ -892,11 +894,19 @@ def change_routes(site_id: str, data: RoutesIn):
     return {'ok': True, 'site': site, 'applied': True, **enqueue(f'site.{site_id}.routes', apply)}
 
 
+def _actor(request):
+    try:
+        return (accounts.current_user(request) or {}).get('username') or ''
+    except Exception:
+        return ''
+
+
 @app.post('/api/sites/{site_id}/deploy')
-def deploy_site(site_id: str):
+def deploy_site(site_id: str, request: Request):
     if not store.site(site_id):
         raise HTTPException(404, 'Site não encontrado.')
-    return enqueue(f'site.{site_id}.deploy', lambda log: deploy.deploy(site_id, log), unique=True)
+    from . import deployhistory
+    return deployhistory.queue(enqueue, f'site.{site_id}.deploy', site_id, 'deploy', lambda log: deploy.deploy(site_id, log), _actor(request), unique=True)
 
 
 @app.delete('/api/sites/{site_id}')
@@ -921,12 +931,18 @@ def delete_site(site_id: str, files: bool = False):
         deploy.remove(site_id, files, log)
         from . import offline
         offline.cleanup(site_id)
+        from . import deployhistory, favicons
+        favicons.forget(site_id)
+        deployhistory.forget(site_id)
     return enqueue(f'site.{site_id}.delete', remove, unique=True)
 
 
 @app.post('/api/sites/{site_id}/rollback')
-def rollback_site(site_id: str):
-    return enqueue(f'site.{site_id}.rollback', lambda log: deploy.rollback(site_id, log))
+def rollback_site(site_id: str, request: Request):
+    if not store.site(site_id):
+        raise HTTPException(404, 'Site não encontrado.')
+    from . import deployhistory
+    return deployhistory.queue(enqueue, f'site.{site_id}.rollback', site_id, 'rollback', lambda log: deploy.rollback(site_id, log), _actor(request))
 
 
 class TLSConfig(BaseModel):
@@ -979,7 +995,9 @@ async def webhook(site_id: str, request: Request):
             db.execute('INSERT INTO settings VALUES (?,?)', (key, json.dumps(time.time())))
         except Exception:
             raise HTTPException(409, 'Evento já recebido.')
-    return enqueue(f'site.{site_id}.deploy', lambda log: deploy.deploy(site_id, log))
+    from . import deployhistory
+    pusher = (payload.get('pusher') or {}).get('name') or (payload.get('sender') or {}).get('login') or 'GitHub'
+    return deployhistory.queue(enqueue, f'site.{site_id}.deploy', site_id, 'webhook', lambda log: deploy.deploy(site_id, log), str(pusher)[:60], unique=True)
 
 
 @app.get('/api/databases')
@@ -1329,6 +1347,9 @@ app.include_router(appmetrics.router)
 app.include_router(schedules.router)
 from . import staging  # noqa: E402  (pré-visualizações: links temporários e publicações em staging)
 app.include_router(staging.router)
+from . import deployhistory, favicons  # noqa: E402  (favicon de cada projeto; histórico de publicações)
+app.include_router(favicons.router)
+app.include_router(deployhistory.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 

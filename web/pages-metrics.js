@@ -60,9 +60,10 @@ const AppMetrics = {
       + `<td class="num">${x.mem != null ? fmt.bytes(x.mem) : '<span class="faint">—</span>'}</td><td class="num">${AppMetrics.perMin(x.req_min)}</td>`
       + `<td class="num">${x.errors ? `<span class="badge bad">${fmt.num(x.errors)}</span>` : '0'}</td><td class="num">${AppMetrics.ms(x.rt)}</td>`
       + `<td class="mx-spark">${x.spark_cpu.some(v => v != null) ? Chart.mini(x.spark_cpu.map(v => v ?? 0), 'k1', 90, 24) : x.spark_req.some(v => v != null) ? Chart.mini(x.spark_req.map(v => v ?? 0), 'k3', 90, 24) : ''}</td></tr>`;
-    return `<section class="panel mx-overview"><div class="panel-head"><div><h2>Consumo dos projetos</h2><p>Média de CPU (100% = um núcleo), memória atual, pedidos e erros 5xx ${range === '1h' ? 'na última hora' : range === '24h' ? 'nas últimas 24 horas' : 'nos últimos 7 dias'}. Os que gastam mais aparecem primeiro.</p></div>${ranges}</div>`
-      + `<div class="table-wrap"><table><thead><tr><th scope="col">Projeto</th><th scope="col" class="num">CPU</th><th scope="col" class="num">Memória</th><th scope="col" class="num">Pedidos</th><th scope="col" class="num">Erros 5xx</th><th scope="col" class="num">Resposta</th><th scope="col"><span class="sr-only">Tendência</span></th></tr></thead><tbody>${rows.slice(0, 10).map(tr).join('')}</tbody></table></div>`
-      + (rows.length > 10 ? `<p class="faint mx-foot">+ ${rows.length - 10} projeto(s) com consumo menor.</p>` : '') + '</section>';
+    const text = `Média de CPU (100% = um núcleo), memória atual, pedidos e erros 5xx ${range === '1h' ? 'na última hora' : range === '24h' ? 'nas últimas 24 horas' : 'nos últimos 7 dias'}. Os que gastam mais aparecem primeiro.`;
+    const body = `<div class="table-wrap"><table><thead><tr><th scope="col">Projeto</th><th scope="col" class="num">CPU</th><th scope="col" class="num">Memória</th><th scope="col" class="num">Pedidos</th><th scope="col" class="num">Erros 5xx</th><th scope="col" class="num">Resposta</th><th scope="col"><span class="sr-only">Tendência</span></th></tr></thead><tbody>${rows.slice(0, 10).map(tr).join('')}</tbody></table></div>`
+      + (rows.length > 10 ? `<p class="faint mx-foot">+ ${rows.length - 10} projeto(s) com consumo menor.</p>` : '');
+    return AppUI.fold('usage', 'Consumo dos projetos', text, ranges, body, 'mx-overview');
   },
 };
 
@@ -104,16 +105,13 @@ SiteTabs.metricas = async (s, data, ctx) => {
     const [html, m] = await Promise.all([resumo.call(this, s, data, ctx), api(`/sites/${encodeURIComponent(s.id)}/metrics?range=1h`).catch(() => null)]);
     return AppMetrics.strip(s, m) + html;
   };
-  /* Lista de Sites: consumo de todos os projetos antes da grelha de projetos. */
+  /* Lista de Sites: consumo de todos os projetos (recolhível) depois dos projetos, antes do que foi descoberto no Nginx. */
   const render = Pages.sites.render;
   Pages.sites.render = async function (ctx) {
     if (ctx.id) return render.call(this, ctx);
     const range = ['1h', '24h', '7d'].includes(ctx.params.get('mr')) ? ctx.params.get('mr') : '1h';
     const [html, o] = await Promise.all([render.call(this, ctx), api(`/metrics/apps?range=${range}`).catch(() => null)]);
-    const panel = AppMetrics.overview(o, range);
-    if (!panel) return html;
-    const at = html.indexOf('<div class="section-head">');
-    return at < 0 ? html + panel : html.slice(0, at) + panel + html.slice(at);
+    return html.replace('<!--xdc:usage-->', () => AppMetrics.overview(o, range));
   };
 })();
 

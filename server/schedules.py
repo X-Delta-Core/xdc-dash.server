@@ -466,6 +466,53 @@ def unit_states(site_id, task_ids):
     return out
 
 
+MATCH_SECONDS = 30            # uma execução pedida em «Executar agora» e a que o systemd arrancou são a mesma se distam menos que isto
+JOURNAL_FAILED = re.compile(r"Failed with result '([a-z-]+)'")
+JOURNAL_STATUS = re.compile(r'Main process exited, code=\w+, status=(\d+)')
+
+
+def journal_outcome(text, started):
+    """(terminou, código, resultado) da primeira execução depois de `started` num `journalctl -o short-unix`, ou None se ainda não acabou.
+
+    Uma tarefa sem temporizador ativo (em pausa e executada à mão) não tem quem a referencie: quando termina, o systemd descarrega a
+    unidade e o `systemctl show` deixa de saber quando começou e como acabou. O registo do sistema guarda-o."""
+    code = None
+    for line in text.splitlines():
+        stamp, _, message = line.partition(' ')
+        try:
+            when = float(stamp)
+        except ValueError:
+            continue
+        if when < started - 2:
+            continue
+        found = JOURNAL_STATUS.search(message)
+        if found:
+            code = int(found.group(1))
+        failed = JOURNAL_FAILED.search(message)
+        if failed:
+            return when, code if code is not None else 1, failed.group(1)
+        if 'Deactivated successfully' in message or message.rstrip().endswith(': Succeeded.'):
+            return when, code or 0, 'success'
+    return None
+
+
+def _finish_from_journal(site_id, task_id, row):
+    try:
+        text = system.run(['journalctl', '-u', f'{unit_name(site_id, task_id)}.service', '--no-pager', '-o', 'short-unix',
+                           '--since', f"@{int(row['started']) - 2}"], check=False, timeout=20)
+    except RuntimeError:
+        return False
+    outcome = journal_outcome(text, row['started'])
+    if outcome:
+        finished, code, result = outcome
+        record_run(site_id, task_id, row['run'], row['started'], finished, code, result)
+        return True
+    if time.time() - row['started'] > 86400 * 2:      # sem registo (journal rodado): não fica «a correr» para sempre
+        record_run(site_id, task_id, row['run'], row['started'], None, None, 'unknown')
+        return True
+    return False
+
+
 def poll(site_ids=None):
     """Regista a última execução de cada tarefa (corre de minuto a minuto e quando alguém abre o separador)."""
     if not system.LINUX or not system.capabilities()['systemd']:
@@ -475,13 +522,22 @@ def poll(site_ids=None):
     count = 0
     for site_id in wanted:
         ids = [t['id'] for t in tasks(site_id)]
-        for tid, state in unit_states(site_id, ids).items():
-            if tid in ids and state.get('started'):
-                running = state.get('active') in ('activating', 'deactivating')
+        states = unit_states(site_id, ids)
+        for tid in ids:
+            state = states.get(tid, {})
+            running = state.get('active') in ('activating', 'deactivating')
+            if state.get('started'):
                 run = f"{state['started']:.6f}"
+                # a linha provisória de «Executar agora» é substituída pela que o systemd conhece
+                store.execute("DELETE FROM site_task_runs WHERE site=? AND task=? AND run<>? AND result='running' AND ABS(started-?)<?",
+                              (site_id, tid, run, state['started'], MATCH_SECONDS))
                 record_run(site_id, tid, run, state['started'], None if running else state.get('finished'),
                            None if running else state.get('code'), 'running' if running else state.get('result'))
                 count += 1
+            if running:
+                continue
+            for row in store.query("SELECT run, started FROM site_task_runs WHERE site=? AND task=? AND result='running'", (site_id, tid)):
+                count += _finish_from_journal(site_id, tid, row)
     return count
 
 
@@ -680,7 +736,10 @@ def run_task(site_id: str, task_id: str):
     state = unit_states(site_id, [task_id]).get(task_id, {})
     if state.get('active') in ('activating', 'deactivating'):
         raise HTTPException(409, 'A tarefa já está a correr: espera que termine (as execuções nunca se sobrepõem).')
+    started = time.time()
     system.run(['systemctl', 'start', '--no-block', f'{name}.service'], timeout=30)
+    # fica no histórico mesmo que termine antes da próxima consulta (sem temporizador ativo o systemd esquece-a ao terminar)
+    record_run(site_id, task_id, f'{started:.6f}', started, None, None, 'running')
     store.audit('site.task.run', f"{site_id} · {config['name']}")
     return {'ok': True, 'started': True}
 

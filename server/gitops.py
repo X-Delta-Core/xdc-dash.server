@@ -650,7 +650,8 @@ def watch_once(enqueue):
             p['auto_deployed_sha'] = st['remote']['sha']
             if kind == 'site':
                 store.save_site(p)
-                enqueue(f"site.{p['id']}.deploy", lambda log, i=p['id']: deploy.deploy(i, log))
+                from . import deployhistory
+                deployhistory.queue(enqueue, f"site.{p['id']}.deploy", p['id'], 'auto', lambda log, i=p['id']: deploy.deploy(i, log), 'automático', unique=True)
             elif kind == 'adopted':
                 adopt.save(p)
                 enqueue(f"adopted.{p['id']}.deploy", lambda log, i=p['id']: adopt.deploy(i, log), unique=True)

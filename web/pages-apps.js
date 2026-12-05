@@ -28,14 +28,31 @@ const AppUI = {
       + `<div class="app-body">${body}</div>${alert ? `<a class="app-alert" href="${esc(href)}">${icon('download')}<span>${alert}</span>${icon('chevron')}</a>` : ''}`
       + (tags ? `<div class="app-tags">${tags}</div>` : '') + `<footer class="app-foot">${actions}<span class="spacer"></span>${tools}</footer></article>`;
   },
-  hero({ tone, status, ico, name, url, urlLabel, actions = '', meta = [], alert = '' }) {
-    return `<section class="panel app-hero ${tone}"><div class="hero-top">${H.tile(ico, tone, 'lg')}<div class="hero-title"><div class="hero-name"><h1 translate="no">${esc(name)}</h1><span class="status-pill ${tone}"><i></i>${status}</span></div><div class="hero-url">${AppUI.link(url, urlLabel)}${url ? `<button type="button" class="icon-button sm" data-copy="${esc(url)}" title="Copiar endereço" aria-label="Copiar endereço">${icon('copy')}</button>` : ''}</div></div><div class="hero-actions">${actions}</div></div>`
+  /** Ícone do tipo de projeto que dá lugar ao favicon do próprio site assim que este carrega (sem favicon, fica o ícone). */
+  favTile: (ico, tone, size, src) => src ? `<span class="fav-wrap ${size}">${H.tile(ico, tone, size)}<img class="site-fav" alt="" decoding="async" loading="lazy" src="${esc(src)}"></span>` : H.tile(ico, tone, size),
+  hero({ tone, status, ico, name, url, urlLabel, actions = '', meta = [], alert = '', favicon = '' }) {
+    return `<section class="panel app-hero ${tone}"><div class="hero-top">${AppUI.favTile(ico, tone, 'lg', favicon)}<div class="hero-title"><div class="hero-name"><h1 translate="no">${esc(name)}</h1><span class="status-pill ${tone}"><i></i>${status}</span></div><div class="hero-url">${AppUI.link(url, urlLabel)}${url ? `<button type="button" class="icon-button sm" data-copy="${esc(url)}" title="Copiar endereço" aria-label="Copiar endereço">${icon('copy')}</button>` : ''}</div></div><div class="hero-actions">${actions}</div></div>`
       + `<dl class="hero-meta">${meta.filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v || '—'}</dd></div>`).join('')}</dl>${alert}</section>`;
   },
   stats: items => `<div class="app-stats">${items.map(([label, value, hint, ico, tone]) => `<div class="panel app-stat">${H.tile(ico, tone, 'sm')}<div><small>${label}</small><strong data-tween>${value}</strong><span>${hint}</span></div></div>`).join('')}</div>`,
   shortcut: (ico, label, hint, attrs, tag = 'button') => `<${tag} ${tag === 'button' ? 'type="button"' : ''} class="shortcut" ${attrs}>${H.tile(ico, 'info', 'sm')}<span><strong>${label}</strong><small>${hint}</small></span></${tag}>`,
   heading: (title, text, count) => `<div class="section-head"><div><h2>${title}</h2><p>${text}</p></div>${count != null ? `<span class="count">${count}</span>` : ''}</div>`,
+  /** Secção recolhível (fechada por omissão); o estado aberto/fechado fica guardado neste navegador. */
+  fold(key, title, text, extra, body, cls = '') {
+    let open = false;
+    try { open = localStorage.getItem('xdc-fold-' + key) === '1'; } catch { /* sem armazenamento */ }
+    return `<details class="panel fold ${cls}" data-fold="${esc(key)}"${open ? ' open' : ''}><summary class="panel-head"><span class="fold-chevron">${icon('chevron')}</span><div class="grow2"><h2>${title}</h2><p>${text}</p></div>${extra || ''}</summary>${body}</details>`;
+  },
 };
+// favicon carregado (resposta 200 com imagem): troca o ícone do tipo de projeto; 204 ou erro deixam o ícone como está
+document.addEventListener('load', e => {
+  const img = e.target;
+  if (img instanceof HTMLImageElement && img.classList.contains('site-fav') && img.naturalWidth > 0) img.parentElement?.classList.add('has-fav');
+}, true);
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (d instanceof HTMLDetailsElement && d.dataset.fold) try { localStorage.setItem('xdc-fold-' + d.dataset.fold, d.open ? '1' : '0'); } catch { /* sem armazenamento */ }
+}, true);
 
 /* ---------------- sites list ---------------- */
 Pages.sites = {
@@ -68,7 +85,7 @@ Pages.sites = {
     const toolbar = `<div class="toolbar app-toolbar"><div class="chips">${kinds.map(([k, l, n]) => `<a class="chip ${filter === k ? 'active' : ''}" href="#sites?f=${k}&v=${view}">${l}<span class="n">${n}</span></a>`).join('')}</div><span class="spacer"></span><label class="search-field">${icon('search')}<input type="search" id="site-search" placeholder="Filtrar projetos…" aria-label="Filtrar projetos" autocomplete="off"></label><div class="button-group" role="group" aria-label="Vista">${[['grid', 'Cartões', 'grid'], ['list', 'Lista', 'menu']].map(([v, l, i]) => `<a class="${view === v ? 'active' : ''}" href="#sites?f=${filter}&v=${v}" aria-label="${l}" aria-pressed="${view === v}" title="${l}">${icon(i)}</a>`).join('')}</div></div>`;
     const newCard = `<button type="button" class="panel app-card new-card" data-action="new-site">${H.tile('plus', 'info', 'lg')}<strong>Novo projeto</strong><small class="muted">Estático, Node.js, Python, PHP ou Docker a partir do GitHub</small></button>`;
     const table = rows.length ? `<section class="panel">${UI.table({ id: 'sites-list', rows: listRows, search: false, footer: false, onRow: s => App.go('sites/' + s.id), columns: [
-      { key: 'name', label: 'Projeto', render: s => `<a class="table-name" href="#sites/${esc(s.id)}"><span class="site-thumb mini" data-preview="${esc(s.id)}">${s.deployed_at && Previews.known[s.id] ? Previews.placeholder(s) : H.tile(RUNTIMES[s.runtime]?.[1] || 'globe', siteStatus(s)[0], 'sm')}</span><span><strong>${esc(s.name)}</strong><small class="mono">${esc(siteHost(s))}</small></span></a>` },
+      { key: 'name', label: 'Projeto', render: s => `<a class="table-name" href="#sites/${esc(s.id)}"><span class="site-thumb mini" data-preview="${esc(s.id)}">${s.deployed_at && Previews.known[s.id] ? Previews.placeholder(s) : AppUI.favTile(RUNTIMES[s.runtime]?.[1] || 'globe', siteStatus(s)[0], 'sm', s.deployed_at ? `/api/sites/${encodeURIComponent(s.id)}/favicon?v=${Math.round(s.deployed_at)}` : '')}</span><span><strong>${esc(s.name)}</strong><small class="mono">${esc(siteHost(s))}</small></span></a>` },
       { key: 'runtime', label: 'Tipo', render: s => `<span class="badge plain">${esc(RUNTIMES[s.runtime]?.[0] || s.runtime)}</span>${['node', 'python', 'docker'].includes(s.runtime) ? `<small class="mono">:${s.port}</small>` : ''}` },
       { key: '_status', label: 'Estado', render: s => { const [tone, label] = siteStatus(s); return `<span class="status-pill ${tone}"><i></i>${label}</span>`; } },
       { key: 'branch', label: 'Código', render: s => `${s.source === 'manual' ? '<span class="muted">Ficheiros enviados</span>' : `<span class="mono">${esc(repoName(s.repository))}</span><small>${esc(s.branch)}${s.commit ? ' · ' + esc(s.commit.slice(0, 7)) : ''}</small>`}` },
@@ -83,12 +100,13 @@ Pages.sites = {
       + projects
       + (typeof Staging !== 'undefined' ? await Staging.section() : '')
       + Detected.apps(detected, data.services)
-      + (!data.nginx.length ? '' : `<section class="panel"><div class="panel-head"><div><h2>Descobertos no Nginx</h2><p>Virtual hosts existentes em conf.d e sites-enabled (só leitura) · diretório gerido <code>${esc(data.root)}</code></p></div><span class="count">${data.nginx.length}</span></div>${UI.table({ id: 'nginx', rows: data.nginx, footer: false, searchKeys: n => [n.file, ...n.domains, ...n.roots, ...n.upstreams], columns: [
+      + '<!--xdc:usage-->'
+      + (!data.nginx.length ? '' : AppUI.fold('nginx', 'Descobertos no Nginx', `Virtual hosts existentes em conf.d e sites-enabled (só leitura) · diretório gerido <code>${esc(data.root)}</code>`, `<span class="count">${data.nginx.length}</span>`, UI.table({ id: 'nginx', rows: data.nginx, footer: false, searchKeys: n => [n.file, ...n.domains, ...n.roots, ...n.upstreams], columns: [
         { key: 'file', label: 'Configuração', render: (n, q) => `<code>${highlight(n.file, q)}</code>` },
         { key: 'domains', label: 'Domínios', render: n => `<span class="break">${esc(n.domains.join(', ') || '—')}</span>` },
         { key: 'roots', label: 'Raiz / upstream', render: n => `<span class="break mono">${esc([...n.roots, ...n.upstreams].join(', ') || '—')}</span>` },
         { key: 'tls', label: 'TLS', render: n => badge(n.tls ? 'ok' : 'mute', n.tls ? 'HTTPS' : 'HTTP') },
-      ] })}</section>`);
+      ] })));
   },
 };
 
@@ -465,6 +483,7 @@ const SiteDetail = {
     const head = `<div class="crumbs"><a href="#sites">Sites e aplicações</a><span class="slash">/</span><span class="mono">${esc(s.id)}</span></div>`
       + AppUI.hero({
         tone, status: label, ico: RUNTIMES[s.runtime]?.[1] || 'globe', name: s.name, url: s.deployed_at ? siteUrl(s) : '', urlLabel: siteHost(s),
+        favicon: s.deployed_at ? `/api/sites/${encodeURIComponent(s.id)}/favicon?v=${Math.round(s.deployed_at)}` : '',
         actions: (s.deployed_at ? `<a class="button" href="${esc(siteUrl(s))}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : '')
           + (s.deployed_at && s.access !== 'internal' ? H.btn(s.offline ? 'Ligar site' : 'Desligar site', 'site-offline', 'power', s.offline ? 'primary' : '', `data-id="${esc(s.id)}" data-on="${s.offline ? '' : '1'}"`) : '') + H.btn('Rollback', 'rollback', 'refresh', '', `data-id="${esc(s.id)}" ${s.previous ? '' : 'disabled title="Sem release anterior"'}`) + H.btn(behind ? 'Publicar última versão' : 'Publicar', 'deploy', 'rocket', 'primary', `data-id="${esc(s.id)}"`),
         meta: [['Tipo', esc(RUNTIMES[s.runtime]?.[0] || s.runtime)], ['Código', manual ? 'Ficheiros enviados' : `<a class="section-link" href="${esc(s.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener" translate="no">${esc(repoName(s.repository))}</a>`], !manual && ['Branch', `<code>${esc(s.branch)}</code>`],
@@ -477,6 +496,52 @@ const SiteDetail = {
     return head + wall + `<div id="site-tab" class="stack">${tab === 'resumo' ? siteAccess(s, data.addresses) + (typeof Staging !== 'undefined' ? await Staging.panel(s) : '') : ''}${await SiteTabs[tab](s, data, ctx)}</div>`;
   },
 };
+/** Histórico permanente de publicações do projeto: deploys, atualizações automáticas, webhooks, rollbacks, promoções e ligar/desligar. */
+const DeployHistory = {
+  ICONS: { deploy: ['rocket', 'info'], auto: ['refresh', 'info'], webhook: ['github', 'info'], rollback: ['refresh', 'warn'], promote: ['eye', 'info'], offline: ['power', 'mute'], online: ['power', 'ok'] },
+  FILTERS: [['all', 'Todas'], ['deploys', 'Publicações'], ['rollback', 'Rollbacks'], ['power', 'Ligar/desligar'], ['failed', 'Falhadas']],
+  STATUS: { success: ['ok', 'Concluída'], failed: ['bad', 'Falhou'], running: ['info', 'A correr'], queued: ['info', 'Em fila'], interrupted: ['warn', 'Interrompida'] },
+  match(r, f) {
+    return f === 'all' || (f === 'deploys' && ['deploy', 'auto', 'webhook', 'promote'].includes(r.kind)) || (f === 'rollback' && r.kind === 'rollback')
+      || (f === 'power' && ['offline', 'online'].includes(r.kind)) || (f === 'failed' && r.status === 'failed');
+  },
+  commitUrl: (s, sha) => s.repository && /github\.com/.test(s.repository) ? `${s.repository.replace(/\.git$/, '')}/commit/${sha}` : '',
+  row(s, r) {
+    const [ico, tone] = DeployHistory.ICONS[r.kind] || ['rocket', 'info'], [stTone, stLabel] = DeployHistory.STATUS[r.status] || ['mute', r.status];
+    const sha = r.commit_after, url = sha ? DeployHistory.commitUrl(s, sha) : '';
+    const code = sha ? (url ? `<a href="${esc(url)}" target="_blank" rel="noopener"><code>${esc(sha.slice(0, 7))}</code></a>` : `<code>${esc(sha.slice(0, 7))}</code>`) : '';
+    const change = r.commit_before && sha && r.commit_before !== sha ? `<code class="faint">${esc(r.commit_before.slice(0, 7))}</code> → ` : '';
+    const when = r.started || r.created, date = new Date(when * 1000).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+    const who = r.actor ? ` · ${r.kind === 'webhook' ? 'push de ' : r.kind === 'auto' ? '' : 'por '}<span translate="no">${esc(r.actor)}</span>` : '';
+    const detail = r.status === 'failed' && r.error ? `<p class="dh-error">${icon('warning')}<span>${esc(r.error)}</span></p>` : '';
+    const commit = sha && !['offline', 'online'].includes(r.kind) ? `<div class="commit-line">${icon('commit')}${change}${code}<span class="truncate">${esc(r.message || '')}</span></div>` : '';
+    return `<li class="dh-row ${r.status}">${H.tile(ico, r.status === 'failed' ? 'bad' : tone, 'sm')}<div class="dh-main"><div class="dh-title"><strong>${esc(r.label)}</strong><span class="status-pill ${stTone}"><i></i>${stLabel}</span>${r.branch && !['offline', 'online'].includes(r.kind) ? `<span class="badge plain">${esc(r.branch)}</span>` : ''}</div>${commit}${detail}<small class="muted"><time datetime="${new Date(when * 1000).toISOString()}" title="${esc(date)}">${esc(date)} · ${fmt.ago(when)}</time>${r.duration != null ? ` · ${fmt.duration(r.duration)}` : ''}${who}${r.author && r.author !== r.actor ? ` · commit de <span translate="no">${esc(r.author)}</span>` : ''}</small></div>`
+      + `<div class="dh-actions">${r.job_id ? `<button type="button" class="button tiny" data-action="dh-log" data-job="${esc(r.job_id)}">${icon('terminal')}Log</button>` : ''}</div></li>`;
+  },
+  async section(s, ctx) {
+    const f = DeployHistory.FILTERS.some(x => x[0] === ctx?.params?.get('h')) ? ctx.params.get('h') : 'all';
+    const r = await api(`/sites/${encodeURIComponent(s.id)}/deploys?limit=100`, { force: true }).catch(e => ({ error: e.message, items: [], stats: {} }));
+    const st = r.stats || {}, items = (r.items || []).filter(x => DeployHistory.match(x, f));
+    const chips = `<div class="chips">${DeployHistory.FILTERS.map(([k, l]) => `<a class="chip ${k === f ? 'active' : ''}" href="#sites/${esc(s.id)}?tab=git&h=${k}">${l}</a>`).join('')}</div>`;
+    const stats = `<div class="dh-stats">${[['Total', fmt.num(st.total || 0)], ['Concluídas', fmt.num(st.success || 0)], ['Falharam', fmt.num(st.failed || 0)], ['Duração média', st.avg_duration ? fmt.duration(st.avg_duration) : '—'], ['Última publicação', st.last_success ? fmt.ago(st.last_success) : '—']].map(([k, v]) => `<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>`;
+    const list = r.error ? H.notice(esc(r.error), 'danger') : items.length ? `<ol class="dh-list" data-site="${esc(s.id)}">${items.map(x => DeployHistory.row(s, x)).join('')}</ol>` : `<div class="panel-body">${H.empty(f === 'all' ? 'Ainda sem publicações registadas' : 'Nada neste filtro', 'Cada publicação, atualização automática, rollback e cada vez que o site é ligado ou desligado ficam aqui, com o commit e o resultado.', 'clock')}</div>`;
+    const more = r.more && f === 'all' ? `<div class="panel-foot"><button type="button" class="button sm" data-action="dh-more" data-id="${esc(s.id)}" data-before="${r.items[r.items.length - 1].id}">Carregar mais</button></div>` : '';
+    return `<section class="panel dh"><div class="panel-head wrap"><div><h2>Histórico de publicações</h2><p>Tudo o que mudou neste projeto: cada deploy cria uma release nova e o link current só muda no fim. Guardado de forma permanente (até 1000 entradas).</p></div><div class="row head-actions">${H.btn('Rollback', 'rollback', 'refresh', 'sm', `data-id="${esc(s.id)}" ${s.previous ? '' : 'disabled title="Sem release anterior"'}`)}</div></div>`
+      + `<div class="panel-body stack">${stats}${chips}</div>${list}${more}</section>`;
+  },
+};
+Object.assign(ACTIONS, {
+  'dh-log': el => Jobs.open(el.dataset.job),
+  'dh-more': async el => {
+    const s = App.ctx?.state?.site; if (!s) return;
+    el.classList.add('is-busy');
+    try {
+      const r = await api(`/sites/${encodeURIComponent(s.id)}/deploys?limit=100&before=${encodeURIComponent(el.dataset.before)}`, { force: true });
+      $('.dh-list')?.insertAdjacentHTML('beforeend', r.items.map(x => DeployHistory.row(s, x)).join(''));
+      if (r.more && r.items.length) el.dataset.before = r.items[r.items.length - 1].id; else el.closest('.panel-foot')?.remove();
+    } finally { el.classList.remove('is-busy'); }
+  },
+});
 /** Análises de um site: períodos, métricas e o «Tráfego principal» (países, endereços IP, pedidos e domínios). */
 const Traffic = {
   PERIODS: [['1h', 'Última hora', 'Última hora'], ['6h', '6 horas', 'Últimas 6 horas'], ['24h', '24 horas', 'Últimas 24 horas'], ['7d', '7 dias', 'Últimos 7 dias']],
@@ -538,7 +603,7 @@ const SiteTabs = {
       + `<section class="panel"><div class="panel-head"><div><h2>Requisitos de desempenho</h2><p>${esc(req.note)}</p></div></div><div class="panel-body stack">${[['Memória recomendada', fmt.bytes(req.ram), memPct], ['CPU recomendada', `${req.cpu} vCPU`, null], ['Disco por release', fmt.bytes(req.disk), null]].map(([k, v, p]) => `<div><div class="resource-top"><strong>${k}</strong><span>${v}</span></div>${p != null ? H.bar(p, 'teal') + `<div class="resource-foot">${fmt.pct(p, 0)} do recomendado em uso</div>` : ''}</div>`).join('')}</div></section>`
       + `</div></div>`;
   },
-  async git(s, data) {
+  async git(s, data, ctx) {
     const g = await api(`/sites/${s.id}/git`, { force: true }).catch(e => ({ error: e.message }));
     const cmp = g.compare, ci = s.commit_info;
     return `<div class="row-wrap"><section class="panel grow"><div class="panel-head"><div><h2>Repositório</h2><p><a class="section-link" href="${esc(s.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener">${esc(repoName(s.repository))} ${icon('external')}</a> · branch <code>${esc(s.branch)}</code>${s.credential ? ' · conta privada' : ' · público'}</p></div><div class="row">${H.btn('Verificar agora', 'site-git-check', 'refresh', 'sm', `data-id="${esc(s.id)}"`)}${H.btn(g.behind ? 'Publicar última versão' : 'Publicar', 'deploy', 'rocket', 'primary sm', `data-id="${esc(s.id)}"`)}</div></div><div class="panel-body stack">`
@@ -547,7 +612,7 @@ const SiteTabs = {
       + (g.behind ? `${H.notice(`<strong>${cmp?.ahead_by || 'Novos'} commit(s) por publicar</strong>${cmp ? ` · ${cmp.files} ficheiro(s) alterados` : ''}.`, '', 'download')}${cmp?.commits?.length ? `<div class="changelog">${cmp.commits.map(c => `<div class="commit-row">${icon('commit')}<code>${esc(c.sha.slice(0, 7))}</code><span class="grow2 truncate">${esc(c.message)}</span><small class="muted">${esc(c.author || '')} · ${commitAgo(c)}</small></div>`).join('')}</div>` : ''}` : g.remote && s.commit ? H.notice('A release publicada corresponde ao último commit da branch.', 'success') : '')
       + `<small class="faint">Verificado ${g.checked ? fmt.ago(g.checked) : '—'} · o painel verifica automaticamente a cada 10 minutos.</small></div></section>`
       + `<section class="panel side-col pad stack"><h2>Atualização automática</h2><div class="kv-list"><div><span>Publicar quando houver commits novos</span>${switchBtn(!!s.auto_deploy, 'site-auto', `data-id="${esc(s.id)}"`)}</div><div><span>Webhook GitHub (instantâneo)</span>${data.webhook_enabled ? badge('ok', 'Ativo') : badge('mute', 'Desligado')}</div></div>${H.btn(data.webhook_enabled ? 'Rodar segredo do webhook' : 'Configurar webhook', 'webhook', 'git', 'sm', `data-id="${esc(s.id)}"`)}<h2 class="mt">Pipeline</h2>${['Clonar ' + s.branch + ' (utilizador isolado)', s.build === 'npm' ? 'npm ci + npm run build' : s.runtime === 'node' ? 'npm ci --omit=dev' : 'Sem build', 'Ligar shared/.env', 'Trocar link current (sem downtime)', s.runtime === 'node' ? 'Health check + reiniciar serviço' : 'Recarregar Nginx', 'Manter as 5 últimas releases'].map((t, i) => `<div class="plan-step done"><b>${i + 1}</b><div><strong>${esc(t)}</strong></div></div>`).join('')}</section></div>`
-      + `<section class="panel"><div class="panel-head"><div><h2>Publicações</h2><p>Cada deploy cria uma release nova; o link current só muda no fim.</p></div>${H.btn('Rollback', 'rollback', 'refresh', 'sm', `data-id="${esc(s.id)}" ${s.previous ? '' : 'disabled'}`)}</div>${jobsTable('site-jobs', data.jobs)}</section>`;
+      + await DeployHistory.section(s, ctx);
   },
   async analytics(s, data, ctx) {
     const period = Traffic.PERIODS.some(p => p[0] === ctx.params.get('p')) ? ctx.params.get('p') : '24h';
@@ -782,7 +847,11 @@ Object.assign(ACTIONS, {
       title: 'Desligar o site', eyebrow: id, icon: 'power', submitLabel: 'Desligar',
       intro: H.notice(`Quem abrir o domínio vê uma página «site offline» com a tua marca (logótipo secundário, se existir). Os processos param. <a href="/api/sites/${encodeURIComponent(id)}/offline/preview" target="_blank" rel="noopener">Pré-visualizar a página</a>`, 'warning'),
       values: { message: '' }, fields: [{ name: 'message', label: 'Mensagem (opcional)', type: 'textarea', maxlength: 280, wide: true, placeholder: 'Ex.: Voltamos na segunda-feira.' }],
-      submit: async v => { const r = await post(`/sites/${encodeURIComponent(id)}/offline`, { offline: true, message: v.message || '' }); if (r.job_id) { Jobs.track(r.job_id, 'Desligar ' + id); Jobs.open(r.job_id); } App.rerender(); },
+      async onSubmit(v) {
+        const r = await post(`/sites/${encodeURIComponent(id)}/offline`, { offline: true, message: v.message || '' });
+        if (r?.job_id) { Jobs.track(r.job_id, 'Desligar ' + id); setTimeout(() => Jobs.open(r.job_id), 200); App.refreshSoon(); }
+        else { UI.toast('O site foi desligado.', { type: 'success' }); App.rerender(); }
+      },
     });
   },
   'api-new': () => ApiWizard.open(),

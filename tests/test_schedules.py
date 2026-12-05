@@ -192,6 +192,42 @@ class ApiTests(unittest.TestCase):
         listed = next(t for t in self.client.get('/api/sites/tasks-site/tasks').json()['tasks'] if t['id'] == task['id'])
         self.assertEqual(listed['last_run']['duration'], 1.0)
 
+    def test_journal_outcome(self):
+        ok = ('999.0 srv systemd[1]: Starting xdc-task-a.service - old...\n'
+              '1000.5 srv systemd[1]: Starting xdc-task-a.service - XDC tarefa...\n'
+              '1003.2 srv xdc-task-a[12]: done\n'
+              '1004.0 srv systemd[1]: xdc-task-a.service: Deactivated successfully.\n'
+              '1004.0 srv systemd[1]: Finished xdc-task-a.service - XDC tarefa.\n')
+        self.assertEqual(schedules.journal_outcome(ok, 1000.5), (1004.0, 0, 'success'))
+        failed = ('1000.5 srv systemd[1]: Starting xdc-task-a.service...\n'
+                  '1001.0 srv systemd[1]: xdc-task-a.service: Main process exited, code=exited, status=134/n/a\n'
+                  "1001.0 srv systemd[1]: xdc-task-a.service: Failed with result 'exit-code'.\n")
+        self.assertEqual(schedules.journal_outcome(failed, 1000.5), (1001.0, 134, 'exit-code'))
+        self.assertEqual(schedules.journal_outcome("1001.0 srv systemd[1]: x.service: Failed with result 'timeout'.\n", 1000), (1001.0, 1, 'timeout'))
+        self.assertIsNone(schedules.journal_outcome('1000.5 srv systemd[1]: Starting xdc-task-a.service...\n', 1000.5))   # ainda a correr
+        self.assertIsNone(schedules.journal_outcome('990.0 srv systemd[1]: xdc-task-a.service: Deactivated successfully.\n', 1000.5))  # execução anterior
+
+    def test_manual_run_of_a_paused_task_is_finished_from_the_journal(self):
+        """Sem temporizador ativo o systemd descarrega a unidade ao terminar: o resultado vem do journal e a linha provisória não fica «a correr»."""
+        task = self.create(name='Em pausa', enabled=False).json()['task']
+        schedules.record_run('tasks-site', task['id'], '5000.000000', 5000.0, None, None, 'running')       # o que «Executar agora» grava
+        journal = ('5000.4 srv systemd[1]: Starting x...\n5002.0 srv systemd[1]: x.service: Main process exited, code=exited, status=0/SUCCESS\n'
+                   '5002.0 srv systemd[1]: x.service: Deactivated successfully.\n')
+        with patch.object(system, 'LINUX', True), patch.object(system, 'capabilities', return_value={'systemd': True, 'privileged': False}), \
+                patch.object(schedules, 'unit_states', return_value={}), patch.object(system, 'run', return_value=journal) as run:
+            schedules.poll(['tasks-site'])
+        self.assertIn('--since', run.call_args.args[0])
+        history = schedules.runs('tasks-site', task['id'])
+        self.assertEqual([(r['started'], r['finished'], r['code'], r['result']) for r in history], [(5000.0, 5002.0, 0, 'success')])
+        # se o systemd ainda a conhece, a linha provisória dá lugar à execução real (sem duplicar)
+        schedules.record_run('tasks-site', task['id'], '6000.000000', 6000.0, None, None, 'running')
+        state = {task['id']: {'active': 'activating', 'started': 6001.25}}
+        with patch.object(system, 'LINUX', True), patch.object(system, 'capabilities', return_value={'systemd': True, 'privileged': False}), \
+                patch.object(schedules, 'unit_states', return_value=state):
+            schedules.poll(['tasks-site'])
+        history = schedules.runs('tasks-site', task['id'])
+        self.assertEqual([(r['started'], r['result']) for r in history], [(6001.25, 'running'), (5000.0, 'success')])
+
     def test_removing_the_project_removes_its_tasks(self):
         store.save_site(config(id='tasks-gone'))
         r = self.client.post('/api/sites/tasks-gone/tasks', json={'name': 'x', 'kind': 'hourly', 'minute': 5, 'command': 'ls'}, headers=self.headers)

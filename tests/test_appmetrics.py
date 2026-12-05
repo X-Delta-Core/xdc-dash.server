@@ -41,6 +41,13 @@ class LogFormatTests(unittest.TestCase):
         self.assertEqual(appmetrics.parse_line(access(502, '-')), (502, None))
         self.assertIsNone(appmetrics.parse_line('lixo'))
 
+    def test_connections_held_open_count_but_do_not_skew_response_time(self):
+        self.assertEqual(appmetrics.parse_line(access(200, '25.004', '/api/ifoo/public/version?wait=25&v=3')), (200, None))
+        self.assertEqual(appmetrics.parse_line(access(200, '30.000', '/admin/changes?since=1&wait=30')), (200, None))
+        self.assertEqual(appmetrics.parse_line(access(101, '600.0', '/ws')), (101, None))
+        self.assertEqual(appmetrics.parse_line(access(200, '0.010', '/api/events/list')), (200, 0.01))   # só o caminho exato
+        self.assertEqual(appmetrics.parse_line(access(200, '0.020', '/waiting?page=1')), (200, 0.02))
+
     def test_old_format_on_the_server_is_upgraded_and_validated(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'xdc-00-logformat.conf'
@@ -119,6 +126,25 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual((p['req'], p['err']), (20.0, 2.0))
         self.assertEqual(p['rt'], 142.1)                                                    # (18 × 100 + 900) / 19 ms
         self.assertEqual(p['p95'], 900.0)
+
+    def test_routed_paths_count_for_the_project_that_serves_them(self):
+        """«Caminhos»: /api/tim do domínio público é servido pela API só interna, que não tem registo próprio."""
+        log = self.logs / 'xdc-api.access.log'
+        log.write_text('')
+        public = {'id': 'api', 'runtime': 'node', 'port': 4100, 'routes': [{'path': '/api', 'site': 'old'}, {'path': '/api/tim', 'site': 'net'}]}
+        sites = [public, {'id': 'net', 'runtime': 'app', 'access': 'internal'}, {'id': 'old', 'runtime': 'node'}, {'id': 'other', 'runtime': 'node'}]
+        collector = appmetrics.Collector()
+        with patch.object(appmetrics, 'CGROUP', self.cgroup), patch.object(features, 'NGINX_LOGS', self.logs):
+            collector.sample(sites, now=0)
+            with open(log, 'a') as f:
+                f.write(access(200, '0.010', '/api/tim/auth/me?x=1') + access(500, '0.030', '/api/tim') + access(200, '0.100', '/api/timeline')
+                        + access(200, '0.200', '/status') + access(200, '0.300', '/api/caldeira/x'))
+            p = collector.sample(sites, now=60)
+        self.assertEqual((p['net']['req'], p['net']['err'], p['net']['rt']), (2.0, 1.0, 20.0))          # /api/tim e /api/tim/…
+        self.assertEqual((p['old']['req'], p['old']['rt']), (2.0, 200.0))                              # /api/timeline e /api/caldeira: /api
+        self.assertEqual(p['api']['req'], 1.0)                                                          # /status fica no próprio site
+        self.assertIsNone(p['other']['req'])                                                           # sem registo nem caminhos
+        self.assertEqual(appmetrics.served_by(appmetrics.route_table(sites)['api'], '/api/tim'), 'net')
 
     def test_static_sites_have_requests_but_no_process(self):
         (self.logs / 'xdc-www.access.log').write_text('')

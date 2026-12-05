@@ -6,6 +6,15 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.16 · 2026-12-05
+
+**Histórico de publicações de cada projeto, o favicon do próprio site, o botão «Desligar site» a funcionar e uma página Sites mais arrumada**
+- **Histórico de publicações.** Git e deploys guarda agora um registo permanente de cada publicação, atualização automática, push no GitHub, rollback, pré-visualização promovida e de cada vez que o site foi desligado ou ligado: commit antes e depois, mensagem, autor, quem a pediu, quanto demorou, o resultado e o erro quando falhou, com o log a um clique. Filtros, totais e «Carregar mais»; até 1000 entradas por projeto. As publicações anteriores são importadas da lista de operações, com o commit lido do log.
+- **Cada projeto mostra o seu favicon** ao lado do nome (e na vista em lista), lido do site publicado e atualizado depois de cada publicação. Só se vão buscar ícones do próprio site, com limites de tamanho e de tempo, e um SVG é servido isolado (sandbox).
+- **«Desligar site» volta a funcionar.** O formulário fechava sem fazer nada; agora desliga o site e abre a operação.
+- **Sites e aplicações mostra primeiro os teus projetos.** O consumo dos projetos passou para baixo deles, por cima de «Descobertos no Nginx», e as duas secções são recolhíveis (o painel lembra-se de qual deixaste aberta).
+- **Correções:** a verificação de dependências da auditoria de segurança falhava em projetos .NET e Composer; os pedidos de long polling (`?wait=`) já não inflacionam o tempo de resposta nas métricas; os botões dos links de pré-visualização passam para a linha de baixo em ecrãs estreitos; uma tarefa em pausa executada com «Executar agora» fica no histórico com o resultado real (o systemd esquece uma unidade sem temporizador ativo logo que termina, por isso o resultado é lido do journal) em vez de ficar «a correr» ou de nem aparecer; os pedidos a um caminho servido por outro projeto («Caminhos», por exemplo `/api/tim` → uma API só interna) contam agora no consumo desse projeto e não no do site público, por isso uma API interna deixa de aparecer com zero pedidos.
+
 ## 0.8.15 · 2026-12-05
 
 **QR do 2FA, auditoria de segurança, testes de saúde, métricas e tarefas agendadas por projeto, PostgreSQL de primeira linha, links de pré-visualização e páginas «Site offline» e «Em breve» com a marca**
