@@ -1,0 +1,29 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:e1f21064a518c4f8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* Métricas por projeto, consumo dos projetos na lista de Sites e tarefas agendadas (pages-metrics.js). */
+.mx-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.mx-grid > .panel { margin: 0; min-width: 0; }
+.mx-grid .chart-box { padding-bottom: 16px; }
+
+.mx-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; padding: 0 16px 16px; }
+.mx-cell { display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; color: var(--text); text-decoration: none; box-shadow: 0 0 0 1px var(--border) inset; transition: background .15s; min-width: 0; }
+.mx-cell:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.mx-cell small { color: var(--muted); font-size: 12px; }
+.mx-cell strong { font-size: 1.15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.mx-cell svg.mini { width: 100%; height: 24px; }
+.mx-none { color: var(--faint); font-size: 12px; line-height: 24px; }
+
+.mx-overview table { width: 100%; }
+.mx-overview td.num, .mx-overview th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mx-bar { display: inline-grid; grid-template-columns: 70px auto; align-items: center; gap: 8px; }
+.mx-bar .bar { margin: 0; }
+.mx-spark { width: 100px; }
+.mx-spark svg.mini { width: 90px; height: 24px; }
+.mx-foot { padding: 0 20px 14px; margin: 0; }
+@media (max-width: 720px) { .mx-spark, .mx-overview th:last-child { display: none; } .mx-bar { grid-template-columns: auto; } .mx-bar .bar { display: none; } }
+
+.task-name { display: grid; gap: 2px; min-width: 0; }
+.task-name small { font-size: 12px; }
+.task-cmd { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); background: none; padding: 0; }
+.mx-runs { display: grid; gap: 12px; }
+.mx-runs .chips { flex-wrap: wrap; }
+.mx-runs pre.log { max-height: 55vh; overflow: auto; }

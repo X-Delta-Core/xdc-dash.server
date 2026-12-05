@@ -52,7 +52,7 @@ def connection(env, prefix=''):
 def variables(engine, name, user, password, prefix=''):
     """Os nomes que as aplicações Node, PHP, Python e ASP.NET costumam ler."""
     port = ENGINES[engine]['port']
-    scheme = 'postgresql' if engine == 'postgresql' else 'mysql'
+    scheme = 'postgres' if engine == 'postgresql' else 'mysql'     # postgres:// (Node pg, Prisma, Django, Rails leem os dois esquemas)
     dotnet = (f'Host=127.0.0.1;Port={port};Database={name};Username={user};Password={password}' if engine == 'postgresql'
               else f'Server=127.0.0.1;Port={port};Database={name};User ID={user};Password={password}')
     out = {prefix + 'DB_HOST': '127.0.0.1', prefix + 'DB_PORT': str(port), prefix + 'DB_NAME': name,
@@ -66,9 +66,12 @@ def variables(engine, name, user, password, prefix=''):
 def statements(engine, name, user, password):
     if engine == 'postgresql':
         # a role é criada ou atualizada (uma tentativa anterior que falhou no CREATE DATABASE deixava-a órfã e bloqueava a seguinte)
-        return [f'DO $xdc$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = \'{user}\') THEN ALTER ROLE "{user}" LOGIN PASSWORD \'{password}\'; '
-                f'ELSE CREATE ROLE "{user}" LOGIN PASSWORD \'{password}\'; END IF; END $xdc$;',
-                f'CREATE DATABASE "{name}" OWNER "{user}";', f'REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;']
+        # privilégios mínimos: a conta só entra e é dona da sua base (sem superutilizador, sem criar bases ou contas);
+        # PUBLIC perde CONNECT e TEMP, por isso as contas das outras aplicações não chegam a esta base
+        limits = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
+        return [f'DO $xdc$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = \'{user}\') THEN ALTER ROLE "{user}" {limits} PASSWORD \'{password}\'; '
+                f'ELSE CREATE ROLE "{user}" {limits} PASSWORD \'{password}\'; END IF; END $xdc$;',
+                f'CREATE DATABASE "{name}" OWNER "{user}" ENCODING \'UTF8\' TEMPLATE template0;', f'REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;']
     out = [f'CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;']
     for host in ('localhost', '127.0.0.1'):
         out += [f"CREATE OR REPLACE USER '{user}'@'{host}' IDENTIFIED BY '{password}';", f"GRANT ALL PRIVILEGES ON `{name}`.* TO '{user}'@'{host}';"]
@@ -79,6 +82,9 @@ def ensure_engine(engine, log):
     if not any(shutil.which(b) or Path('/usr/sbin', b).exists() for b in ENGINES[engine]['binaries']):
         log(f"{ENGINES[engine]['label']} não está instalado: a instalar…")
         log(system.install(engine, log))
+        if engine == 'postgresql':
+            from . import pgserver
+            pgserver.configure(log)        # só 127.0.0.1/::1, scram-sha-256, memória pela RAM, arranque automático
     unit = 'mariadb' if engine == 'mariadb' else 'postgresql'
     system.run(['systemctl', 'enable', '--now', unit], check=False)
 

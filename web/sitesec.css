@@ -1,0 +1,32 @@
+/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:d1152d8dd8d90db9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* Código QR do 2FA, segurança por projeto e disponibilidade no Resumo. */
+
+/* O QR é sempre escuro sobre branco (também no tema escuro): as aplicações de autenticação precisam do contraste e da margem. */
+.totp-qr { display: flex; justify-content: center; margin: 12px 0; }
+.totp-qr img { width: 232px; height: 232px; max-width: 100%; background: #fff; border-radius: 10px; padding: 0; image-rendering: pixelated; box-shadow: 0 0 0 1px var(--border); }
+
+.audit-list { display: grid; gap: 10px; }
+.audit-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.audit-item p { margin: 4px 0 0; }
+.audit-ico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-3); color: var(--muted); }
+.audit-ico svg { width: 16px; height: 16px; }
+.audit-ico.ok { color: var(--success); background: var(--success-soft); }
+.audit-ico.warn { color: var(--warning); background: var(--warning-soft); }
+.audit-ico.bad { color: var(--danger); background: var(--danger-soft); }
+.audit-item.bad { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.audit-fix { font-size: 13px; color: var(--text-2); }
+.audit-fix span { font-weight: 600; }
+.audit-fix code, .audit-item code { font-size: 12px; word-break: break-word; }
+
+.audit-sites { display: grid; gap: 6px; }
+.audit-site { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--radius-sm); color: inherit; text-decoration: none; }
+.audit-site:hover, .audit-site.active { background: var(--hover); }
+.audit-site small { display: block; }
+.audit-grade { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-weight: 700; background: var(--surface-3); color: var(--muted); }
+.audit-grade.ok { color: var(--success); background: var(--success-soft); }
+.audit-grade.warn { color: var(--warning); background: var(--warning-soft); }
+.audit-grade.bad { color: var(--danger); background: var(--danger-soft); }
+
+.site-health .health-mon + .health-mon { border-top: 1px solid var(--border); padding-top: 12px; }
+.health-mon .mon small { display: block; }
+.health-events { display: flex; flex-wrap: wrap; gap: 8px 16px; }

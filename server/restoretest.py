@@ -289,7 +289,9 @@ def test_database(dump, places, log):
     if len(parts) != 3:
         return None
     kind, instance, database = parts
-    row = {'database': database, 'engine': kind, 'instance': instance, 'sha256': sha256(dump)[:16], 'size': dump.stat().st_size}
+    if database in backupsets.VIRTUAL_SCHEMAS:
+        return None         # cópias antigas ainda as tinham: são vistas do motor, não se repõem
+    row ={'database': database, 'engine': kind, 'instance': instance, 'sha256': sha256(dump)[:16], 'size': dump.stat().st_size}
     place = places.get((kind, instance)) or (places.get((kind, 'host')) if instance == 'host' else None)
     if not place:
         log(f'· {database}: motor {kind} ({instance}) não está disponível neste servidor; só o ficheiro foi verificado.')

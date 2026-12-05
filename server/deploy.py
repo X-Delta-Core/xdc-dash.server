@@ -27,9 +27,12 @@ def validate(config):
     config['access'] = config.get('access') or 'domain'
     if config['source'] not in {'git', 'manual'}:
         raise ValueError('Origem inválida.')
-    if config['access'] not in {'domain', 'ip', 'internal'}:
+    if config['access'] not in {'domain', 'ip', 'internal', 'preview'}:
         raise ValueError('Modo de acesso inválido.')
-    if config['access'] == 'internal':
+    if config['access'] == 'preview':
+        # ainda sem domínio: sem virtual host próprio, abre-se só pelos links temporários de pré-visualização (staging.py)
+        config['domain'], config['ip_port'] = '', None
+    elif config['access'] == 'internal':
         # sem endereço público: só responde em 127.0.0.1 e só lá chega quem passa por outro projeto (p.ex. /api do site)
         if config.get('runtime') not in PROXIED and config.get('runtime') != 'app':
             raise ValueError('Só projetos com processo próprio (Node, Python, Docker, aplicação) podem ser apenas internos.')
@@ -213,7 +216,8 @@ def prepare_release(cfg, base, user, log, private=False):
     env_file = base / 'shared' / '.env'
     if runtime == 'docker':
         generate_compose(cfg, release, env_file, log)
-    public = envfile.public(envfile.read(env_file))
+    # pré-visualização (staging.py): as variáveis de frontend de shared/.env.preview sobrepõem-se às de produção no build
+    public = envfile.public({**envfile.read(env_file), **(envfile.read(base / 'shared' / '.env.preview') if cfg.get('_staging') else {})})
 
     def build_as(account, args, cwd=None, timeout=600, env=None):
         return as_user(account, args, cwd=cwd, timeout=timeout, env={**public, **(env or {})})
@@ -325,6 +329,9 @@ def verify_published(site, log):
     import http.client
     if site.get('access') == 'internal':
         log(f"Projeto só interno: responde em 127.0.0.1:{(ports(site) or ['?'])[0]} e não tem endereço público.")
+        return
+    if site.get('access') == 'preview':
+        log('Projeto em pré-visualização: ainda sem domínio. Cria um link temporário na página do projeto para o abrir.')
         return
     port = int(site['ip_port']) if site.get('access') == 'ip' else 80
     try:
@@ -533,15 +540,26 @@ def ensure_nginx_performance():
             changed = True
     return changed
 DEFAULT_VHOST = Path('/etc/nginx/conf.d/xdc-00-default.conf')
-DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: nomes que nenhum projeto serve não recebem resposta (antes mostravam «Welcome to nginx!»).\n'
+OLD_DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: nomes que nenhum projeto serve não recebem resposta (antes mostravam «Welcome to nginx!»).\n'
+                          'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
+                          '    access_log off;\n    return 444;\n}\n')
+# Um domínio apontado para o servidor que nenhum projeto serve mostra a página «Em breve» com a marca do painel; pedidos pelo IP
+# ou sem nome continuam sem resposta (444), para quem varre endereços não saber o que corre aqui.
+DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: domínios sem projeto mostram «Em breve»; IPs e pedidos sem nome não recebem resposta.\n'
                       'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
-                      '    access_log off;\n    return 444;\n}\n')
+                      '    access_log off;\n    root /var/lib/xdc-offline/_soon;\n'
+                      '    if ($host ~ "^$|^[0-9.]+$|^\\[|:") { return 444; }\n'
+                      '    location = /index.html { add_header Cache-Control "no-store" always; add_header X-Robots-Tag "noindex" always; '
+                      'add_header X-Content-Type-Options nosniff always; }\n'
+                      '    location / { try_files /index.html =444; }\n}\n')
 STOCK_DEFAULT = Path('/etc/nginx/sites-enabled/default')
 LOG_FORMAT = Path('/etc/nginx/conf.d/xdc-00-logformat.conf')
-# o formato combined de sempre (o que os outros leitores esperam) + o nome pedido e o país que a Cloudflare indica, para as Análises
+# o formato combined de sempre (o que os outros leitores esperam) + o nome pedido e o país que a Cloudflare indica, para as Análises,
+# + no fim o tempo de resposta (Métricas de cada projeto). Os leitores só olham para o início da linha: as linhas antigas e novas servem.
+# O texto anterior está em appmetrics.OLD_LOG_FORMAT_TEXT, que atualiza os servidores que ainda o têm.
 LOG_FORMAT_TEXT = ('# Managed by XDC Control: registo de acesso com o domínio e o país (CF-IPCountry) para as Análises de cada site.\n'
                    "log_format xdc_combined '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent "
-                   "\"$http_referer\" \"$http_user_agent\" \"$host\" \"$http_cf_ipcountry\"';\n")
+                   "\"$http_referer\" \"$http_user_agent\" \"$host\" \"$http_cf_ipcountry\" $request_time \"$upstream_response_time\"';\n")
 
 
 def log_format():
@@ -572,6 +590,16 @@ def ensure_nginx_base():
             system.run(['nginx', '-t'])
         except Exception:
             LOG_FORMAT.unlink(missing_ok=True)      # outro log_format com o mesmo nome, por exemplo: fica o combined
+    try:
+        from . import offline
+        offline.write_soon()
+    except OSError:
+        pass
+    if DEFAULT_VHOST.exists() and DEFAULT_VHOST.read_text() == OLD_DEFAULT_VHOST_TEXT:
+        try:
+            _replace_vhost(DEFAULT_VHOST, DEFAULT_VHOST_TEXT)     # versão anterior (só 444): passa a mostrar «Em breve» aos domínios
+        except Exception:
+            pass
     if not DEFAULT_VHOST.exists():
         stock = STOCK_DEFAULT.is_symlink() and '/var/www/html' in system._read(str(STOCK_DEFAULT))
         target = STOCK_DEFAULT.resolve() if stock else None
@@ -591,8 +619,8 @@ def ensure_nginx_base():
 
 def route_port(target):
     """Porta interna de um projeto para onde outro encaminha um caminho."""
-    if not target or not target.get('deployed_at'):
-        return None
+    if not target or not target.get('deployed_at') or target.get('offline'):
+        return None         # desligado: o caminho responde 503 em vez de tentar um processo parado
     found = ports(target)
     if target.get('runtime') == 'app':
         main = [c for c in stack.processes(target) if c.get('path') == '/']
@@ -671,7 +699,8 @@ def nginx_text(site):
         # Vite, Angular, CRA…: /assets/ tem o hash no nome, nunca muda nesse endereço
         assets = ('\n    location ^~ /assets/ {\n        try_files $uri =404;\n        expires 1y;\n        add_header Cache-Control "public, immutable" always;'
                   '\n        add_header X-Content-Type-Options nosniff always;\n    }')
-    return with_upstreams(site, f'''# Managed by XDC Server. Site: {site['id']}
+    from . import offline
+    return offline.apply(with_upstreams(site, f'''# Managed by XDC Server. Site: {site['id']}
 server {{
     {listen}
     root {root};
@@ -687,7 +716,7 @@ server {{
     # ficheiros escondidos (.env, .git…) nunca saem; /.well-known/ é público (certificados, security.txt, cartões MCP)
     location ~ /\\.(?!well-known/) {{ deny all; }}
 }}
-''')
+'''), site)
 
 
 PROXY_TARGET = re.compile(r'proxy_pass http://127\.0\.0\.1:(\d{2,5})')
@@ -734,10 +763,12 @@ def refresh_routes_to(site_id, log=print):
 
 
 def publish_nginx(site):
-    if site.get('access') == 'internal':
+    if site.get('access') in ('internal', 'preview'):
         drop_vhost(site)
         return
     ensure_nginx_base()
+    from . import offline
+    offline.prepare(site)
     path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf"
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -750,6 +781,7 @@ def publish_nginx(site):
             updated = current.replace('try_files $uri $uri/ =404;', f'try_files $uri $uri/ {static_fallback(site)};')
         else:
             updated = current
+        updated = offline.apply(updated, site)      # site desligado: também nos ficheiros do Certbot
         if updated == current:
             system.run(['nginx', '-t'])
         else:
@@ -773,10 +805,12 @@ def _exec_start(site):
 
 def rewrite_nginx(site):
     """Reescreve o vhost (usado ao mudar o modo de acesso). Repõe o ficheiro anterior se o Nginx recusar."""
-    if site.get('access') == 'internal':
+    if site.get('access') in ('internal', 'preview'):
         drop_vhost(site)
         return
     ensure_nginx_base()
+    from . import offline
+    offline.prepare(site)
     _replace_vhost(Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf", nginx_text(site))
 
 
@@ -802,7 +836,8 @@ def deploy_manual(site, log):
     for directory in (base, base / 'shared', www):
         directory.chmod(0o755)
     if not any(www.iterdir()):
-        (www / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>' + site['name'].replace('<', '') + '</title><p>Site pronto. Envia os teus ficheiros em Sites → Ficheiros.</p>')
+        from . import offline
+        (www / 'index.html').write_text(offline.page(site, mode='soon'), encoding='utf-8')    # «Em breve» até enviares os ficheiros
     system.run(['chown', '-R', f'{user}:{user}', str(base / 'shared')])
     switch(base / 'current', www)
     adapt_php(site, log)
@@ -816,6 +851,8 @@ def deploy_manual(site, log):
     cfmanage.purge_after_deploy(site, log)
     from . import previews
     previews.schedule(site['id'], delay=3)     # a captura da lista de sites, em segundo plano
+    from . import healthmonitor
+    healthmonitor.after_deploy(site, log)      # na primeira publicação: monitor de disponibilidade do endereço público
     log(f'Pasta pública pronta: {www}. Envia os ficheiros em Sites → Ficheiros.')
 
 
@@ -948,11 +985,25 @@ def deploy(site_id, log):
     store.save_site(site)
     store.execute('DELETE FROM settings WHERE key=?', (f'git:status:site:{site_id}',))
     prune_releases(base)
-    verify_published(site, log)
+    if site.get('offline'):
+        # publicado enquanto está desligado: a release nova fica pronta, mas o site continua desligado até o voltares a ligar
+        from . import offline
+        offline.stop_processes(site, log)
+        log('O site continua desligado: a versão nova entra quando o voltares a ligar.')
+    else:
+        verify_published(site, log)
     from . import cfmanage
     cfmanage.purge_after_deploy(site, log)
     from . import previews
     previews.schedule(site['id'], delay=3)     # a captura da lista de sites, em segundo plano
+    from . import healthmonitor
+    healthmonitor.after_deploy(site, log)      # na primeira publicação: monitor de disponibilidade do endereço público
+    try:
+        from . import schedules
+        if schedules.refresh_site(site):
+            log('Tarefas agendadas atualizadas para a versão nova.')
+    except Exception as exc:
+        log(f'Aviso: não consegui atualizar as tarefas agendadas ({exc}).')
     log(f"Release publicada: {commit[:12]} · {info.get('message', '')}")
 
 
@@ -968,9 +1019,11 @@ def rollback(site_id, log):
     current = (base / 'current').resolve()
     switch(base / 'current', previous)
     try:
-        if site['runtime'] == 'docker':
+        if site.get('offline'):
+            log('O site está desligado: a release anterior fica ativa quando o voltares a ligar.')
+        elif site['runtime'] == 'docker':
             docker_up(site, previous, log)
-        for unit in units(site):
+        for unit in [] if site.get('offline') else units(site):
             system.run(['systemctl', 'restart', unit])
         system.run(['nginx', '-t'])
         system.run(['systemctl', 'reload', 'nginx'])
@@ -1059,6 +1112,13 @@ def remove(site_id, files, log):
     store.execute('DELETE FROM sites WHERE id=?', (site_id,))
     from . import previews
     previews.forget(site_id)
+    from . import healthmonitor
+    if healthmonitor.forget(site_id):
+        log('Monitorização de disponibilidade do projeto removida.')
+    store.execute('DELETE FROM settings WHERE key=?', (f'siteaudit:{site_id}',))
+    from . import appmetrics, schedules
+    schedules.purge(site_id, log)          # temporizadores e serviços das tarefas agendadas do projeto
+    appmetrics.forget(site_id)
     log('Site eliminado do painel.')
 
 

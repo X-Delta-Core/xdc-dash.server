@@ -1041,3 +1041,6 @@ table.db-data tbody tr.clickable:hover td { background:rgba(127,127,127,.13); }
 .ready-plan small { color: var(--muted); } .ready-plan ul, .ready-plan ol { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
 .rt-task { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); } .rt-task ul { margin: 2px 0 0; padding-left: 18px; }
 .rt-task ul.bad { color: var(--danger); }
+
+/* logótipo secundário (páginas «Em breve» e «Site offline») */
+.logo2-thumb { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); padding: 4px; }

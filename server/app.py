@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, envfile, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.14'
+VERSION = '0.8.15'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -203,6 +203,10 @@ async def lifespan(app):
     background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal()), asyncio.create_task(netquality_loop()), asyncio.create_task(heartbeat_loop())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
+    from . import appmetrics
+    background.append(asyncio.create_task(appmetrics.loop()))      # métricas por projeto e execuções das tarefas agendadas, de minuto a minuto
+    from . import staging
+    background.append(asyncio.create_task(staging.loop()))         # pré-visualizações expiradas ou sem projeto: retiradas sozinhas
     await asyncio.to_thread(system.host)
     yield
     task.cancel()
@@ -330,7 +334,7 @@ async def security(request: Request, call_next):
             return JSONResponse({'detail': TUNNEL_HELP, 'tunnel_required': True}, status_code=403)
         from fastapi.responses import HTMLResponse
         return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>XDC Control</title><body style="font-family:system-ui;background:#0b0c0f;color:#f2f4f0;display:grid;place-items:center;min-height:100vh;margin:0"><main style="max-width:560px;padding:24px"><h1 style="font-size:22px">Acesso só por túnel SSH</h1><p style="color:#9aa0aa;line-height:1.6">Por segurança, o painel não aceita ligações diretas pela rede.</p><pre style="background:#16181e;padding:14px;border-radius:10px;overflow:auto">ssh -L 8095:127.0.0.1:8095 utilizador@IP-DO-SERVIDOR</pre><p style="color:#9aa0aa">Com o túnel aberto, abre <b>http://127.0.0.1:8095</b> no teu computador.</p></main>', status_code=403)
-    public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo', '/api/git/oauth/callback'} or path.startswith('/api/hooks/')
+    public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo', '/api/branding/logo2', '/api/git/oauth/callback'} or path.startswith('/api/hooks/')
     if path.startswith('/api/') and not public:
         token = request.cookies.get('xdc_session', '')
         sessions = store.query('SELECT * FROM sessions WHERE token=? AND expires>?', (hashlib.sha256(token.encode()).hexdigest(), time.time()))
@@ -912,7 +916,12 @@ def delete_site(site_id: str, files: bool = False):
     if routed:
         raise HTTPException(409, 'Outros projetos encaminham caminhos para este (' + ', '.join(routed) + '): retira primeiro esses caminhos.')
     store.audit('site.delete', site_id + (' · ficheiros' if files else ''))
-    return enqueue(f'site.{site_id}.delete', lambda log: deploy.remove(site_id, files, log), unique=True)
+
+    def remove(log):
+        deploy.remove(site_id, files, log)
+        from . import offline
+        offline.cleanup(site_id)
+    return enqueue(f'site.{site_id}.delete', remove, unique=True)
 
 
 @app.post('/api/sites/{site_id}/rollback')
@@ -1306,9 +1315,20 @@ def logs(service: str = 'nginx'):
 from . import apis, features, panel, zones  # noqa: E402  (registers the feature routers)
 from . import adopt, alerts, backupconnect, backups, backupsets, catalog, containers, dbexplorer, dbusers, files, fwaccess, githublink, hardware, netsec, ops, routing, snapshots, terminal  # noqa: E402
 from . import cfmanage, cfsecurity, dbhub, discovery, links, netquality, previews, projectdb, siteanalytics, tunnel  # noqa: E402
-from . import heartbeat, localdns, readiness, restoretest  # noqa: E402
-for module in (readiness, localdns, heartbeat, restoretest, netquality, siteanalytics, previews, dbhub, cfmanage, cfsecurity, links, projectdb, tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
+from . import heartbeat, localdns, offline, readiness, restoretest  # noqa: E402
+from . import dbproject, pgmigrate, pgserver  # noqa: E402  (PostgreSQL: servidor, bases de projetos, migração MariaDB → PostgreSQL)
+for module in (pgserver, dbproject, pgmigrate):
     app.include_router(module.router)
+for module in (offline, readiness, localdns, heartbeat, restoretest, netquality, siteanalytics, previews, dbhub, cfmanage, cfsecurity, links, projectdb, tunnel, features, apis, zones, panel, accounts, netsec, adopt, alerts, backups, backupsets, backupconnect, containers, dbexplorer, dbusers, files, fwaccess, hardware, githublink, terminal, ops, routing, snapshots, discovery, catalog):
+    app.include_router(module.router)
+from . import healthmonitor, siteaudit  # noqa: E402  (monitorização e segurança por projeto)
+app.include_router(healthmonitor.router)
+app.include_router(siteaudit.router)
+from . import appmetrics, schedules  # noqa: E402  (métricas ao longo do tempo e tarefas agendadas por projeto)
+app.include_router(appmetrics.router)
+app.include_router(schedules.router)
+from . import staging  # noqa: E402  (pré-visualizações: links temporários e publicações em staging)
+app.include_router(staging.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 

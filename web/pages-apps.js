@@ -12,7 +12,7 @@ const REQUIREMENTS = {
   docker: { ram: 1024 * 1048576, cpu: 1, disk: 4096 * 1048576, note: 'Imagens e containers ocupam disco extra; define limites de memória no Compose.' },
   app: { ram: 1024 * 1048576, cpu: 1, disk: 3072 * 1048576, note: 'Um serviço por componente; o build de .NET e Node precisa de memória livre.' },
 };
-const siteStatus = s => s.status === 'deployed' ? ['ok', 'Publicado'] : s.status === 'failed' ? ['bad', 'Falhou'] : ['warn', 'Por publicar'];
+const siteStatus = s => s.offline ? ['warn', 'Desligado'] : s.status === 'deployed' ? ['ok', 'Publicado'] : s.status === 'failed' ? ['bad', 'Falhou'] : ['warn', 'Por publicar'];
 const repoName = url => String(url || '').replace('https://github.com/', '').replace(/\.git$/, '');
 const commitAgo = c => c?.date ? (typeof c.date === 'number' ? fmt.ago(c.date) : fmt.ago(Date.parse(c.date) / 1000)) : '';
 const gitBadge = g => !g ? '' : g.error ? badge('mute', 'Git sem acesso') : g.behind ? badge('info', `${g.compare?.ahead_by || 'Nova'} ${g.compare?.ahead_by === 1 ? 'atualização' : 'atualizações'}`) : g.remote ? badge('ok', 'Atualizado') : '';
@@ -81,6 +81,7 @@ Pages.sites = {
     return `<div class="page-head"><div><h1>Sites e aplicações</h1><p>Tudo o que este servidor publica: os teus projetos e as aplicações que já cá estavam.</p></div><div class="head-actions"><a class="button" href="#apis">${icon('plug')}APIs</a>${H.btn('Novo projeto', 'new-site', 'plus', 'primary')}</div></div>`
       + `<div class="statusbar panel" role="group" aria-label="Resumo dos projetos">${[['Projetos', total, linked.length ? `${linked.length} ligado${linked.length === 1 ? '' : 's'} ao Git` : 'no total'], ['Publicados', deployed + linked.filter(r => r.state === 'running').length, `${data.sites.length - deployed} por publicar`], ['Com atualização', behind, behind ? 'novos commits no GitHub' : 'tudo em dia'], ['Já no servidor', detectedApps, detected.length > detectedApps ? `+ ${detected.length - detectedApps} de apoio (proxy, bases, ferramentas)` : 'detetadas no Docker']].map(([k, v, d]) => `<div class="sb-item"><small>${k}</small><strong data-tween>${v}</strong><span class="sb-sub">${d}</span></div>`).join('')}</div>`
       + projects
+      + (typeof Staging !== 'undefined' ? await Staging.section() : '')
       + Detected.apps(detected, data.services)
       + (!data.nginx.length ? '' : `<section class="panel"><div class="panel-head"><div><h2>Descobertos no Nginx</h2><p>Virtual hosts existentes em conf.d e sites-enabled (só leitura) · diretório gerido <code>${esc(data.root)}</code></p></div><span class="count">${data.nginx.length}</span></div>${UI.table({ id: 'nginx', rows: data.nginx, footer: false, searchKeys: n => [n.file, ...n.domains, ...n.roots, ...n.upstreams], columns: [
         { key: 'file', label: 'Configuração', render: (n, q) => `<code>${highlight(n.file, q)}</code>` },
@@ -464,7 +465,8 @@ const SiteDetail = {
     const head = `<div class="crumbs"><a href="#sites">Sites e aplicações</a><span class="slash">/</span><span class="mono">${esc(s.id)}</span></div>`
       + AppUI.hero({
         tone, status: label, ico: RUNTIMES[s.runtime]?.[1] || 'globe', name: s.name, url: s.deployed_at ? siteUrl(s) : '', urlLabel: siteHost(s),
-        actions: (s.deployed_at ? `<a class="button" href="${esc(siteUrl(s))}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : '') + H.btn('Rollback', 'rollback', 'refresh', '', `data-id="${esc(s.id)}" ${s.previous ? '' : 'disabled title="Sem release anterior"'}`) + H.btn(behind ? 'Publicar última versão' : 'Publicar', 'deploy', 'rocket', 'primary', `data-id="${esc(s.id)}"`),
+        actions: (s.deployed_at ? `<a class="button" href="${esc(siteUrl(s))}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : '')
+          + (s.deployed_at && s.access !== 'internal' ? H.btn(s.offline ? 'Ligar site' : 'Desligar site', 'site-offline', 'power', s.offline ? 'primary' : '', `data-id="${esc(s.id)}" data-on="${s.offline ? '' : '1'}"`) : '') + H.btn('Rollback', 'rollback', 'refresh', '', `data-id="${esc(s.id)}" ${s.previous ? '' : 'disabled title="Sem release anterior"'}`) + H.btn(behind ? 'Publicar última versão' : 'Publicar', 'deploy', 'rocket', 'primary', `data-id="${esc(s.id)}"`),
         meta: [['Tipo', esc(RUNTIMES[s.runtime]?.[0] || s.runtime)], ['Código', manual ? 'Ficheiros enviados' : `<a class="section-link" href="${esc(s.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener" translate="no">${esc(repoName(s.repository))}</a>`], !manual && ['Branch', `<code>${esc(s.branch)}</code>`],
           ['Versão', s.commit ? `<code>${esc(s.commit.slice(0, 7))}</code> <span title="${esc(ci?.message || '')}">${esc(ci?.message || '')}</span>` : ''], ['Publicado', s.deployed_at ? fmt.ago(s.deployed_at) : ''], ['Deploy automático', s.auto_deploy ? 'Ativo' : 'Desligado']],
         alert: behind ? `<a class="app-alert" href="#sites/${esc(s.id)}?tab=git">${icon('download')}<span><strong>Nova versão no GitHub:</strong> ${data.git.compare?.ahead_by || ''} commit(s) em <code>${esc(s.branch)}</code> · <code>${esc(data.git.remote.sha.slice(0, 7))}</code> ${esc(data.git.remote.message)}</span>${icon('chevron')}</a>` : '',
@@ -472,7 +474,7 @@ const SiteDetail = {
       + `<div class="tabs" role="tablist">${SITE_TABS.filter(([id]) => !(manual && id === 'git')).map(([id, l, i]) => `<a href="#sites/${esc(s.id)}?tab=${id}" role="tab" class="${id === tab ? 'active' : ''}" aria-selected="${id === tab}">${icon(i)}${l}${id === 'git' && behind ? '<span class="count">!</span>' : ''}</a>`).join('')}</div>`;
     const closed = (data.firewall?.ports || []).filter(p => p.blocked).map(p => p.port);
     const wall = closed.length ? H.notice(`<strong>A firewall bloqueia ${closed.map(p => `<code>${esc(p)}</code>`).join(' ')}:</strong> de fora ninguém consegue abrir este projeto. <button type="button" class="button tiny" data-action="site-firewall" data-id="${esc(s.id)}">Abrir na firewall</button>`, 'warning', 'shield') : '';
-    return head + wall + `<div id="site-tab" class="stack">${tab === 'resumo' ? siteAccess(s, data.addresses) : ''}${await SiteTabs[tab](s, data, ctx)}</div>`;
+    return head + wall + `<div id="site-tab" class="stack">${tab === 'resumo' ? siteAccess(s, data.addresses) + (typeof Staging !== 'undefined' ? await Staging.panel(s) : '') : ''}${await SiteTabs[tab](s, data, ctx)}</div>`;
   },
 };
 /** Análises de um site: períodos, métricas e o «Tráfego principal» (países, endereços IP, pedidos e domínios). */
@@ -773,6 +775,16 @@ Object.assign(ACTIONS, {
   'site-period': el => { const s = App.ctx?.state?.site; if (s) App.go(`sites/${s.id}?tab=analytics&h=${el.dataset.hours}`); },
   'site-git-check': async el => { el.classList.add('is-busy'); try { await api(`/sites/${el.dataset.id}/git?force=true`, { force: true }); Notify.poll(true); App.rerender(); } finally { el.classList.remove('is-busy'); } },
   'site-auto': async el => { const { site: s } = await api('/sites/' + el.dataset.id, { force: true }); await patch('/sites/' + s.id, { name: s.name, repository: s.repository, branch: s.branch, build: s.build, credential: s.credential || null, auto_deploy: !el.classList.contains('on') }); UI.toast('Preferência guardada.', { type: 'success' }); App.rerender(); },
+  'site-offline': el => {
+    const id = el.dataset.id, on = !!el.dataset.on;
+    if (!on) return operation({ title: 'Ligar o site', icon: 'power', confirmLabel: 'Ligar', message: 'Os processos do projeto arrancam e o domínio volta a servir o site.', request: () => post(`/sites/${encodeURIComponent(id)}/offline`, { offline: false }) }).then(() => App.rerender());
+    UI.form({
+      title: 'Desligar o site', eyebrow: id, icon: 'power', submitLabel: 'Desligar',
+      intro: H.notice(`Quem abrir o domínio vê uma página «site offline» com a tua marca (logótipo secundário, se existir). Os processos param. <a href="/api/sites/${encodeURIComponent(id)}/offline/preview" target="_blank" rel="noopener">Pré-visualizar a página</a>`, 'warning'),
+      values: { message: '' }, fields: [{ name: 'message', label: 'Mensagem (opcional)', type: 'textarea', maxlength: 280, wide: true, placeholder: 'Ex.: Voltamos na segunda-feira.' }],
+      submit: async v => { const r = await post(`/sites/${encodeURIComponent(id)}/offline`, { offline: true, message: v.message || '' }); if (r.job_id) { Jobs.track(r.job_id, 'Desligar ' + id); Jobs.open(r.job_id); } App.rerender(); },
+    });
+  },
   'api-new': () => ApiWizard.open(),
   'api-deploy': el => operation({ title: 'Publicar API', icon: 'rocket', confirmLabel: 'Publicar', message: 'O serviço da API é (re)configurado com o utilizador isolado e o Nginx é regenerado para este domínio.', details: ['Releases Git preservam a anterior para rollback.', 'A API só fica concluída quando abrir a porta interna.'], request: () => post(`/apis/${el.dataset.id}/deploy`) }),
   'api-rollback': el => operation({ title: 'Rollback da API', icon: 'refresh', danger: true, confirmLabel: 'Fazer rollback', message: 'A API volta à release anterior.', request: () => post(`/apis/${el.dataset.id}/rollback`) }),

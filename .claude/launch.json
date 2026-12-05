@@ -6,6 +6,18 @@
       "runtimeExecutable": "C:/Users/fleon/Desktop/xdc-tmain/projetcts/xdc-dash.server/.venv/Scripts/python.exe",
       "runtimeArgs": ["C:/Users/fleon/AppData/Local/Temp/claude/6cb224e352a70980/4a2f02c6-1e45-439c-afbb-a0684a773f55/scratchpad/tools/dev.py", "C:/Users/fleon/Desktop/xdc-tmain/projetcts/xdc-dash.server"],
       "port": 8765
+    },
+    {
+      "name": "sec-dev",
+      "runtimeExecutable": "C:/Users/fleon/Desktop/xdc-tmain/projetcts/xdc-dash.server/.venv/Scripts/python.exe",
+      "runtimeArgs": ["C:/Users/fleon/AppData/Local/Temp/claude/6cb224e352a70980/f6f3da3c-6b2c-4688-902b-e03bc8bdcb79/scratchpad/sec-dev/dev.py", "C:/Users/fleon/Desktop/xdc-tmain/projetcts/xdc-dash.server"],
+      "port": 5903
+    },
+    {
+      "name": "offline-preview",
+      "runtimeExecutable": "C:/Users/fleon/Desktop/xdc-tmain/projetcts/xdc-dash.server/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "http.server", "8771", "--bind", "127.0.0.1", "--directory", "C:/Users/fleon/AppData/Local/Temp/claude/6cb224e352a70980/f6f3da3c-6b2c-4688-902b-e03bc8bdcb79/scratchpad"],
+      "port": 8771
     }
   ]
 }

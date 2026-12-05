@@ -138,8 +138,8 @@ class UploadIn(BaseModel):
 @router.post('/uploads')
 def upload_start(data: UploadIn):
     name = Path(data.filename).name
-    if not re.search(r'\.(sql|sql\.gz|gz|zip)$', name, re.I):
-        raise HTTPException(400, 'Formatos aceites: .sql, .sql.gz e .zip (o export do phpMyAdmin, por exemplo).')
+    if not re.search(r'\.(sql|sql\.gz|gz|zip|dump|backup|pgdump)$', name, re.I):
+        raise HTTPException(400, 'Formatos aceites: .sql, .sql.gz e .zip (o export do phpMyAdmin, por exemplo) e .dump (pg_dump -Fc).')
     free = shutil.disk_usage(uploads()).free
     if data.size * 3 > free:
         raise HTTPException(507, 'Não há espaço livre suficiente no servidor para receber e preparar este ficheiro.')
@@ -188,8 +188,59 @@ def _plain(meta):
     return part.open('rb'), meta['filename']
 
 
+def is_custom_dump(meta):
+    """Arquivo do pg_dump em formato próprio (-Fc): começa por «PGDMP» e importa-se com pg_restore."""
+    with (uploads() / f"{meta['id']}.part").open('rb') as f:
+        return f.read(5) == b'PGDMP'
+
+
+TOC_LINE = re.compile(r'^\d+;\s*\d+\s+\d+\s+(TABLE DATA|TABLE)\s+(\S+)\s+(\S+)\s')
+
+
+def analyse_custom(meta):
+    """Descreve um arquivo -Fc pelo índice que o pg_restore lê sem precisar de servidor."""
+    part = uploads() / f"{meta['id']}.part"
+    tables, data = [], 0
+    tool = shutil.which('pg_restore')
+    if tool:
+        try:
+            listing = subprocess.run([tool, '--list', str(part)], capture_output=True, text=True, errors='replace', timeout=300).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            listing = ''
+        for line in listing.splitlines():
+            m = TOC_LINE.match(line)
+            if m and m[1] == 'TABLE':
+                tables.append(m[3])
+            elif m:
+                data += 1
+    return {'source': 'postgresql', 'format': 'custom', 'inner': meta['filename'], 'plain_size': part.stat().st_size, 'lines': 0,
+            'tables': sorted(set(tables)), 'insert_statements': data, 'flags': {'use_database': 0, 'definers': 0, 'collations_0900': 0, 'accounts': 0}}
+
+
+def restore_custom_command(t):
+    """pg_restore de um arquivo -Fc lido da entrada padrão: sem donos nem permissões de outro servidor, para no primeiro erro
+    e numa só transação (se falhar, a base fica como estava)."""
+    base = ['docker', 'exec', '-i', t.container, 'pg_restore', '-U', t.user] if t.container else ['runuser', '-u', 'postgres', '--', 'pg_restore']
+    return base + ['--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', '-d', t.db]
+
+
+# objetos criados pela importação (como postgres) passam para o dono da base: sem isto a aplicação não conseguia correr as
+# suas migrações (ALTER TABLE exige ser dono). Sequências de colunas identity/serial mudam com a tabela.
+PG_ADOPT = ("DO $xdc$ DECLARE r record; o text := (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()); BEGIN "
+            "IF o IN ('postgres') THEN RETURN; END IF; "
+            "FOR r IN SELECT format('%I.%I', n.nspname, c.relname) AS ref, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%' AND c.relkind IN ('r','p','v','m','S','f') "
+            "AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = o) AND NOT (c.relkind = 'S' AND EXISTS "
+            "(SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype IN ('a','i'))) "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_class'::regclass AND e.objid = c.oid AND e.deptype = 'e') LOOP "
+            "EXECUTE format('ALTER %s %s OWNER TO %I', CASE r.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' "
+            "WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END, r.ref, o); END LOOP; END $xdc$")
+
+
 def analyse(meta, sample=None):
     """Lê o dump uma vez e descreve-o, sem o executar."""
+    if is_custom_dump(meta):
+        return analyse_custom(meta)
     tables, inserts, copies = {}, 0, 0
     flags = {'use_database': 0, 'definers': 0, 'collations_0900': 0, 'accounts': 0}
     head, size, lines = b'', 0, 0
@@ -291,6 +342,8 @@ def run_import(meta, t, log, backup=True):
         log('A guardar uma cópia de segurança da base antes de importar…')
         saved = backups.dump(engine_label, t.db, t.container, t.user if t.container else None, prefix=f'{t.db}-pre-import', log=log)
         log(f'✓ Cópia de segurança: {saved.name} (em Bases de dados → Backups).')
+    if report.get('format') == 'custom':
+        return run_restore_custom(meta, t, log)
     reader, _ = _plain(meta)
     skipped = changed = 0
     log(f"A importar {meta['filename']} ({report['plain_size'] // 1048576} MB, {len(report['tables'])} tabelas) para «{t.db}»…")
@@ -330,7 +383,33 @@ def run_import(meta, t, log, backup=True):
         if owner and owner[0][0] not in ('postgres', None):
             role = '"' + owner[0][0].replace('"', '""') + '"'
             t.script([f'GRANT ALL ON ALL TABLES IN SCHEMA public TO {role}', f'GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}'])
+            adopt_objects(t, log)
             log(f'✓ Tabelas importadas acessíveis ao dono da base ({owner[0][0]}).')
+    return finish_import(meta, t, log)
+
+
+def adopt_objects(t, log):
+    try:
+        t.script([PG_ADOPT])
+    except RuntimeError as exc:
+        log(f'Aviso: não passei as tabelas importadas para o dono da base ({str(exc)[-200:]}).')
+
+
+def run_restore_custom(meta, t, log):
+    """Arquivo -Fc (pg_dump --format=custom) com pg_restore."""
+    if not t.pg:
+        raise RuntimeError('Um arquivo do pg_dump só se importa numa base PostgreSQL.')
+    log(f"A repor {meta['filename']} ({meta['size'] // 1048576} MB) em «{t.db}» com pg_restore…")
+    with (uploads() / f"{meta['id']}.part").open('rb') as source:
+        result = subprocess.run(restore_custom_command(t), stdin=source, capture_output=True, timeout=7200, cwd='/')
+    if result.returncode:
+        raise RuntimeError('O pg_restore parou no primeiro erro (nada foi alterado; a cópia de segurança ficou guardada):\n'
+                           + result.stderr.decode(errors='replace')[-2000:])
+    adopt_objects(t, log)
+    return finish_import(meta, t, log)
+
+
+def finish_import(meta, t, log):
     dbexplorer.forget()
     counts = row_counts(t)
     log('✓ Importação concluída. Linhas por tabela:')
@@ -379,13 +458,14 @@ def last_import(key: str, db: str):
 
 
 # --------------------------------------------------------------------------- exportar
-def export_command(t, tables=()):
+def export_command(t, tables=(), custom=False):
     for name in tables:
         if not TABLE.fullmatch(name):
             raise HTTPException(400, 'Nome de tabela inválido.')
     if t.pg:
         base = ['docker', 'exec', t.container, 'pg_dump', '-U', t.user] if t.container else ['runuser', '-u', 'postgres', '--', 'pg_dump']
-        return base + ['--no-owner', '--no-privileges'] + [x for name in tables for x in ('-t', t.ident('public').strip('"') + '.' + t.ident(name))] + ['--', t.db]
+        return (base + ['--no-owner', '--no-privileges'] + (['--format=custom'] if custom else [])
+                + [x for name in tables for x in ('-t', t.ident('public').strip('"') + '.' + t.ident(name))] + ['--', t.db])
     if t.container:
         return dbexplorer.container_dump(t.container, t.db, '--single-transaction', '--routines', '--triggers') + list(tables)
     return [shutil.which('mariadb-dump') or 'mysqldump', '--single-transaction', '--routines', '--triggers', '--skip-definer' if _supports_skip_definer() else '--triggers',
@@ -408,14 +488,30 @@ def _gzip_stream(command):
         process.wait(timeout=60)
 
 
+def _raw_stream(command):
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd='/')
+    try:
+        while chunk := process.stdout.read(1 << 20):
+            yield chunk
+    finally:
+        process.stdout.close()
+        process.wait(timeout=60)
+
+
 @router.get('/export')
-def export(key: str, db: str, request: Request, tables: str = ''):
-    """Dump .sql.gz de uma base (ou só das tabelas pedidas). Só administradores; fica no registo de auditoria."""
+def export(key: str, db: str, request: Request, tables: str = '', format: str = 'sql'):
+    """Dump .sql.gz de uma base (ou só das tabelas pedidas); no PostgreSQL também o arquivo .dump do pg_dump (-Fc, já comprimido,
+    repõe-se com pg_restore). Só administradores; fica no registo de auditoria."""
     actor = _require_admin(request)
     t = _target(key, db)
     chosen = [x for x in tables.split(',') if x][:200]
-    command = export_command(t, chosen)
-    store.audit('db.exported', f"{t.key}/{db}{' · ' + ', '.join(chosen)[:200] if chosen else ''}", actor=actor)
+    custom = format == 'custom' and t.pg
+    command = export_command(t, chosen, custom=True) if custom else export_command(t, chosen)
+    store.audit('db.exported', f"{t.key}/{db}{' · ' + ', '.join(chosen)[:200] if chosen else ''}{' · pg_dump -Fc' if custom else ''}", actor=actor)
+    if custom:
+        name = f"{db}-{time.strftime('%Y%m%d-%H%M%S')}.dump"
+        return StreamingResponse(_raw_stream(command), media_type='application/octet-stream',
+                                 headers={'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store'})
     name = f"{db}-{time.strftime('%Y%m%d-%H%M%S')}.sql.gz"
     return StreamingResponse(_gzip_stream(command), media_type='application/gzip',
                              headers={'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store'})

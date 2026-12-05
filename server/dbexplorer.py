@@ -70,6 +70,9 @@ class Target:
     def query(self, sql, read_only=True):
         """Executa SQL e devolve (colunas, linhas). NULL chega como None."""
         sql = sql.strip()
+        if read_only and escapes_read_only(sql, self.pg):
+            raise RuntimeError('Em modo só de leitura não se pode terminar a transação nem mudar o modo de leitura (COMMIT, SET … TRANSACTION, '
+                               'set_config…). Ativa «Permitir escrita» se precisas mesmo disso.')
         if self.pg:
             if sql.startswith('\\'):
                 raise RuntimeError('Os comandos do cliente psql (começados por \\) não são permitidos. Escreve SQL.')
@@ -116,6 +119,20 @@ class Target:
 
     def table_ref(self, schema, table):
         return f'{self.ident(schema)}.{self.ident(table)}' if self.pg else self.ident(table)
+
+
+# o modo só de leitura é uma propriedade da sessão/transação: sem este filtro, «SET default_transaction_read_only = off; COMMIT; DELETE …»
+# (ou «SET SESSION TRANSACTION READ WRITE» no MariaDB) saía dele. Os textos entre aspas e os comentários não contam.
+READ_ONLY_ESCAPE = re.compile(r'(?:^|;)\s*(?:COMMIT|ROLLBACK|ABORT|END|BEGIN|START\s+TRANSACTION|SAVEPOINT|RELEASE|RESET|DISCARD|SET\s+(?:SESSION\s+|LOCAL\s+|GLOBAL\s+|@@)?'
+                              r'(?:CHARACTERISTICS|TRANSACTION|default_transaction_read_only|transaction_read_only|tx_read_only|ROLE|SESSION\s+AUTHORIZATION)'
+                              r'|DO|CALL|PREPARE|EXECUTE|LOCK|COPY|LOAD|HANDLER|XA)\b|\bset_config\s*\(', re.I)
+
+
+def escapes_read_only(sql, pg=True):
+    comments = r'--[^\n]*|/\*.*?\*/' + ('' if pg else r'|#[^\n]*')
+    strings = r"\b[Ee]'(?:[^'\\]|''|\\.)*'|'(?:[^']|'')*'" if pg else r"'(?:[^'\\]|''|\\.)*'"
+    plain = re.sub(strings + r"|\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|" + comments + r"|\$(\w*)\$.*?\$\1\$", ' ', sql, flags=re.S)
+    return bool(READ_ONLY_ESCAPE.search(plain))
 
 
 def parse_csv(text):
