@@ -6,6 +6,21 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.15 · 2026-12-05
+
+**QR do 2FA, auditoria de segurança, testes de saúde, métricas e tarefas agendadas por projeto, PostgreSQL de primeira linha, links de pré-visualização e páginas «Site offline» e «Em breve» com a marca**
+- **Entrada em dois passos com código QR.** Ativar o 2FA mostra um código QR para ler no Google Authenticator, Microsoft Authenticator ou Authy, gerado pelo próprio painel; a chave secreta continua como alternativa.
+- **Separador «Segurança» em cada projeto.** Pontuação (A–F) e lista de verificações: HTTPS e redirecionamento, cabeçalhos de segurança, validade do certificado, ficheiros expostos (.env, .git…), cookies, dependências vulneráveis (npm, .NET, Composer), permissões do `.env` e monitorização, cada uma com a forma de corrigir, e um resumo de todos os projetos.
+- **Testes de saúde por projeto.** Os projetos com endereço público ficam com monitorização de disponibilidade (e do caminho /health) na primeira publicação, visível no Resumo com latência e histórico, e retirada com o projeto.
+- **Métricas de cada projeto ao longo do tempo.** CPU, memória, processos, pedidos por minuto, erros 5xx e tempo de resposta (média e p95), de minuto a minuto, guardadas 48 h ao minuto, 30 dias de 15 em 15 minutos e um ano à hora: separador «Métricas», a última hora no Resumo e os projetos que mais consomem na página Sites. Os registos do Nginx passam a gravar o tempo de resposta (os servidores existentes são atualizados sozinhos).
+- **Tarefas agendadas por projeto.** «Tarefas» corre um comando de N em N minutos, de hora a hora, por dia, semana, mês ou com uma expressão cron, como o utilizador isolado do projeto, na versão publicada e com o .env dele, através de temporizadores systemd com tempo máximo, sem execuções sobrepostas, com histórico, registos e «Executar agora».
+- **PostgreSQL de primeira linha.** Instalação e configuração pelo painel (só 127.0.0.1/::1, scram-sha-256, memória pela RAM), bases de projetos com rotação da palavra-passe e eliminação segura, importação/exportação .dump e um assistente de migração MariaDB → PostgreSQL que copia estrutura e dados e confirma as linhas de cada tabela. O explorador SQL em modo só de leitura deixou de aceitar instruções que saem desse modo.
+- **Links de pré-visualização e publicação em pré-visualização.** Projetos sem domínio ganham endereços temporários e não indexados (`p-xxxxxxxx.<domínio>` pelo Cloudflare Tunnel, ou trycloudflare), protegidos por link secreto ou palavra-passe e com prazo; «Publicar como pré-visualização» constrói uma versão nova sem tocar na produção, verifica-a e deixa promovê-la ou descartá-la.
+- **Desligar um site sem o apagar.** «Desligar site» em cada projeto mostra aos visitantes uma página com a tua marca (HTTP 503) e para os processos do projeto; «Ligar site» arranca-os primeiro. Publicar com o site desligado mantém-no desligado. A monitorização de uptime trata um site desligado de propósito como ativo, e os caminhos encaminhados para ele respondem 503.
+- **Páginas «Em breve» e «Site offline» novas.** Mapa-mundo em pontos com coordenadas a aparecer e o teu logótipo convertido em pontos animados automaticamente (onda na cor da marca, pontos que fogem do cursor). Tema claro e escuro, telemóvel, cinco línguas e movimento reduzido. Domínios apontados ao servidor sem projeto, e sites novos sem ficheiros, mostram «Em breve»; pedidos pelo IP continuam sem resposta.
+- **Logótipo secundário.** Definições → Aparência e marca aceita um segundo logótipo para as páginas públicas; sem ele usa-se o símbolo da marca.
+- **As cópias e o restauro de teste ignoram `information_schema` e `performance_schema`.** São vistas do motor da base de dados, não se conseguiam repor e faziam o restauro de teste falhar, embora todas as bases reais estivessem bem.
+
 ## 0.8.14 · 2026-12-05
 
 **Ecrã do monitor ao vivo e sem piscar, alojamento de sites PHP vindos de alojamento partilhado, afinação para muito tráfego e marca X Delta Core nova**

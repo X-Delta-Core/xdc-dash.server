@@ -605,6 +605,8 @@ def quick_status(site_id):
 def quick_origin(site):
     if site.get('access') == 'internal':
         raise ValueError('Este projeto é só interno: não se cria um link público para ele.')
+    if site.get('access') == 'preview':
+        raise ValueError('Projeto em pré-visualização: usa «Links de pré-visualização» na página do projeto para criar um link temporário.')
     if site.get('access') == 'ip':
         return f"--url http://127.0.0.1:{int(site['ip_port'])}"
     domain = site['domain']

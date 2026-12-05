@@ -577,6 +577,8 @@ def check_monitor(m):
                 if attempt == 2 or not any(w in str(exc).lower() for w in DNS_ERRORS):
                     raise
                 time.sleep(1.5)
+        if r.status_code == 503 and r.headers.get('x-xdc-offline'):
+            return True, int((time.time() - started) * 1000), 'Desligado no painel'      # de propósito: não é uma falha
         return r.status_code < 500 and r.status_code != 404, int((time.time() - started) * 1000), f'HTTP {r.status_code}'
     except Exception as exc:
         return False, int((time.time() - started) * 1000), str(exc)[:120]

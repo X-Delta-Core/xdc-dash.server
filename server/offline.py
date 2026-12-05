@@ -1,0 +1,268 @@
+# XDC Control - (c) 2026 X Delta Core - XDC-SIG:f35cad09a09db44f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+"""Sites desligados: um projeto publicado pode ser desligado sem o apagar.
+
+Enquanto está desligado, o Nginx responde a todos os endereços do domínio com 503 e uma página própria (efeitos 3D, a marca
+do painel: logótipo secundário, ou o principal, ou a marca pronta escolhida) e os processos do projeto (Node, .NET, Python,
+Docker) param para não gastar memória. Ao ligar, os processos arrancam primeiro e só depois o Nginx volta a encaminhar.
+
+O Nginx recebe uma linha `include /etc/nginx/xdc-offline/<id>.conf;` no início de cada bloco `server` do virtual host
+(também nos ficheiros com TLS do Certbot): o ficheiro incluído devolve 503 a tudo menos a `/.well-known/` (renovação de
+certificados) e serve a página com `X-XDC-Offline: 1`, que a monitorização de uptime reconhece como «desligado de propósito»."""
+import base64
+import html
+import re
+import shutil
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+
+from . import store, system
+
+router = APIRouter(prefix='/api')
+WEB = Path(__file__).resolve().parents[1] / 'web'
+TEMPLATE = WEB / 'offline' / 'offline.html'
+BRAND_DIR = WEB / 'brand'
+PAGES = Path('/var/lib/xdc-offline')         # fora de /srv: legível pelo Nginx (www-data) e sem nada do projeto
+SNIPPETS = Path('/etc/nginx/xdc-offline')
+PAGE = '__xdc_offline.html'
+MIME = {'.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
+INCLUDE = re.compile(r'^[ \t]*include /etc/nginx/xdc-offline/[a-z0-9-]+\.conf;[^\n]*\n', re.M)
+SERVER = re.compile(r'^([ \t]*server\s*\{[ \t]*\n)', re.M)
+DEFAULT_ACCENT = ('#6c47ff', '#b14fe0')
+
+
+def _core():
+    from . import app
+    return app
+
+
+# ---------------------------------------------------------------- a página
+def _data_uri(path):
+    try:
+        if path and Path(path).is_file():
+            return f"data:{MIME.get(Path(path).suffix.lower(), 'application/octet-stream')};base64,{base64.b64encode(Path(path).read_bytes()).decode()}"
+    except OSError:
+        pass
+    return None
+
+
+def brand():
+    """A marca que a página mostra: nome, logótipo, símbolo do centro e cores. O logótipo secundário ganha ao principal."""
+    from . import panel
+    b = panel.branding()
+    preset = panel.PRESETS.get(b.get('preset') or '') or {}
+    second, first = _data_uri(panel._logo_path('logo2')), _data_uri(panel._logo_path('logo'))
+    wordmark = _data_uri(BRAND_DIR / preset['wordmark']['dark']) if preset else None
+    icon = _data_uri(BRAND_DIR / preset['icon']) if preset else None
+    accent = (preset.get('accent') or {}).get('dark') if preset else None
+    return {'name': b.get('name') or 'XDC', 'logo': second or first, 'secondary': bool(second), 'wordmark': None if (second or first) else wordmark, 'joined': bool(preset.get('joined')),
+            'icon': icon, 'favicon': _data_uri(BRAND_DIR / preset['favicon']) if preset else None,
+            'accent': accent or DEFAULT_ACCENT[0], 'accent2': _shift(accent) if accent else DEFAULT_ACCENT[1]}
+
+
+def _shift(color):
+    """Segunda cor dos efeitos: a da marca, mais clara (anel interior, estrelas coloridas)."""
+    m = re.fullmatch(r'#([0-9a-fA-F]{6})', color or '')
+    if not m:
+        return DEFAULT_ACCENT[1]
+    r, g, b = (int(m[1][i:i + 2], 16) for i in (0, 2, 4))
+    return '#%02x%02x%02x' % tuple(min(255, int(c + (255 - c) * .35)) for c in (r, g, b))
+
+
+def page(site=None, message=None, preview=False, b=None, mode='offline'):
+    """`mode`: 'offline' (site desligado no painel) ou 'soon' (domínio que ainda não tem nada publicado).
+    O logótipo passa a pontos no navegador a partir do canal alfa da imagem: o secundário, senão o símbolo da marca pronta,
+    senão o principal; sem nenhum, a inicial do nome."""
+    b = b or brand()
+    name = html.escape(b['name'])
+    shape = b['logo'] if b.get('secondary') else (b['icon'] or b['logo'])
+    text = '' if mode == 'soon' else (message if message is not None else (site or {}).get('offline_message') or '')
+    values = {'__TITLE__': ('Em breve' if mode == 'soon' else 'Offline') + f' · {name}', '__FAVICON__': b['favicon'] or shape or 'data:,',
+              '__ACCENT__': b['accent'], '__ACCENT2__': b['accent2'], '__MODE__': 'soon' if mode == 'soon' else 'offline',
+              '__LOGO_SRC__': shape or '', '__MESSAGE__': html.escape(text[:280]), '__NAME__': name,
+              '__NAME_JS__': name.replace('\\', '').replace("'", '’'), '__PREVIEW__': 'true' if preview else 'false'}
+    out = TEMPLATE.read_text(encoding='utf-8')
+    for key, value in values.items():
+        out = out.replace(key, value)
+    return out
+
+
+# ---------------------------------------------------------------- Nginx
+def snippet(site):
+    folder = (PAGES / site['id']).as_posix()
+    return f'''# Managed by XDC Control: site «{site['id']}» desligado no painel. Volta a ligá-lo em Sites e aplicações.
+error_page 503 /{PAGE};
+location = /{PAGE} {{
+    internal;
+    root {folder};
+    default_type text/html;
+    add_header Cache-Control "no-store" always;
+    add_header Retry-After 120 always;
+    add_header X-XDC-Offline 1 always;
+    add_header X-Robots-Tag "noindex" always;
+    add_header X-Content-Type-Options nosniff always;
+}}
+set $xdc_offline 1;
+if ($uri ~ "^/\\.well-known/") {{ set $xdc_offline 0; }}
+if ($uri = /{PAGE}) {{ set $xdc_offline 0; }}
+if ($xdc_offline) {{ return 503; }}
+'''
+
+
+def apply(text, site):
+    """Põe (ou tira) a linha do site desligado no início de cada bloco `server` do virtual host. Idempotente."""
+    text = INCLUDE.sub('', text or '')
+    if not site.get('offline'):
+        return text
+    line = f"    include {(SNIPPETS / (site['id'] + '.conf')).as_posix()};   # site desligado (XDC)\n"
+    return SERVER.sub(lambda m: m[1] + line, text)
+
+
+def prepare(site, b=None):
+    """Escreve a página e o ficheiro incluído pelo Nginx (antes de o virtual host os referir)."""
+    if not site.get('offline') or not system.LINUX:
+        return
+    folder = PAGES / site['id']
+    folder.mkdir(parents=True, exist_ok=True)
+    PAGES.chmod(0o755)
+    folder.chmod(0o755)
+    target = folder / PAGE
+    target.write_text(page(site, b=b), encoding='utf-8')
+    target.chmod(0o644)
+    SNIPPETS.mkdir(parents=True, exist_ok=True)
+    (SNIPPETS / f"{site['id']}.conf").write_text(snippet(site))
+
+
+def cleanup(site_id):
+    if not system.LINUX:
+        return
+    shutil.rmtree(PAGES / site_id, ignore_errors=True)
+    (SNIPPETS / f'{site_id}.conf').unlink(missing_ok=True)
+
+
+def write_soon(b=None):
+    """Página «Em breve» dos domínios que apontam para o servidor sem nenhum projeto (servida pelo virtual host por omissão)."""
+    if not system.LINUX:
+        return
+    folder = PAGES / '_soon'
+    folder.mkdir(parents=True, exist_ok=True)
+    PAGES.chmod(0o755)
+    folder.chmod(0o755)
+    target = folder / 'index.html'
+    target.write_text(page(mode='soon', b=b), encoding='utf-8')
+    target.chmod(0o644)
+
+
+def refresh_pages():
+    """A marca mudou: refaz a página «Em breve» e a de cada site desligado (o Nginx lê o ficheiro a cada pedido)."""
+    if not system.LINUX:
+        return
+    b = brand()
+    try:
+        write_soon(b)
+    except OSError:
+        pass
+    sites = [s for s in store.sites() if s.get('offline')]
+    for site in sites:
+        try:
+            prepare(site, b=b)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- processos
+def stop_processes(site, log=print):
+    from . import deploy
+    for unit in deploy.units(site):
+        system.run(['systemctl', 'stop', unit], check=False)
+    if site.get('runtime') == 'docker':
+        system.run(['docker', 'compose', '-p', 'xdc-' + site['id'], 'stop'], check=False)
+    if deploy.units(site) or site.get('runtime') == 'docker':
+        log('Processos do projeto parados (não gastam memória enquanto o site está desligado).')
+
+
+def switch(site_id, on, message, log=print):
+    system.require_linux()
+    from . import deploy
+    site = store.site(site_id)
+    if not site:
+        raise RuntimeError('Site não encontrado.')
+    if not site.get('deployed_at'):
+        raise RuntimeError('O projeto ainda não foi publicado.')
+    before = {k: site.get(k) for k in ('offline', 'offline_message', 'offline_since')}
+    if on:
+        site.update(offline=True, offline_message=(message or '').strip()[:280], offline_since=time.time())
+        store.save_site(site)
+        try:
+            prepare(site)
+            log('Página «site offline» criada com a marca do painel.')
+            deploy.publish_nginx(site)
+            log('Nginx: o domínio responde agora com a página de site desligado (HTTP 503).')
+        except Exception:
+            site.update(before)
+            store.save_site(site)
+            cleanup(site_id)
+            raise
+        stop_processes(site, log)
+        deploy.refresh_routes_to(site_id, log)
+        store.audit('site.offline', site_id)
+        log('✓ Site desligado.')
+    else:
+        if site.get('runtime') in ('node', 'python', 'app', 'docker'):
+            log('A arrancar os processos do projeto…')
+            deploy.restart(site, log)
+        site.update(offline=False, offline_since=None)
+        store.save_site(site)
+        try:
+            deploy.publish_nginx(site)
+        except Exception:
+            site.update(before)
+            store.save_site(site)
+            raise
+        cleanup(site_id)
+        deploy.refresh_routes_to(site_id, log)
+        store.audit('site.online', site_id)
+        log('✓ Site ligado: o domínio volta a servir o projeto.')
+
+
+# ---------------------------------------------------------------- API
+class OfflineIn(BaseModel):
+    offline: bool
+    message: str = Field('', max_length=280)
+
+
+@router.post('/sites/{site_id}/offline')
+def site_offline(site_id: str, data: OfflineIn):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    if site.get('access') == 'internal':
+        raise HTTPException(400, 'Projetos só internos não têm endereço público para mostrar a página de site desligado.')
+    if not site.get('deployed_at'):
+        raise HTTPException(409, 'Publica o projeto antes de o desligar.')
+    if not data.offline and not site.get('offline'):
+        raise HTTPException(409, 'O site já está ligado.')
+    if data.offline and site.get('offline') and (site.get('offline_message') or '') == data.message.strip():
+        raise HTTPException(409, 'O site já está desligado.')
+    if data.offline and site.get('offline'):
+        # só muda a mensagem: não mexe em processos nem no Nginx
+        site['offline_message'] = data.message.strip()[:280]
+        store.save_site(site)
+        if system.LINUX:
+            prepare(site)
+        store.audit('site.offline.message', site_id)
+        return {'ok': True, 'site': site}
+    return _core().enqueue(f'site.{site_id}.offline', lambda log: switch(site_id, data.offline, data.message, log), unique=True)
+
+
+@router.get('/sites/{site_id}/offline/preview')
+def site_offline_preview(site_id: str, message: str | None = None):
+    site = store.site(site_id)
+    if not site:
+        raise HTTPException(404, 'Site não encontrado.')
+    body = page(site, message=None if message is None else message[:280], preview=True)
+    return HTMLResponse(body, headers={'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+                                       'Cache-Control': 'no-store'})

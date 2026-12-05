@@ -49,7 +49,8 @@ Object.assign(ACTIONS, {
     const s = await post('/auth/2fa/setup');
     UI.form({
       title: 'Ativar autenticação em dois passos', icon: 'shield-check', submitLabel: 'Confirmar e ativar',
-      intro: `<p class="muted">1. Na tua aplicação de autenticação escolhe «Adicionar conta» → «Introduzir chave de configuração» e cola a chave abaixo (tipo: baseado no tempo).</p>${secretBox('Chave secreta', s.secret)}${secretBox('Ligação otpauth (alternativa)', s.uri)}<p class="muted mt">2. Escreve o código de 6 dígitos que a aplicação mostra.</p>`,
+      intro: (s.qr ? `<p class="muted">1. Na tua aplicação de autenticação (Google Authenticator, Microsoft Authenticator, Authy…) escolhe «Adicionar conta» → «Ler código QR» e aponta a câmara:</p><div class="totp-qr"><img src="${esc(s.qr)}" alt="Código QR para adicionar a conta à aplicação de autenticação" width="232" height="232"></div><p class="muted">Sem câmara? Escolhe «Introduzir chave de configuração» e cola a chave abaixo (tipo: baseado no tempo).</p>` : `<p class="muted">1. Na tua aplicação de autenticação escolhe «Adicionar conta» → «Introduzir chave de configuração» e cola a chave abaixo (tipo: baseado no tempo).</p>`)
+        + `${secretBox('Chave secreta', s.secret)}${secretBox('Ligação otpauth (alternativa)', s.uri)}<p class="muted mt">2. Escreve o código de 6 dígitos que a aplicação mostra.</p>`,
       fields: [{ name: 'code', label: 'Código de 6 dígitos', required: true, mono: true, maxlength: 6, pattern: '[0-9]{6}', patternMessage: 'Seis dígitos.', autocomplete: 'one-time-code', wide: true }],
       async onSubmit(v) { const r = await post('/auth/2fa/enable', { code: v.code }); setTimeout(() => recoveryDialog(r.recovery_codes), 150); App.rerender(); },
     });

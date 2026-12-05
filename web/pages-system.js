@@ -258,16 +258,17 @@ const SettingsTabs = {
         setRow('Nome (barra lateral)', 'A primeira palavra fica a negrito, o resto na cor de acento. Substitui também o nome original nos textos do painel.', `<form id="brand-form"><input name="name" maxlength="28" required aria-label="Nome (barra lateral)" value="${esc(b.name)}"></form>`),
         setRow('Subtítulo', 'Texto pequeno por baixo do nome. Deixa vazio para não mostrar nenhum.', `<input form="brand-form" name="subtitle" maxlength="32" aria-label="Subtítulo" placeholder="sem subtítulo" value="${esc(b.subtitle || '')}">`),
         setRow('Logótipo', 'PNG, SVG, WebP ou JPEG até 256 KB · quadrado, fundo transparente.', `<label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo-file" hidden></label>${b.logo ? H.btn('Repor o símbolo original', 'logo-remove', 'refresh') : ''}`),
+        setRow('Logótipo secundário', 'Usado nas páginas públicas «Em breve» e «Site offline»: é convertido em pontos animados. Usa um símbolo com fundo transparente; sem ele usa-se o símbolo da marca.', `${b.logo_secondary ? `<img class="logo2-thumb" src="${esc(b.logo_secondary)}" alt="Logótipo secundário">` : ''}<label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo2-file" hidden></label>${b.logo_secondary ? H.btn('Remover', 'logo2-remove', 'trash') : ''}`),
       ], H.btn('Repor predefinições', 'brand-reset', 'refresh') + H.btn('Guardar marca', 'brand-save', 'check', 'primary'), 'O nome, o subtítulo e o logótipo aparecem na barra lateral, no ecrã de entrada, no título da página e no ecrã do monitor do servidor. O rodapé mantém sempre «© 2026 X DELTA CORE».');
   },
   aparenciaMount() {
     $$('#settings-body [data-mode]').forEach(b => b.onclick = () => { Theme.setMode(b.dataset.mode); App.rerender(); });
-    $('#logo-file')?.addEventListener('change', async e => {
+    [['#logo-file', '/branding/logo', 'Logótipo atualizado.'], ['#logo2-file', '/branding/logo2', 'Logótipo secundário guardado: as páginas «Em breve» e «Site offline» já o usam.']].forEach(([sel, url, done]) => $(sel)?.addEventListener('change', async e => {
       const file = e.target.files[0]; if (!file) return;
       if (file.size > 256 * 1024) { UI.toast('O logótipo deve ter no máximo 256 KB.', { type: 'warning' }); return; }
       const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
-      try { Brand.data = await post('/branding/logo', { data }); Brand.apply(); UI.toast('Logótipo atualizado.', { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); }
-    });
+      try { Brand.data = await post(url, { data }); Brand.apply(); UI.toast(done, { type: 'success' }); App.rerender(); } catch (err) { UI.toast(err.message, { type: 'error' }); }
+    }));
   },
   async ecra() {
     const s = await api('/screen', { force: true }), c = s.config;
@@ -499,6 +500,7 @@ Object.assign(ACTIONS, {
   'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim(), subtitle: (f.elements.subtitle?.value ?? $('[name=subtitle]')?.value ?? '').trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
   'brand-preset': async el => { Brand.data = await post('/branding/preset', { preset: el.dataset.preset || '' }); Brand.apply(); UI.toast(el.dataset.preset ? `Marca ${Brand.data.name} aplicada.` : 'Marca padrão (XDC Control) reposta.', { type: 'success' }); App.rerender(); },
   'brand-reset': async () => { Brand.data = await post('/branding/preset', { preset: '' }); Brand.apply(); App.rerender(); },
+  'logo2-remove': async () => { Brand.data = await api('/branding/logo2', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo secundário removido.', { type: 'success' }); App.rerender(); },
   'logo-remove': async () => { Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo reposto.', { type: 'success' }); App.rerender(); },
   'password-save': async () => {
     const f = $('#password-form');

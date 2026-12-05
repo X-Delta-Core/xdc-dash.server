@@ -4,8 +4,8 @@
    (subdomínio, domínio próprio ou IP:porta) → execução → revisão. Substitui o assistente anterior. */
 
 const siteIp = () => (App.live?.host?.addresses || []).map(a => a.address).find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a) && !a.startsWith('127.') && !a.startsWith('169.254.')) || 'IP-DO-SERVIDOR';
-const siteHost = s => s.access === 'internal' ? `só interno · 127.0.0.1:${s.port}` : s.access === 'ip' ? (s.linked?.length ? s.linked[0] : `${siteIp()}:${s.ip_port}`) : (s.domain || '—');
-const siteUrl = s => `${s.access === 'ip' && s.linked?.length ? 'https' : 'http'}://${siteHost(s)}`;
+const siteHost = s => s.access === 'internal' ? `só interno · 127.0.0.1:${s.port}` : s.access === 'preview' ? 'pré-visualização · sem domínio' :s.access === 'ip' ? (s.linked?.length ? s.linked[0] : `${siteIp()}:${s.ip_port}`) : (s.domain || '—');
+const siteUrl = s => s.access === 'preview' ? `#sites/${s.id}` : `${s.access === 'ip' && s.linked?.length ? 'https' : 'http'}://${siteHost(s)}`;
 
 const RUNTIME_CHOICES = [
   { value: 'static', label: 'Site estático', icon: 'globe', description: 'HTML, React, Vue, Astro ou Vite compilados. Servido pelo Nginx.' },
@@ -69,10 +69,10 @@ const SiteWizard2 = {
   envCount(text) { const n = String(text || '').split(/\r?\n/).filter(l => /^\s*(export\s+)?[A-Za-z_]\w*\s*=/.test(l)).length; return n ? `${n} variáve${n === 1 ? 'l' : 'is'}` : ''; },
   freePort(sites, from = 3000) { const used = new Set(sites.flatMap(x => [x.port, x.ip_port]).filter(Boolean)); let p = from; while (used.has(p)) p++; return p; },
   fqdn(s) { return s.access === 'sub' ? `${(s.sub || '').trim().toLowerCase()}.${s.zone}` : s.access === 'custom' ? (s.domain_raw || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : ''; },
-  address(s, ip) { if (s.access === 'internal') return `http://127.0.0.1:${s.port || '…'} (sem endereço público)`; return s.access === 'ip' ? `http://${ip || 'IP-DO-SERVIDOR'}:${s.ip_port || '…'}` : `https://${SiteWizard2.fqdn(s) || '…'}`; },
+  address(s, ip) { if (s.access === 'internal') return `http://127.0.0.1:${s.port || '…'} (sem endereço público)`; if (s.access === 'preview') return 'Link temporário de pré-visualização (criado depois de publicar)'; return s.access === 'ip' ? `http://${ip || 'IP-DO-SERVIDOR'}:${s.ip_port || '…'}` : `https://${SiteWizard2.fqdn(s) || '…'}`; },
 
   /** Portas que o projeto precisa e que a firewall ainda não deixa passar. */
-  blocked(fw, s) { return s.access === 'internal' || SiteWizard2.tunnelled(s) ? [] : (s.access === 'ip' ? [Number(s.ip_port)] : [80, 443]).filter(p => p && portBlocked(fw, p)); },
+  blocked(fw, s) { return s.access === 'internal' || s.access === 'preview' || SiteWizard2.tunnelled(s) ? [] : (s.access === 'ip' ? [Number(s.ip_port)] : [80, 443]).filter(p => p && portBlocked(fw, p)); },
 
   /** O endereço escolhido é servido pelo Cloudflare Tunnel: não há portas para abrir. */
   tunnelled(s) {
@@ -137,8 +137,11 @@ const SiteWizard2 = {
               { value: 'custom', label: 'Domínio próprio', icon: 'link', description: 'Qualquer domínio; apontas o DNS no teu fornecedor.' },
               { value: 'ip', label: 'IP do servidor + porta', icon: 'server', description: 'Sem domínio: aceder por IP:porta. Só HTTP.' },
               { value: 'internal', label: 'Só interno', icon: 'lock', description: 'Sem endereço público. Só outro projeto deste servidor chega a ele (ex.: a API servida em /api do site).', disabled: !(PROXIED_RT.includes(s.runtime) || s.runtime === 'app'), badge: 'APIs', badgeTone: 'ok' },
+              { value: 'preview', label: 'Pré-visualização', icon: 'eye', description: 'Ainda sem domínio: depois de publicar abre num link temporário (com prazo e proteção) para veres e partilhares.' },
             ];
-            const input = s.access === 'internal'
+            const input = s.access === 'preview'
+              ? `<div class="wide">${H.notice('O projeto não fica num domínio: depois da primeira publicação o painel cria um <strong>link temporário</strong> (só abre com o link, fora dos motores de busca, 7 dias). Quando estiver pronto, muda o acesso para um domínio em Definições.', 'info', 'eye')}</div>`
+              : s.access === 'internal'
               ? `<div class="wide">${H.notice('Nenhum domínio, porta ou túnel chega a este projeto: escuta só em 127.0.0.1. Depois de o publicar, abre o site público → Definições → <strong>Caminhos</strong> e encaminha por exemplo <code>/api</code> para ele.', 'info', 'lock')}</div>`
               : s.access === 'sub'
               ? W.field('sub', 'Subdomínio', `<div class="input-group">${W.input(s, 'sub', 'placeholder="loja" class="mono"')}<span class="addon after">.</span>${W.select(s, 'zone', zones.map(z => [z.name, z.name]))}</div>`, 'O registo DNS é criado automaticamente (Cloudflare) ou coberto pelo wildcard.', 'wide')
@@ -159,7 +162,8 @@ const SiteWizard2 = {
             const e = {};
             if (!s.name.trim()) e.name = 'Campo obrigatório.';
             if (!/^[a-z][a-z0-9-]{1,30}$/.test(s.id)) e.id = 'Minúsculas, números e hífen; começa por letra (2–31).'; else if (App.sites.some(x => x.id === s.id)) e.id = 'Já existe um projeto com este identificador.';
-            if (s.access === 'internal') { if (!(PROXIED_RT.includes(s.runtime) || s.runtime === 'app')) e._ = 'Só projetos com processo próprio podem ser apenas internos.'; }
+            if (s.access === 'preview') { /* sem domínio nem porta */ }
+            else if (s.access === 'internal') { if (!(PROXIED_RT.includes(s.runtime) || s.runtime === 'app')) e._ = 'Só projetos com processo próprio podem ser apenas internos.'; }
             else if (s.access === 'ip') { const p = Number(s.ip_port); if (!(p >= 1024 && p <= 65535)) e.ip_port = 'Porta entre 1024 e 65535.'; else if (App.sites.some(x => x.ip_port === p || (PROXIED_RT.includes(x.runtime) && x.port === p))) e.ip_port = 'Porta já usada por outro projeto.'; }
             else {
               const d = SiteWizard2.fqdn(s);
@@ -226,7 +230,7 @@ const SiteWizard2 = {
       async onSubmit(s) {
         const proxied = PROXIED_RT.includes(s.runtime), domain = SiteWizard2.fqdn(s);
         const payload = {
-          id: s.id, name: s.name.trim(), source: s.source, access: s.access === 'ip' ? 'ip' : s.access === 'internal' ? 'internal' : 'domain', domain: s.access === 'internal' ? '' : domain, ip_port: s.access === 'ip' ? Number(s.ip_port) : null,
+          id: s.id, name: s.name.trim(), source: s.source, access: s.access === 'ip' ? 'ip' : s.access === 'internal' ? 'internal' : s.access === 'preview' ? 'preview' : 'domain', domain: ['internal', 'preview'].includes(s.access) ? '' : domain, ip_port: s.access === 'ip' ? Number(s.ip_port) : null,
           repository: s.source === 'git' ? s.repository.trim() : '', branch: s.branch || 'main', runtime: s.runtime, build: ['php', 'python', 'docker', 'app'].includes(s.runtime) ? 'none' : (s.build || 'none'),
           components: s.runtime === 'app' ? s.components : [], public_dir: ['docker', 'python', 'app'].includes(s.runtime) ? '.' : (s.public_dir || '.'), port: proxied ? Number(s.port) || 3000 : 3000, php_socket: s.php_socket,
           credential: s.source === 'git' ? (s.credential || null) : null, auto_deploy: s.source === 'git' && !!s.auto_deploy, start_command: s.runtime === 'python' ? s.start_command : '', compose_file: s.compose_file || 'docker-compose.yml',
@@ -244,6 +248,8 @@ const SiteWizard2 = {
         if (s.open_fw && fw.engine && fw.active && SiteWizard2.blocked(fw, s).length) { try { const r = await post('/firewall/site/' + s.id); Jobs.track(r.job_id, 'Abrir portas na firewall'); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Firewall' }); } }
         App.go(`sites/${s.id}${s.source === 'manual' ? '?tab=ficheiros' : ready ? '' : '?tab=ambiente'}`);
         if (s.deploy_now && ready) { try { const r = await post('/sites/' + s.id + '/deploy'); Jobs.track(r.job_id, 'Primeira publicação'); if (s.source === 'git') Jobs.open(r.job_id); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Deploy' }); } }
+        // «Pré-visualização»: o link temporário fica na fila logo a seguir à primeira publicação
+        if (s.access === 'preview' && s.deploy_now && ready) { try { const r = await post(`/sites/${s.id}/staging/link`, { protection: 'token', expires: '7d' }); Jobs.track(r.job_id, 'Link de pré-visualização'); } catch (e) { UI.toast(e.message, { type: 'warning', title: 'Pré-visualização' }); } }
       },
     });
   },
@@ -278,7 +284,8 @@ Object.assign(ACTIONS, {
       values: { access: site.access || 'domain', domain: site.domain || '', ip_port: site.ip_port || SiteWizard2.freePort(App.sites, 8100) },
       fields: [
         { name: 'access', label: 'Como acedem', type: 'choice', wide: true, options: [{ value: 'domain', label: 'Domínio', description: 'Subdomínio ou domínio próprio, com HTTPS.' }, { value: 'ip', label: 'IP + porta', description: ip ? `http://${ip}:porta` : 'Acesso direto por IP, só HTTP.' },
-          ...(PROXIED_RT.includes(site.runtime) || site.runtime === 'app' ? [{ value: 'internal', label: 'Só interno', description: 'Sem endereço público; servido por outro projeto (ex.: /api do site).' }] : [])] },
+          ...(PROXIED_RT.includes(site.runtime) || site.runtime === 'app' ? [{ value: 'internal', label: 'Só interno', description: 'Sem endereço público; servido por outro projeto (ex.: /api do site).' }] : []),
+          { value: 'preview', label: 'Pré-visualização', description: 'Ainda sem domínio: abre só por links temporários (página do projeto → Links de pré-visualização).' }] },
         { name: 'domain', label: 'Domínio', mono: true, wide: true, placeholder: 'app.exemplo.pt', showIf: d => d.access === 'domain' },
         { name: 'ip_port', label: 'Porta de acesso', type: 'number', min: 1024, max: 65535, mono: true, wide: true, showIf: d => d.access === 'ip', help: 'Se a firewall a bloquear, perguntamos se a queres abrir.' },
       ],

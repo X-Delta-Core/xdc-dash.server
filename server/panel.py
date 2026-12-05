@@ -24,7 +24,8 @@ BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE', 'preset': ''}
 PRESETS = {'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png', 'favicon': 'tl-icon-64.png', 'wordmark': {'dark': 'techlab-dark.png', 'light': 'techlab-light.png'}},
            # X Delta Core: o X sem fundo (ícone e favicon) seguido do nome por extenso, «X DELTA CORE»; `touch` é o ícone com fundo que o iOS exige
            'xdeltacore': {'name': 'X Delta Core', 'subtitle': '', 'icon': 'xdc-mark.svg', 'favicon': 'xdc-mark.svg', 'touch': 'xdc-icon.png',
-                          'wordmark': {'dark': 'xdeltacore-dark.svg', 'light': 'xdeltacore-light.svg'}, 'accent': {'dark': '#c9a45c', 'light': '#8a6a2c'}}}
+                          'wordmark': {'dark': 'xdeltacore-dark.svg', 'light': 'xdeltacore-light.svg'}, 'accent': {'dark': '#c9a45c', 'light': '#8a6a2c'},
+                          'joined': True}}      # o logótipo por extenso continua o símbolo («DELTA CORE» depois do X): mostram-se juntos
 LOGO_TYPES = {'image/png': 'png', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/jpeg': 'jpg'}
 
 
@@ -55,12 +56,24 @@ def general_set(data: General):
 
 
 # ---------------------------------------------------------------- branding (public read)
-def _logo_path():
+LOGO_SLOTS = ('logo', 'logo2')     # logo2: logótipo secundário (página de site desligado e outras páginas públicas)
+
+
+def _logo_path(slot='logo'):
     for ext in LOGO_TYPES.values():
-        p = store.DATA / 'branding' / f'logo.{ext}'
+        p = store.DATA / 'branding' / f'{slot}.{ext}'
         if p.exists():
             return p
     return None
+
+
+def _brand_changed():
+    """As páginas de sites desligados levam a marca embutida: refazem-se quando ela muda."""
+    try:
+        from . import offline
+        offline.refresh_pages()
+    except Exception:
+        pass
 
 
 def brand_name():
@@ -76,21 +89,31 @@ def branding():
     saved = store.setting('branding', {}) or {}
     b = {**BRAND, **saved}
     preset = b['preset'] if b.get('preset') in PRESETS else ''
-    logo = _logo_path()
-    out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'accent': None}
+    logo, second = _logo_path(), _logo_path('logo2')
+    out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None,
+           'logo_secondary': f'/api/branding/logo2?v={int(second.stat().st_mtime)}' if second else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'accent': None}
     if preset:
         p = PRESETS[preset]
         out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", touch=f"/assets/brand/{p.get('touch') or p['icon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'))
     return out
 
 
-@router.get('/branding/logo')
-def branding_logo():
-    logo = _logo_path()
+def _logo_response(slot):
+    logo = _logo_path(slot)
     if not logo:
         raise HTTPException(404, 'Sem logótipo.')
     media = next(k for k, v in LOGO_TYPES.items() if v == logo.suffix[1:])
     return FileResponse(logo, media_type=media, headers={'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cache-Control': 'public, max-age=300'})
+
+
+@router.get('/branding/logo')
+def branding_logo():
+    return _logo_response('logo')
+
+
+@router.get('/branding/logo2')
+def branding_logo_secondary():
+    return _logo_response('logo2')
 
 
 class BrandIn(BaseModel):
@@ -106,6 +129,7 @@ def branding_set(data: BrandIn):
         saved['subtitle'] = data.subtitle.strip()
     store.set_setting('branding', saved)
     store.audit('branding.updated', f"{saved['name']} · {saved.get('subtitle', BRAND['subtitle'])}")
+    _brand_changed()
     return branding()
 
 
@@ -125,6 +149,7 @@ def branding_preset(data: PresetIn):
     else:
         store.set_setting('branding', {})
     store.audit('branding.preset', data.preset or 'original')
+    _brand_changed()
     return branding()
 
 
@@ -134,6 +159,15 @@ class LogoIn(BaseModel):
 
 @router.post('/branding/logo')
 def branding_logo_set(data: LogoIn):
+    return _logo_save('logo', data)
+
+
+@router.post('/branding/logo2')
+def branding_logo_secondary_set(data: LogoIn):
+    return _logo_save('logo2', data)
+
+
+def _logo_save(slot, data):
     m = re.fullmatch(r'data:(image/(?:png|svg\+xml|webp|jpeg));base64,([A-Za-z0-9+/=]+)', data.data)
     if not m:
         raise HTTPException(400, 'Usa uma imagem PNG, SVG, WebP ou JPEG.')
@@ -149,18 +183,29 @@ def branding_logo_set(data: LogoIn):
     folder = store.DATA / 'branding'
     folder.mkdir(mode=0o700, exist_ok=True)
     for ext in LOGO_TYPES.values():
-        (folder / f'logo.{ext}').unlink(missing_ok=True)
-    (folder / f'logo.{LOGO_TYPES[m[1]]}').write_bytes(raw)
-    store.audit('branding.logo', m[1])
+        (folder / f'{slot}.{ext}').unlink(missing_ok=True)
+    (folder / f'{slot}.{LOGO_TYPES[m[1]]}').write_bytes(raw)
+    store.audit('branding.logo' if slot == 'logo' else 'branding.logo.secondary', m[1])
+    _brand_changed()
+    return branding()
+
+
+def _logo_remove(slot):
+    for ext in LOGO_TYPES.values():
+        (store.DATA / 'branding' / f'{slot}.{ext}').unlink(missing_ok=True)
+    store.audit('branding.logo.removed' if slot == 'logo' else 'branding.logo.secondary.removed')
+    _brand_changed()
     return branding()
 
 
 @router.delete('/branding/logo')
 def branding_logo_delete():
-    for ext in LOGO_TYPES.values():
-        (store.DATA / 'branding' / f'logo.{ext}').unlink(missing_ok=True)
-    store.audit('branding.logo.removed')
-    return branding()
+    return _logo_remove('logo')
+
+
+@router.delete('/branding/logo2')
+def branding_logo_secondary_delete():
+    return _logo_remove('logo2')
 
 
 # ---------------------------------------------------------------- ecrã do monitor do servidor

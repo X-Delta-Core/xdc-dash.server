@@ -40,6 +40,8 @@ def tearDownModule():
     if _SHARED:
         _SHARED['context'].__exit__(None, None, None)
         module.pool.shutdown(wait=True)
+        # os módulos de teste seguintes (ordem alfabética) também põem operações na fila: deixa-lhes uma fila nova
+        module.pool = type(module.pool)(max_workers=2)
 
 
 class PanelTests(unittest.TestCase):

@@ -1,0 +1,295 @@
+<!doctype html>
+<!-- XDC Control - (c) 2026 X Delta Core - XDC-SIG:ec774d51f46fcc81 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server -->
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>__TITLE__</title>
+<link rel="icon" href="__FAVICON__">
+<style>
+:root { --acc: __ACCENT__; --acc2: __ACCENT2__; --bg: #f7f6fd; --bg-glow: #ffffff; --edge: #e6e1fb; --ink: #23222b; --muted: #5d5b6b;
+  --land: color-mix(in srgb, var(--acc) 38%, #e4e0f4); --pin: var(--acc); --chip: rgba(255,255,255,.72); --chip-ink: color-mix(in srgb, var(--acc) 70%, #2b2840); --dot: #2b2a33; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #08080d; --bg-glow: #15131f; --edge: #050508; --ink: #f2f1f7; --muted: #a9a6b8; --land: color-mix(in srgb, var(--acc) 30%, #23212e);
+    --chip: rgba(20,19,28,.72); --chip-ink: color-mix(in srgb, var(--acc) 55%, #ffffff); --dot: #ecebf3; }
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { min-height: 100svh; overflow: hidden; color: var(--ink); -webkit-font-smoothing: antialiased;
+  font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: radial-gradient(ellipse 62% 58% at 50% 50%, var(--bg-glow) 0%, var(--bg) 58%, var(--edge) 100%); }
+main { position: relative; min-height: 100svh; display: grid; place-items: center; }
+canvas.layer { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#map { opacity: 0; transition: opacity 1.4s ease .2s; }
+#map.on { opacity: 1; }
+.stack { position: relative; z-index: 2; display: grid; justify-items: center; gap: 26px; padding: 24px 16px; text-align: center; }
+.halo { position: absolute; z-index: -1; left: 50%; top: 44%; width: min(720px, 120vw); aspect-ratio: 1.5; transform: translate(-50%, -50%); pointer-events: none;
+  background: radial-gradient(closest-side, var(--bg-glow) 30%, color-mix(in srgb, var(--bg-glow) 0%, transparent) 100%); }
+#logo { width: 240px; height: 240px; display: block; touch-action: none; }
+.titles { display: grid; gap: 8px; justify-items: center; }
+h1 { font-size: clamp(34px, 6vw, 46px); line-height: 1.08; letter-spacing: -.025em; font-weight: 650; padding: 0 .06em .06em;
+  background: linear-gradient(100deg, var(--acc) 0%, var(--acc2) 45%, var(--acc) 90%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shine 7s ease-in-out infinite; }
+@keyframes shine { 50% { background-position: 100% 0; } }
+.domain { font-size: 18px; color: var(--muted); letter-spacing: .01em; word-break: break-all; }
+.msg { max-width: 46ch; font-size: 15px; color: var(--muted); white-space: pre-line; }
+.msg:empty, .domain:empty { display: none; }
+.badge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--chip-ink); background: var(--chip); border: 1px solid color-mix(in srgb, var(--acc) 22%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 0 0 color-mix(in srgb, var(--acc) 60%, transparent); animation: ping 2s ease-out infinite; }
+@keyframes ping { 70%, 100% { box-shadow: 0 0 0 9px transparent; } }
+.retry { font-size: 12.5px; color: var(--muted); opacity: .8; min-height: 1.3em; }
+.fade { opacity: 0; transform: translateY(8px); animation: rise .9s cubic-bezier(.2,.7,.2,1) forwards; }
+.fade.d1 { animation-delay: .55s; } .fade.d2 { animation-delay: .75s; } .fade.d3 { animation-delay: .95s; }
+@keyframes rise { to { opacity: 1; transform: none; } }
+@media (max-width: 520px) { #logo { width: 190px; height: 190px; } .stack { gap: 20px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .fade { opacity: 1; transform: none; } }
+</style>
+</head>
+<body data-mode="__MODE__">
+<main>
+  <canvas id="map" class="layer" aria-hidden="true"></canvas>
+  <div class="stack">
+    <div class="halo" aria-hidden="true"></div>
+    <canvas id="logo" role="img" aria-label="__NAME__" width="240" height="240"></canvas>
+    <div class="titles">
+      <span class="badge fade d1" id="badge" hidden><i></i><span id="badge-text"></span></span>
+      <h1 class="fade d1" id="status">Em breve</h1>
+      <p class="domain fade d2" id="domain"></p>
+      <p class="msg fade d3">__MESSAGE__</p>
+      <p class="retry fade d3" id="retry" aria-live="polite"></p>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var MODE = document.body.getAttribute('data-mode') === 'offline' ? 'offline' : 'soon', PREVIEW = __PREVIEW__, LOGO = '__LOGO_SRC__', NAME = '__NAME_JS__';
+  var T = {
+    pt: { soon: 'Em breve', offline: 'Site offline', badge: 'Temporariamente indisponível', next: 'Nova verificação em {s} s', checking: 'A verificar…' },
+    br: { soon: 'Em breve', offline: 'Site fora do ar', badge: 'Temporariamente indisponível', next: 'Nova verificação em {s} s', checking: 'Verificando…' },
+    en: { soon: 'Coming soon', offline: 'Site offline', badge: 'Temporarily unavailable', next: 'Checking again in {s} s', checking: 'Checking…' },
+    es: { soon: 'Próximamente', offline: 'Sitio fuera de línea', badge: 'No disponible temporalmente', next: 'Nueva comprobación en {s} s', checking: 'Comprobando…' },
+    fr: { soon: 'Bientôt', offline: 'Site hors ligne', badge: 'Temporairement indisponible', next: 'Nouvelle vérification dans {s} s', checking: 'Vérification…' }
+  };
+  var nav = (navigator.language || 'pt').toLowerCase(), lang = nav === 'pt-br' ? 'br' : nav.slice(0, 2), t = T[lang] || T.en;
+  document.documentElement.lang = nav.slice(0, 2);
+  var host = location.hostname.replace(/^www\./, '');
+  var status = document.getElementById('status');
+  status.textContent = MODE === 'offline' ? t.offline : t.soon;
+  if (host && !/^[\d.]+$|^\[|^localhost$/.test(host)) document.getElementById('domain').textContent = host;
+  document.title = status.textContent + (host ? ' · ' + host : NAME ? ' · ' + NAME : '');
+  if (MODE === 'offline') { document.getElementById('badge').hidden = false; document.getElementById('badge-text').textContent = t.badge; }
+
+  var still = matchMedia('(prefers-reduced-motion: reduce)').matches, DPR = Math.min(window.devicePixelRatio || 1, 2);
+  var css = getComputedStyle(document.documentElement);
+  function v(name) { return css.getPropertyValue(name).trim(); }
+  function rgb(color) {
+    var c = document.createElement('canvas').getContext('2d'); c.fillStyle = '#000'; c.fillStyle = color; c.fillRect(0, 0, 1, 1);
+    var d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]];
+  }
+  var ACC = rgb(v('--acc')), ACC2 = rgb(v('--acc2')), DOT = rgb(v('--dot'));
+  function mix(a, b, k) { return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * k) + ',' + Math.round(a[1] + (b[1] - a[1]) * k) + ',' + Math.round(a[2] + (b[2] - a[2]) * k) + ')'; }
+
+  /* ---------------- mapa-mundo em pontos (contornos simplificados desenhados à mão, longitude/latitude) ---------------- */
+  var LAND = [
+    [-168,66,-162,70,-156,71.3,-140,69.6,-128,70,-115,68.5,-95,72,-82,73.5,-80,63,-88,64,-94,59,-92,57,-82,55,-79,52,-77,60,-71,61,-64,60,-61,56,-56,52,-60,47,-66,45,-70,43,-74,40.5,-76,38,-76,35,-81,31.5,-80,27,-80.5,25,-82,27,-84,30,-89,30,-94,29.5,-97,27,-97.5,22,-96,19,-91,18.5,-90.5,21,-87,21.5,-88,16,-84,15,-83.5,11,-79.5,9,-77.5,8,-79,7.5,-81,7.5,-85,10,-86,12.5,-91,14,-94.5,16,-98,16,-104,18.5,-105.5,20.5,-105.5,23,-109.5,26,-112,29,-114.5,31.5,-113,29,-110,23,-112,24.5,-114,28,-115,30,-117,32.5,-120.5,34.5,-122.5,37.5,-124,40.5,-124.5,43,-124,46.5,-123,49,-128,51,-131,54,-135,57.5,-140,59.8,-146,61,-152,59,-157,57,-162,55,-165,54.5,-158,58.5,-162,60,-165,62,-165,64.5],
+    [-120,74,-95,82,-65,83,-62,80,-75,76,-80,73.8,-90,74.5,-105,73,-118,72],
+    [-73,78,-60,82,-35,83.5,-18,81,-20,75,-22,70,-32,68,-40,65,-43,60,-48,61,-52,65,-54,69,-58,75,-68,77],
+    [-24,65.5,-22,66.5,-15,66.5,-13.5,65,-18,63.4,-22,63.8],
+    [-85,22,-82,23.2,-77,22,-74.2,20.2,-77.5,19.8,-80,21.5], [-74.4,19.8,-68.5,19,-68.4,18.2,-71.5,17.6,-74.4,18.3],
+    [-77.5,8,-75,11,-72,12,-68,10.6,-62,10.7,-60,8.5,-57,6,-52,5,-50,1.5,-48,-1,-44,-2.5,-38.5,-3.7,-35,-5.5,-35,-9,-37.5,-12.5,-39,-17.5,-41,-22,-44.5,-23.3,-48.5,-26,-48.8,-28.5,-52,-32,-55,-35,-57.5,-38,-62,-39,-65,-42,-65,-46,-67.5,-49,-69,-52,-68.5,-55,-72,-53.5,-75,-50,-75.5,-46,-73.5,-42,-73.5,-37,-71.5,-30,-70.5,-23,-70.3,-18.3,-76,-14,-79.5,-7.5,-81.2,-4.5,-80,-1,-80,1.5,-78.5,2.5,-77.5,4,-77.4,6.5],
+    [-9.5,37,-9.3,43,-1.5,43.5,-1.5,46.5,-4.5,48,-1.5,48.7,1.5,50.5,4,51.5,8.5,53.5,8.3,55.5,10.5,57.6,10.5,54.5,14,54,19,54.5,21.5,57,24,57.5,23.5,59.3,28,59.5,22.5,60.2,21.5,61.5,21.5,63,25,65,22,65.8,17.5,62.5,18.5,60,16.5,56.3,13,55.5,11,58.8,8,58,5.5,58.8,5,62,10,64,14,67.5,16,69,20,70,25,71,31,70,33,69.3,41,67.2,37,66,44,66.2,44,68.5,53,68.5,60,69,68,68.3,70,73,73,71.5,80,72.5,87,74,100,76.5,113,73.8,128,72.6,140,72.5,150,71.5,160,69.7,170,70,180,69,180,65,177,62.5,170,60,163,58.5,162,54.5,156,51,156,57,160,61.5,154,59.3,143,59.3,137,54,141,52.5,140.5,48,135,43.5,131,42.5,129.5,40.5,129.5,35.5,126.5,34.5,126,37.5,125,39.8,122,40.5,121.5,39,118,39,119.5,37,122.5,37,120.5,34,122,30.5,121,28,119.5,25.5,116.5,22.8,113,22.2,110,21,109.5,18.3,108.5,21.6,106.7,20,106,18,108.8,15.3,109.3,12,107,10.4,105,8.6,104.8,10.4,103,10.5,100.5,13.5,100,12,99.2,9.2,100.3,7,101.5,3,103.5,1.3,104.2,1.4,103.4,4,102.2,6.2,101,6.8,99,7.9,98.3,9,98.7,13,97.7,16.5,94.5,16,94,18.5,92,22,90,22,88,21.5,86.5,20,84,18,80.3,15.5,80,11,78,8.2,76.5,8.8,74.5,13.5,72.8,19,72.6,21.5,70,22.5,68.5,23.6,66.5,25.3,62,25.1,57.5,25.7,56.3,27.1,54,26.6,51.5,27.9,50,30,48,30,48.5,28,50,26.5,51.5,24.5,54,24.2,56,26.3,57,24,59.5,22.5,58,20.5,55.5,17.9,52,16.4,48.5,14,45,12.8,43.3,12.8,42.6,16.5,40,20.3,38.5,23.7,35,28,34.5,29.5,32.5,31,35,32.8,36,35.5,33,36.2,30,36.3,27,37,26.3,39.2,26.5,40.3,29,41.2,31,41.1,36,41.7,41.5,41.5,41.6,42.6,37.5,44.7,38.5,46.8,35,45.3,33,44.5,33.5,46,31,46.6,29.6,45.3,28.6,44,27.8,42.4,28,41,26,40.6,23,40,22.5,37,21.5,37.5,20,39.6,19.4,41.8,16,43.5,13.8,45.5,12.4,45.4,12.4,44.2,14,42.5,16,41.5,18.5,40.2,16.5,38.9,15.6,38,16,39.5,12.5,41.5,10.5,43,8.8,44.3,7,43.6,4,43.4,3,42,0.5,40.8,-0.3,39.4,0,38.7,-0.7,37.6,-2.2,36.7,-5,36.2,-6.3,36.8,-7.5,37.2,-9,37],
+    [47,44,49,46.7,53,46.5,53,45,51,44.5,52.8,41.5,54,40.5,54,37.3,50,37.5,49,38.5,49.4,40.2,47.5,42.8],
+    [-5.5,50,1.5,51,1.7,52.7,0,53.5,-1.5,55,-2,57.5,-4,58.6,-5.5,58.4,-6,56.5,-5,55,-3,54.5,-4.5,53.3,-5,51.6,-3,51.4], [-10,51.5,-6,52,-6,54,-7.5,55.3,-10,54.2],
+    [79.8,9.8,81.9,7.5,81,6,80,6.2],
+    [130,31,132,33.8,135,33.5,140,35,141,38,142,40,141.5,41.5,140,40.5,139.8,38,137,37,133,35.5,130,33.5], [140,41.5,141.5,45.4,145.5,43.5,143,42],
+    [120,18.5,122.3,18.5,122,14,124,12.5,126,9,126,6.5,124,6.5,122,7,123,10.5,121,13,120,15],
+    [109,1.5,111,2,113,3.2,115,5,117,7,119,5,118,1,117.5,-1,116,-4,110.5,-3,109,-1],
+    [95.3,5.5,98,4,100.5,1.5,104,-1,106,-3,106,-5.8,104.5,-5.9,101,-3,98.5,0,96,2.5],
+    [105.2,-6.8,108,-6.3,112,-6.8,114.5,-7.7,111,-8.3,106,-7.5], [119,-5.5,120.5,-1,121,1,125,1.5,122,-1,121,-4.5],
+    [131,-1,135,-3.5,138,-1.5,141,-2.6,145,-4.5,147.5,-6,150,-10.5,145,-8,143,-9,138,-8.3,137.5,-5,133,-4,132,-2.5],
+    [114,-22,113.5,-26,115,-34,118,-35,123,-34,126,-32.3,131,-31.5,135,-34.5,138,-35.5,140,-38,144,-38.5,146,-39,150,-37.5,151,-34,153.5,-28.5,153,-25,150.8,-22.5,146.5,-19,145.3,-15,143.5,-14,142.5,-10.7,141.5,-13,141.5,-16.5,139.5,-17.5,136,-15,136.8,-12.2,132,-11.3,130,-12.5,129,-15,126,-14,124,-16.5,122,-18,120,-19.8,117,-20.6],
+    [144.6,-40.8,148.3,-40.9,148,-43.2,146,-43.6], [172.7,-34.5,175,-36.5,178.5,-37.7,177,-39.5,175,-41.5,174.5,-39.8], [172.7,-40.5,174.3,-41.5,172.7,-43.5,171,-45.9,168,-46.6,166.5,-45.5,170.5,-42.5],
+    [-17,21,-16.5,24.5,-14.5,26.5,-13,27.8,-9.8,29.8,-9.5,32.5,-6.8,34,-5.9,35.8,-2,35.1,1,36.5,6,37,10,37.3,11,35.3,10,34,11,33.2,15.5,31.5,19.5,30.3,20,32,23,32.7,25,31.6,29,30.9,32.3,31.3,34.2,31.2,34.5,29.5,35,28,33.5,27.5,35.5,24,37,21,38.5,18,39.5,15.5,41.5,13.5,43.3,12.3,44.5,10.4,51,11.8,51,10.4,49,6,47.5,4,44,1.5,41.5,-1.5,40,-3.5,39,-7,39.5,-10,40.5,-11,40.5,-15,37,-18,35.3,-22,33,-25.5,32.5,-28.5,30,-31.3,27,-33.5,22,-34.3,18.5,-34.2,18,-31,15,-27,14.5,-22.5,12,-18,11.8,-14,13.5,-11,12.3,-6,11.8,-3,9,-0.5,9.5,1.5,9.5,4,8.5,4.5,6,4.3,4.5,6.3,1.5,6.1,-2,4.7,-4.5,5.2,-7.5,4.4,-11,6.8,-13.2,8.5,-15,10.9,-16.7,12.4,-17.3,14.7,-16.5,16.2,-16,19,-16.5,19.8],
+    [44,-25,47,-25,49.4,-15.5,50.3,-15.5,49,-12,44.5,-16,43.3,-22]
+  ];
+  function inside(lon, lat) {
+    var hit = false;
+    for (var p = 0; p < LAND.length; p++) {
+      var q = LAND[p], n = q.length;
+      for (var i = 0, j = n - 2; i < n; j = i, i += 2) {
+        var xi = q[i], yi = q[i + 1], xj = q[j], yj = q[j + 1];
+        if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) hit = !hit;
+      }
+    }
+    return hit;
+  }
+  /* cidades com «pings»: [latitude, longitude] */
+  var CITIES = [[38.72,-9.14],[41.15,-8.61],[40.42,-3.70],[48.86,2.35],[51.51,-0.13],[52.52,13.40],[41.90,12.50],[50.06,19.94],[54.69,25.28],[47.50,19.04],[36.75,3.06],[30.04,31.24],[41.72,44.79],[25.29,51.53],[24.71,46.68],[32.09,34.78],[33.68,73.05],[19.08,72.88],[13.08,80.27],[23.59,58.41],[9.03,38.74],[0.35,32.58],[-4.32,15.31],[-11.66,27.48],[-17.83,31.05],[6.52,3.38],[12.00,8.52],[4.05,9.77],[-6.79,39.21],[-26.20,28.05],[42.36,-71.06],[40.71,-74.01],[25.76,-80.19],[36.17,-115.14],[32.72,-117.16],[39.74,-104.99],[30.27,-97.74],[35.23,-80.84],[19.43,-99.13],[20.66,-103.35],[10.48,-66.90],[10.65,-71.64],[14.63,-90.51],[-0.18,-78.47],[-2.19,-79.89],[-3.12,-60.02],[-12.05,-77.04],[-15.79,-47.88],[-19.92,-43.94],[-23.55,-46.63],[-22.91,-43.17],[-25.26,-57.58],[-34.60,-58.38],[-33.45,-70.67],[35.68,139.69],[37.57,126.98],[39.90,116.41],[31.23,121.47],[22.32,114.17],[1.35,103.82],[-6.21,106.85],[14.60,120.98],[-33.87,151.21],[-37.81,144.96],[-36.85,174.76],[55.76,37.62],[59.33,18.07],[60.17,24.94],[53.35,-6.26],[45.50,-73.57],[43.65,-79.38],[49.28,-123.12]];
+  function label(lat, lon) { return Math.abs(lat).toFixed(2) + '°' + (lat >= 0 ? 'N' : 'S') + ' ' + Math.abs(lon).toFixed(2) + '°' + (lon >= 0 ? 'E' : 'W'); }
+
+  var map = document.getElementById('map'), mg = map.getContext('2d'), W = 0, H = 0, dots = [], pins = [], gap = 9, proj = null;
+  var pointer = { x: -1e4, y: -1e4, tx: -1e4, ty: -1e4, active: false };
+  function layout() {
+    W = innerWidth; H = innerHeight; map.width = W * DPR; map.height = H * DPR; mg.setTransform(DPR, 0, 0, DPR, 0, 0);
+    gap = W < 560 ? 7 : W < 1100 ? 8 : 9;
+    // equiretangular, recortado entre 72°N e 56°S, a cobrir o ecrã e centrado ligeiramente a sul
+    // largura inteira do mundo (como um mapa de parede); em ecrãs altos (telemóvel) cobre a altura e corta os lados
+    var lonSpan = 345, latTop = 80, latBottom = -58, scale = W / H > 1.25 ? W / lonSpan : Math.max(W / lonSpan, H * .82 / (latTop - latBottom));
+    var ox = (W - lonSpan * scale) / 2, oy = (H - (latTop - latBottom) * scale) / 2 + H * .015;
+    proj = function (lon, lat) { return [ox + (lon + 180) * scale, oy + (latTop - lat) * scale]; };
+    dots = [];
+    for (var y = gap / 2; y < H; y += gap) for (var x = gap / 2; x < W; x += gap) {
+      var lon = (x - ox) / scale - 180, lat = latTop - (y - oy) / scale;
+      if (lat < latBottom || lat > latTop || !inside(lon, lat)) continue;
+      dots.push([x, y, Math.random()]);
+    }
+    placePins(true);
+    dirty = true;
+  }
+  var cx = function () { return W / 2; }, cy = function () { return H / 2; };
+  function clearOfCentre(x, y) { var dx = (x - cx()) / Math.max(260, W * .2), dy = (y - cy()) / Math.max(250, H * .3); return dx * dx + dy * dy > 1; }
+  function placePins(reset) {
+    var want = W < 560 ? 6 : W < 1100 ? 14 : 22, pool = CITIES.slice().sort(function () { return Math.random() - .5; });
+    if (reset) pins = [];
+    for (var i = 0; i < pool.length && pins.length < want; i++) {
+      var c = pool[i], p = proj(c[1], c[0]);
+      if (p[0] < 70 || p[0] > W - 150 || p[1] < 30 || p[1] > H - 30 || !clearOfCentre(p[0], p[1])) continue;
+      if (pins.some(function (o) { return Math.abs(o.x - p[0]) < 120 && Math.abs(o.y - p[1]) < 26 || o.key === c.join(); })) continue;
+      pins.push({ key: c.join(), x: p[0], y: p[1], text: label(c[0], c[1]), born: performance.now() + (reset ? i * 140 : 0), life: 9000 + Math.random() * 9000, left: p[0] > W * .55 });
+    }
+  }
+  var dirty = true, landColor = v('--land'), chip = v('--chip'), chipInk = v('--chip-ink');
+  function drawMap(now) {
+    mg.clearRect(0, 0, W, H);
+    var r = gap * .2, px = pointer.x, py = pointer.y, R = Math.min(170, W * .14), R2 = R * R;
+    mg.fillStyle = landColor;
+    mg.beginPath();
+    for (var i = 0; i < dots.length; i++) {
+      var d = dots[i], x = d[0], y = d[1], s = r;
+      var dx = x - px, dy = y - py, q = dx * dx + dy * dy;
+      if (q < R2) { var k = 1 - Math.sqrt(q) / R, push = k * k * 18; var len = Math.sqrt(q) || 1; x += dx / len * push; y += dy / len * push; s = r * (1 + k * 1.2); }
+      mg.moveTo(x + s, y); mg.arc(x, y, s, 0, 6.2832);
+    }
+    mg.fill();
+    // pings: aparecem, pulsam e somem; quando um some, nasce outro noutro sítio
+    mg.font = '500 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'; mg.textBaseline = 'middle';
+    for (var j = pins.length - 1; j >= 0; j--) {
+      var p = pins[j], age = now - p.born;
+      if (age < 0) continue;
+      if (age > p.life + 900) { pins.splice(j, 1); continue; }
+      var a = Math.min(1, age / 700) * Math.min(1, Math.max(0, (p.life + 900 - age) / 900));
+      var pulse = (age % 2600) / 2600;
+      mg.globalAlpha = a * (1 - pulse) * .55; mg.fillStyle = mix(ACC, ACC, 0);
+      mg.beginPath(); mg.arc(p.x, p.y, 3 + pulse * 11, 0, 6.2832); mg.fill();
+      mg.globalAlpha = a; mg.beginPath(); mg.arc(p.x, p.y, 3.2, 0, 6.2832); mg.fill();
+      var w = mg.measureText(p.text).width + 12, tx = p.left ? p.x + 9 : p.x - 9 - w;
+      mg.fillStyle = chip; mg.beginPath(); if (mg.roundRect) mg.roundRect(tx, p.y - 9, w, 18, 9); else mg.rect(tx, p.y - 9, w, 18); mg.fill();
+      mg.fillStyle = chipInk; mg.fillText(p.text, tx + 6, p.y + .5);
+      mg.globalAlpha = 1;
+    }
+    if (pins.length < (W < 560 ? 6 : W < 1100 ? 14 : 22) * .8) placePins(false);
+  }
+
+  /* ---------------- logótipo em pontos: a forma vem do canal alfa da imagem (qualquer logótipo, automático) ---------------- */
+  var lc = document.getElementById('logo'), lg = lc.getContext('2d'), LS = 240, parts = [], ready = false, born = 0;
+  lc.width = LS * DPR; lc.height = LS * DPR; lg.setTransform(DPR, 0, 0, DPR, 0, 0);
+  function sample(draw) {
+    var off = document.createElement('canvas'), S = 240; off.width = off.height = S;
+    var g = off.getContext('2d', { willReadFrequently: true }); draw(g, S);
+    var data = g.getImageData(0, 0, S, S).data, step = 6.2, out = [], minX = S, maxX = 0, minY = S, maxY = 0;
+    for (var y = step / 2; y < S; y += step) for (var x = step / 2; x < S; x += step) {
+      var a = data[((y | 0) * S + (x | 0)) * 4 + 3];
+      if (a > 110) { out.push([x, y]); if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    }
+    // centra a forma (logótipos com margens desiguais)
+    var sx = (S - (minX + maxX)) / 2, sy = (S - (minY + maxY)) / 2;
+    return out.map(function (p) { return [p[0] + sx, p[1] + sy]; });
+  }
+  function fromText() {
+    return sample(function (g, S) { g.fillStyle = '#000'; g.font = '800 ' + (S * .72) + 'px ui-sans-serif, system-ui, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((NAME || host || 'X').trim().charAt(0).toUpperCase(), S / 2, S / 2 + S * .04); });
+  }
+  function build(points) {
+    if (points.length < 12) points = fromText();
+    parts = points.map(function (p) {
+      var ang = Math.random() * 6.2832, dist = 140 + Math.random() * 160;
+      return { hx: p[0], hy: p[1], x: LS / 2 + Math.cos(ang) * dist, y: LS / 2 + Math.sin(ang) * dist, vx: 0, vy: 0, delay: Math.random() * 380 };
+    });
+    ready = true; born = performance.now();
+  }
+  if (LOGO) {
+    var img = new Image();
+    img.onload = function () {
+      build(sample(function (g, S) {
+        var pad = S * .06, box = S - pad * 2, k = Math.min(box / (img.naturalWidth || box), box / (img.naturalHeight || box));
+        var w = (img.naturalWidth || box) * k, h = (img.naturalHeight || box) * k; g.drawImage(img, (S - w) / 2, (S - h) / 2, w, h);
+      }));
+    };
+    img.onerror = function () { build(fromText()); };
+    img.src = LOGO;
+  } else build(fromText());
+
+  var lp = { x: -1e4, y: -1e4 };
+  lc.addEventListener('pointermove', function (e) { var r = lc.getBoundingClientRect(); lp.x = (e.clientX - r.left) * LS / r.width; lp.y = (e.clientY - r.top) * LS / r.height; });
+  lc.addEventListener('pointerleave', function () { lp.x = lp.y = -1e4; });
+  function drawLogo(now) {
+    lg.clearRect(0, 0, LS, LS);
+    if (!ready) return;
+    var t = (now - born) / 1000, wave = (t * .42) % 1.9 - .45;      // faixa diagonal que atravessa o logótipo
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (now - born > p.delay || still) {
+        var tx = p.hx, ty = p.hy;
+        var band = (p.hx / LS + p.hy / LS) / 2 - wave, inBand = Math.max(0, 1 - Math.abs(band) / .16);
+        if (!still) ty += Math.sin(t * 3 + p.hx * .06) * 2.4 * inBand;
+        var dx = p.x - lp.x, dy = p.y - lp.y, q = dx * dx + dy * dy;
+        if (q < 1600) { var f = (1600 - q) / 1600 * 3.2, l = Math.sqrt(q) || 1; p.vx += dx / l * f; p.vy += dy / l * f; }
+        p.vx = (p.vx + (tx - p.x) * .075) * .78; p.vy = (p.vy + (ty - p.y) * .075) * .78;
+        if (still) { p.x = tx; p.y = ty; } else { p.x += p.vx; p.y += p.vy; }
+        p.glow = inBand;
+      }
+      var k = p.glow || 0;
+      lg.fillStyle = k > .02 ? mix(DOT, k > .5 ? ACC2 : ACC, Math.min(1, k * 1.4)) : 'rgb(' + DOT.join(',') + ')';
+      lg.beginPath(); lg.arc(p.x, p.y, 2.05 + k * .5, 0, 6.2832); lg.fill();
+    }
+  }
+
+  /* ---------------- ciclo de animação ---------------- */
+  addEventListener('pointermove', function (e) { pointer.tx = e.clientX; pointer.ty = e.clientY; pointer.active = true; });
+  addEventListener('pointerleave', function () { pointer.tx = pointer.ty = -1e4; });
+  document.addEventListener('mouseleave', function () { pointer.tx = pointer.ty = -1e4; });
+  var resizeTimer = 0; addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(layout, 120); });
+  layout(); requestAnimationFrame(function () { map.classList.add('on'); });
+  var running = false;
+  function frame(now) {
+    pointer.x += (pointer.tx - pointer.x) * .18; pointer.y += (pointer.ty - pointer.y) * .18;
+    if (pointer.tx < -1e3) { pointer.x = pointer.tx; pointer.y = pointer.ty; }
+    drawMap(now); drawLogo(now);
+    if (!still && !document.hidden) requestAnimationFrame(frame); else running = false;
+  }
+  function start() { if (!running) { running = true; requestAnimationFrame(frame); } }
+  start();
+  if (still) setTimeout(function () { running = false; start(); }, 400);      // sem animação: desenha de novo quando o logótipo carregar
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !still) start(); });
+
+  /* ---------------- site desligado: verifica sozinho e recarrega quando o site voltar ---------------- */
+  if (MODE === 'offline') {
+    var wait = 60, left = wait, info = document.getElementById('retry');
+    var tick = function () { info.textContent = t.next.replace('{s}', left); };
+    var check = function () {
+      info.textContent = t.checking;
+      if (PREVIEW) { setTimeout(function () { left = wait; tick(); }, 700); return; }
+      fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+        if (r.status !== 503 || !r.headers.get('x-xdc-offline')) location.reload(); else { left = wait; tick(); }
+      }).catch(function () { left = wait; tick(); });
+    };
+    setInterval(function () { if (--left <= 0) { left = wait; check(); } else tick(); }, 1000); tick();
+  }
+})();
+</script>
+</body>
+</html>

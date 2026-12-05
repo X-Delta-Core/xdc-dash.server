@@ -345,11 +345,15 @@ def _safe_name(value):
     return re.sub(r'[^A-Za-z0-9_.-]+', '_', value)[:80]
 
 
+VIRTUAL_SCHEMAS = {'information_schema', 'performance_schema'}
+
+
 def dump_databases(folder, log):
     """Nomes estáveis e SQL sem compressão (o restic só guarda as linhas que mudaram). Vários dumps ao mesmo tempo."""
     folder.mkdir(parents=True, exist_ok=True)
     listed = system.databases() if system.LINUX else []
-    rows = [d for d in listed if backups.NAME.fullmatch(d.get('name', ''))]
+    # information_schema e performance_schema são vistas do próprio motor (não têm dados para guardar nem se conseguem repor)
+    rows = [d for d in listed if backups.NAME.fullmatch(d.get('name', '')) and d.get('name') not in VIRTUAL_SCHEMAS]
     # um motor que não respondeu não pode passar por «0 bases copiadas»: a cópia tem de terminar com erro
     unreachable = [f"{d['engine']}{' (' + str(d['instance']) + ')' if d.get('instance') else ''}" for d in listed if d.get('error')]
     for d in listed:

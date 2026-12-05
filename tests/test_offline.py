@@ -1,0 +1,76 @@
+"""Sites desligados e página «Em breve»: virtual host, página com a marca e monitorização."""
+import unittest
+from unittest import mock
+
+from server import deploy, offline, ops
+
+BRAND = {'name': 'Loja <Teste>', 'logo': None, 'secondary': False, 'wordmark': None, 'joined': False, 'icon': 'data:image/svg+xml;base64,AAAA',
+         'favicon': None, 'accent': '#c9a45c', 'accent2': '#ddc293'}
+VHOST = 'server {\n    listen 80;\n    server_name a.test;\n}\nserver {\n    listen 443 ssl; # managed by Certbot\n}\n'
+
+
+class ApplyTests(unittest.TestCase):
+    def test_offline_includes_every_server_block_once(self):
+        site = {'id': 'loja', 'offline': True}
+        once = offline.apply(VHOST, site)
+        self.assertEqual(once.count('include /etc/nginx/xdc-offline/loja.conf;'), 2)
+        self.assertEqual(offline.apply(once, site), once)          # idempotente
+
+    def test_online_removes_the_include(self):
+        text = offline.apply(VHOST, {'id': 'loja', 'offline': True})
+        self.assertEqual(offline.apply(text, {'id': 'loja', 'offline': False}), VHOST)
+
+    def test_snippet_returns_503_but_keeps_well_known(self):
+        text = offline.snippet({'id': 'loja'})
+        self.assertIn('return 503;', text)
+        self.assertIn('\\.well-known/', text)
+        self.assertIn('X-XDC-Offline 1', text)
+        self.assertIn('root /var/lib/xdc-offline/loja;', text)
+
+    def test_nginx_text_of_an_offline_site_has_the_include(self):
+        site = {'id': 'loja', 'runtime': 'static', 'public_dir': '.', 'build': 'none', 'domain': 'loja.test', 'access': 'domain', 'offline': True}
+        with mock.patch('server.tunnel.covers', return_value=False):
+            text = deploy.nginx_text(site)
+        self.assertIn('include /etc/nginx/xdc-offline/loja.conf;', text)
+
+    def test_routes_to_an_offline_project_answer_503(self):
+        target = {'id': 'api', 'deployed_at': 1, 'offline': True, 'runtime': 'node', 'port': 4100}
+        self.assertIsNone(deploy.route_port(target))
+
+
+class PageTests(unittest.TestCase):
+    def test_offline_page_escapes_brand_and_message(self):
+        html = offline.page({'id': 'x', 'offline_message': '<b>já volto</b>'}, b=BRAND)
+        self.assertIn('data-mode="offline"', html)
+        self.assertIn('&lt;b&gt;já volto&lt;/b&gt;', html)
+        self.assertIn('Loja &lt;Teste&gt;', html)
+        self.assertNotIn('__', html.replace('__xdc', ''))           # nenhum marcador por substituir
+
+    def test_soon_page_has_no_message_and_uses_the_mark(self):
+        html = offline.page({'id': 'x', 'offline_message': 'oculto'}, b=BRAND, mode='soon')
+        self.assertIn('data-mode="soon"', html)
+        self.assertNotIn('oculto', html)
+        self.assertIn("LOGO = 'data:image/svg+xml;base64,AAAA'", html)
+
+    def test_secondary_logo_wins_over_the_mark(self):
+        html = offline.page(b={**BRAND, 'logo': 'data:image/png;base64,BBBB', 'secondary': True})
+        self.assertIn("LOGO = 'data:image/png;base64,BBBB'", html)
+
+
+class MonitorTests(unittest.TestCase):
+    def test_a_site_switched_off_in_the_panel_is_not_down(self):
+        response = mock.Mock(status_code=503, headers={'x-xdc-offline': '1'})
+        with mock.patch.object(ops, 'probe_client', return_value=mock.Mock(get=mock.Mock(return_value=response))):
+            ok, _, detail = ops.check_monitor({'kind': 'http', 'target': 'https://loja.test'})
+        self.assertTrue(ok)
+        self.assertIn('Desligado', detail)
+
+    def test_a_real_503_is_still_down(self):
+        response = mock.Mock(status_code=503, headers={})
+        with mock.patch.object(ops, 'probe_client', return_value=mock.Mock(get=mock.Mock(return_value=response))):
+            ok, _, _ = ops.check_monitor({'kind': 'http', 'target': 'https://loja.test'})
+        self.assertFalse(ok)
+
+
+if __name__ == '__main__':
+    unittest.main()

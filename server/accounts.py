@@ -280,7 +280,9 @@ def twofa_setup(request: Request):
         raise HTTPException(409, 'O 2FA já está ativo. Desativa-o primeiro para gerar um novo segredo.')
     secret = new_secret()
     store.execute('UPDATE users SET totp_secret=?, totp_enabled=0 WHERE id=?', (vault.seal(secret), user['id']))
-    return {'secret': secret, 'uri': otpauth_uri(user['username'], secret)}
+    from . import qr
+    uri = otpauth_uri(user['username'], secret)
+    return {'secret': secret, 'uri': uri, 'qr': qr.data_uri(uri)}   # o QR é gerado aqui: o segredo nunca sai para serviços externos
 
 
 class CodeIn(BaseModel):
