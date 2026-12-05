@@ -48,7 +48,7 @@ const Staging = {
       + (!d.release_problem ? H.btn('Publicar como pré-visualização', 'staging-release', 'eye', 'sm', `data-id="${esc(s.id)}"`) : '');
     const env = d.env.length ? `Variáveis só da pré-visualização: ${d.env.map(k => `<code>${esc(k)}</code>`).join(' ')}.` : '<strong>A pré-visualização usa o mesmo <code>shared/.env</code> da produção</strong> (a mesma base de dados). Nenhuma migração corre sozinha; para outra base de dados define variáveis só da pré-visualização.';
     const body = d.items.length ? d.items.map(i => Staging.row(i)).join('') : `<p class="muted">${s.access === 'preview' ? 'Este projeto ainda não tem domínio: cria um link temporário para o abrir e partilhar.' : 'Nenhuma pré-visualização aberta.'}</p>`;
-    return `<section class="panel"><div class="panel-head"><div><h2>Links de pré-visualização</h2><p>Endereços temporários ${where}, fora dos motores de busca, com prazo e proteção opcional.</p></div><div class="row">${buttons}</div></div>`
+    return `<section class="panel"><div class="panel-head"><div><h2>Links de pré-visualização</h2><p>Endereços temporários ${where}, fora dos motores de busca, com prazo e proteção opcional.</p></div><div class="row head-actions">${buttons}</div></div>`
       + `<div class="panel-body stack">${body}${releases.length || !d.release_problem ? `<div class="row wrap"><small class="muted grow2">${env}</small>${H.btn('Variáveis da pré-visualização', 'staging-env', 'key', 'tiny', `data-id="${esc(s.id)}"`)}</div>` : ''}${d.release_problem ? `<small class="muted">${esc(d.release_problem)}</small>` : ''}</div></section>`;
   },
 

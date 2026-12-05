@@ -15,7 +15,7 @@ import shutil
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
@@ -235,7 +235,7 @@ class OfflineIn(BaseModel):
 
 
 @router.post('/sites/{site_id}/offline')
-def site_offline(site_id: str, data: OfflineIn):
+def site_offline(site_id: str, data: OfflineIn, request: Request):
     site = store.site(site_id)
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
@@ -255,7 +255,10 @@ def site_offline(site_id: str, data: OfflineIn):
             prepare(site)
         store.audit('site.offline.message', site_id)
         return {'ok': True, 'site': site}
-    return _core().enqueue(f'site.{site_id}.offline', lambda log: switch(site_id, data.offline, data.message, log), unique=True)
+    from . import deployhistory
+    core = _core()
+    return deployhistory.queue(core.enqueue, f'site.{site_id}.offline', site_id, 'offline' if data.offline else 'online',
+                               lambda log: switch(site_id, data.offline, data.message, log), core._actor(request), unique=True)
 
 
 @router.get('/sites/{site_id}/offline/preview')

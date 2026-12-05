@@ -108,6 +108,21 @@ Project `Loja` has the following vulnerable packages
         self.assertEqual(siteaudit.dotnet_counts(text), {'critical': 0, 'high': 1, 'moderate': 1, 'low': 0})
         self.assertEqual(siteaudit.dotnet_counts("The given project `Loja` has no vulnerable packages given the current sources."), {'critical': 0, 'high': 0, 'moderate': 0, 'low': 0})
 
+    def test_dependency_checks_for_dotnet_and_composer(self):
+        from pathlib import Path
+        release = Path('/srv/x/release')
+        def find(root, pattern, depth=3):
+            return [release / 'Loja.csproj'] if pattern == '*.csproj' else [release / 'composer.lock'] if pattern == 'composer.lock' else []
+        def as_site(site, args, cwd, timeout=60):
+            return '   > System.Text.Json   8.0.0   8.0.0   High   https://x' if args[0] == 'dotnet' else json.dumps({'advisories': {}})
+        with mock.patch.object(siteaudit.system, 'LINUX', True), mock.patch.object(siteaudit, '_release', return_value=release), \
+                mock.patch.object(siteaudit, '_find', find), mock.patch.object(siteaudit, '_as_site', as_site), \
+                mock.patch.object(siteaudit.shutil, 'which', return_value='/usr/bin/x'):
+            items = {i['id']: i for i in siteaudit.dependency_checks({'id': 'loja'})}
+        self.assertEqual(items['deps-dotnet']['status'], 'bad')
+        self.assertEqual(items['deps-dotnet']['title'], 'Pacotes NuGet (.NET)')
+        self.assertEqual(items['deps-composer']['status'], 'ok')
+
     def test_composer_audit_json(self):
         out = json.dumps({'advisories': {'guzzlehttp/guzzle': [{'severity': 'medium'}, {'severity': 'critical'}]}, 'abandoned': {}})
         self.assertEqual(siteaudit.composer_counts(out), {'critical': 1, 'high': 0, 'moderate': 1, 'low': 0})

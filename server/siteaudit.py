@@ -366,7 +366,7 @@ def dependency_checks(site):
                 text = _as_site(site, ['dotnet', 'list', str(project), 'package', '--vulnerable', '--include-transitive'], project.parent, timeout=180)
                 for k, v in dotnet_counts(text).items():
                     counts[k] = counts.get(k, 0) + v
-            out.append(_severity_item('deps-dotnet', 'Dependências', 'Pacotes NuGet (.NET)', counts, 'dotnet list package --vulnerable',
+            out.append(_severity_item('deps-dotnet', 'Pacotes NuGet (.NET)', counts, 'dotnet list package --vulnerable',
                                       'Atualiza as versões no .csproj (`dotnet add package <nome>`) e publica de novo.'))
         else:
             out.append(item('deps-dotnet', 'Dependências', 'Pacotes NuGet (.NET)', 'na', 'Indisponível: o SDK .NET não está instalado no servidor.'))
@@ -375,7 +375,7 @@ def dependency_checks(site):
         if shutil.which('composer'):
             try:
                 counts = composer_counts(_as_site(site, ['composer', 'audit', '--format=json', '--locked', '--no-interaction'], composer[0].parent))
-                out.append(_severity_item('deps-composer', 'Dependências', 'Pacotes PHP (Composer)', counts, 'composer audit', 'Atualiza os pacotes afetados (`composer update <pacote>`) e publica de novo.'))
+                out.append(_severity_item('deps-composer', 'Pacotes PHP (Composer)', counts, 'composer audit', 'Atualiza os pacotes afetados (`composer update <pacote>`) e publica de novo.'))
             except ValueError as exc:
                 out.append(item('deps-composer', 'Dependências', 'Pacotes PHP (Composer)', 'na', f'Indisponível: {str(exc)[:120]}'))
         else:

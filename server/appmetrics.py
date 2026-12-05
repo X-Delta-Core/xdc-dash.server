@@ -35,7 +35,9 @@ RANGES = {'1h': (3600, 60, 60), '24h': (86400, 60, 300), '7d': (7 * 86400, 900, 
 READ_LIMIT = 8_000_000          # por ficheiro e por minuto: um pico de tráfego nunca prende a recolha
 SAMPLE_LIMIT = 20_000           # tempos de resposta guardados por minuto para o p95
 # combined + "$host" "$http_cf_ipcountry" + $request_time "$upstream_response_time" (os dois grupos finais são opcionais)
-LINE = re.compile(r'^\S+ \S+ \S+ \[[^\]]+\] "[^"]*" (\d{3}) \S+ "[^"]*" "[^"]*"(?: "[^"]*" "[^"]*"(?: (\d+(?:\.\d+)?|-) "[^"]*")?)?')
+LINE = re.compile(r'^\S+ \S+ \S+ \[[^\]]+\] "([^"]*)" (\d{3}) \S+ "[^"]*" "[^"]*"(?: "[^"]*" "[^"]*"(?: (\d+(?:\.\d+)?|-) "[^"]*")?)?')
+# ligações que ficam abertas de propósito (long polling, WebSocket, eventos) contam como pedidos, mas não no tempo de resposta
+HELD_OPEN = re.compile(r'[?&](?:wait|longpoll|long_poll|stream)=|/(?:events|sse|ws)(?:\?|\s)|/socket\.io/', re.I)
 # formato que as versões anteriores escreviam: atualiza-se sozinho para o que acrescenta o tempo de resposta
 OLD_LOG_FORMAT_TEXT = ('# Managed by XDC Control: registo de acesso com o domínio e o país (CF-IPCountry) para as Análises de cada site.\n'
                        "log_format xdc_combined '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent "
@@ -111,13 +113,42 @@ def prune_orphans():
 
 
 # ---------------------------------------------------------------- leitura dos registos do Nginx
-def parse_line(line):
-    """(código, tempo de resposta em segundos ou None) de uma linha do registo de acesso, ou None se não for uma linha de acesso."""
+def parse_request(line):
+    """(caminho pedido sem query, código, tempo de resposta em segundos ou None) de uma linha do registo de acesso, ou None."""
     m = LINE.match(line)
     if not m:
         return None
-    rt = m[2]
-    return int(m[1]), (float(rt) if rt and rt != '-' else None)
+    status, rt = int(m[2]), m[3]
+    if status == 101 or HELD_OPEN.search(m[1]):
+        rt = None
+    parts = m[1].split(' ')
+    path = parts[1].split('?', 1)[0] if len(parts) > 1 else ''
+    return path, status, (float(rt) if rt and rt != '-' else None)
+
+
+def parse_line(line):
+    """(código, tempo de resposta em segundos ou None) de uma linha do registo de acesso, ou None se não for uma linha de acesso."""
+    parsed = parse_request(line)
+    return parsed[1:] if parsed else None
+
+
+def route_table(sites):
+    """{site: [(prefixo, projeto que o serve)]} dos «Caminhos», do prefixo mais comprido para o mais curto (como o Nginx escolhe)."""
+    known = {s['id'] for s in sites}
+    table = {}
+    for site in sites:
+        routes = [(r['path'], r['site']) for r in site.get('routes') or [] if r.get('site') in known and r.get('path')]
+        if routes:
+            table[site['id']] = sorted(routes, key=lambda r: len(r[0]), reverse=True)
+    return table
+
+
+def served_by(routes, path):
+    """O projeto que respondeu a `path` segundo os caminhos do site (None = o próprio site)."""
+    for prefix, target in routes or ():
+        if path == prefix or path.startswith(prefix + '/'):
+            return target
+    return None
 
 
 def percentile(values, q):
@@ -287,6 +318,30 @@ class Collector:
         if missing:
             readings.update(_systemctl_units(missing))
         docker = docker_usage() if any(s.get('runtime') == 'docker' and not s.get('offline') for s in sites) else {}
+        # pedidos lidos dos registos de cada site; um caminho servido por outro projeto (Caminhos, p.ex. /api/tim → a API só
+        # interna) conta para esse projeto, que não tem registo próprio
+        traffic, logged, routes = {}, set(), route_table(sites)
+        for site in sites:
+            try:
+                paths = features.access_logs(site['id'])
+            except Exception:
+                paths = []
+            self.logs[site['id']] = paths
+            if not any(Path(x).exists() for x in paths):
+                continue
+            logged.add(site['id'])
+            logged.update(target for _, target in routes.get(site['id'], ()))
+            for path in paths:
+                for line in self.tail.lines(path):
+                    parsed = parse_request(line)
+                    if not parsed:
+                        continue
+                    owner = served_by(routes.get(site['id']), parsed[0]) or site['id']
+                    codes, times = traffic.setdefault(owner, ([0, 0], []))
+                    codes[0] += 1
+                    codes[1] += parsed[1] >= 500
+                    if parsed[2] is not None and len(times) < SAMPLE_LIMIT:
+                        times.append(parsed[2])
         for site in sites:
             p = dict.fromkeys(COLUMNS)
             units = owned.get(site['id'], [])
@@ -310,26 +365,10 @@ class Collector:
             elif site.get('runtime') == 'docker' and f"xdc-{site['id']}" in docker:
                 d = docker[f"xdc-{site['id']}"]
                 p.update(cpu=round(d['cpu'], 2), mem=d['mem'], tasks=d['tasks'])
-            try:
-                paths = features.access_logs(site['id'])
-            except Exception:
-                paths = []
-            self.logs[site['id']] = paths
-            codes = times = None
-            for path in paths:
-                for line in self.tail.lines(path):
-                    parsed = parse_line(line)
-                    if not parsed:
-                        continue
-                    codes = codes or [0, 0]
-                    times = times if times is not None else []
-                    codes[0] += 1
-                    codes[1] += parsed[0] >= 500
-                    if parsed[1] is not None and len(times) < SAMPLE_LIMIT:
-                        times.append(parsed[1])
-            if elapsed and any(Path(x).exists() for x in paths):
+            if elapsed and site['id'] in logged:
+                codes, times = traffic.get(site['id'], ([0, 0], []))
                 scale = 60 / max(1.0, elapsed)
-                p.update(req=round((codes or [0, 0])[0] * scale, 2), err=round((codes or [0, 0])[1] * scale, 2))
+                p.update(req=round(codes[0] * scale, 2), err=round(codes[1] * scale, 2))
                 if times:
                     p.update(rt=round(sum(times) / len(times) * 1000, 1), p95=round(percentile(times, .95) * 1000, 1))
             points[site['id']] = p

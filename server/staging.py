@@ -33,7 +33,7 @@ import shutil
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import deploy, envfile, nginx, stack, store, system
@@ -840,7 +840,7 @@ def release_create(site_id: str, data: CreateIn):
 
 
 @router.post('/staging/{slug}/promote')
-def promote_request(slug: str):
+def promote_request(slug: str, request: Request):
     rec = record(slug)
     if not rec:
         raise HTTPException(404, 'Pré-visualização não encontrada.')
@@ -851,7 +851,8 @@ def promote_request(slug: str):
     if core.running_job(f"site.{rec['site']}.deploy"):
         raise HTTPException(409, 'Há uma publicação em curso para este site. Espera que termine.')
     store.audit('staging.promote', f"{rec['site']} · {rec.get('host')}")
-    return core.enqueue(f"site.{rec['site']}.promote", lambda log: promote(slug, log), unique=True)
+    from . import deployhistory
+    return deployhistory.queue(core.enqueue, f"site.{rec['site']}.promote", rec['site'], 'promote', lambda log: promote(slug, log), core._actor(request), unique=True)
 
 
 @router.delete('/staging/{slug}')
