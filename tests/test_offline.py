@@ -57,6 +57,33 @@ class PageTests(unittest.TestCase):
         self.assertIn("LOGO = 'data:image/png;base64,BBBB'", html)
 
 
+class LiveBrandTests(unittest.TestCase):
+    def test_page_knows_its_brand_version_and_nginx_serves_the_json(self):
+        html = offline.page({'id': 'x'}, b=BRAND)
+        self.assertIn(f"BRAND_V = '{offline.payload(BRAND)['v']}'", html)
+        text = offline.snippet({'id': 'loja'})
+        self.assertIn('location = /__xdc_brand.json', text)
+        self.assertIn('if ($uri = /__xdc_brand.json) { set $xdc_offline 0; }', text)
+        self.assertIn('__xdc_brand.json', deploy.DEFAULT_VHOST_TEXT)
+        self.assertIn('X-XDC-Soon 1', deploy.DEFAULT_VHOST_TEXT)
+
+    def test_version_changes_with_colour_or_logo(self):
+        a = offline.payload(BRAND)['v']
+        self.assertNotEqual(a, offline.payload({**BRAND, 'accent': '#0ea5e9'})['v'])
+        self.assertNotEqual(a, offline.payload({**BRAND, 'icon': 'data:image/png;base64,CCCC'})['v'])
+        self.assertEqual(a, offline.payload(dict(BRAND))['v'])
+
+    def test_writes_are_atomic(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'page.html'
+            target.write_text('antiga')
+            offline._write(target, 'nova')
+            self.assertEqual(target.read_text(encoding='utf-8'), 'nova')
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ['page.html'])       # sem temporários esquecidos
+
+
 class PageColorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

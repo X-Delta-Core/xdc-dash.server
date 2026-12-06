@@ -92,7 +92,7 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
     <div class="mark" id="mark"><canvas id="logo" role="img" aria-label="__NAME__"></canvas></div>
     <div class="titles">
       <span class="badge fade d1" id="badge" hidden><span class="led" aria-hidden="true"></span><span id="badge-text"></span></span>
-      <h1 class="fade d1" id="status">Em breve</h1>
+      <h1 class="fade d1" id="status">Em preparação</h1>
       <p class="msg fade d2" id="msg">__MESSAGE__</p>
       <p class="domain fade d3" id="domain"></p>
       <p class="sr" id="retry" aria-live="polite"></p>
@@ -103,18 +103,23 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
 <script>
 (function () {
   'use strict';
-  var MODE = document.body.getAttribute('data-mode') === 'offline' ? 'offline' : 'soon', PREVIEW = __PREVIEW__, LOGO = '__LOGO_SRC__', NAME = '__NAME_JS__';
+  var MODE = document.body.getAttribute('data-mode') === 'offline' ? 'offline' : 'soon', PREVIEW = __PREVIEW__, LOGO = '__LOGO_SRC__', NAME = '__NAME_JS__', BRAND_V = '__BRAND_V__';
   var T = {
-    pt: { soon: 'Em breve', offline: 'Site offline', badge: 'Temporariamente indisponível', next: 'Nova verificação em {s} s', checking: 'A verificar…', now: 'Verificar agora',
-          back: 'Estamos de volta', reloading: 'A recarregar…', msg: 'Estamos a fazer melhorias. Esta página atualiza-se sozinha quando o site voltar.', soonMsg: 'Estamos a preparar algo novo.', building: 'Em construção' },
-    br: { soon: 'Em breve', offline: 'Site fora do ar', badge: 'Temporariamente indisponível', next: 'Nova verificação em {s} s', checking: 'Verificando…', now: 'Verificar agora',
-          back: 'Estamos de volta', reloading: 'Recarregando…', msg: 'Estamos fazendo melhorias. Esta página se atualiza sozinha quando o site voltar.', soonMsg: 'Estamos preparando algo novo.', building: 'Em construção' },
-    en: { soon: 'Coming soon', offline: 'Site offline', badge: 'Temporarily unavailable', next: 'Checking again in {s} s', checking: 'Checking…', now: 'Check now',
-          back: 'We are back', reloading: 'Reloading…', msg: 'We are making improvements. This page refreshes by itself when the site is back.', soonMsg: 'Something new is on its way.', building: 'Under construction' },
-    es: { soon: 'Próximamente', offline: 'Sitio fuera de línea', badge: 'No disponible temporalmente', next: 'Nueva comprobación en {s} s', checking: 'Comprobando…', now: 'Comprobar ahora',
-          back: 'Hemos vuelto', reloading: 'Recargando…', msg: 'Estamos haciendo mejoras. Esta página se actualiza sola cuando el sitio vuelva.', soonMsg: 'Estamos preparando algo nuevo.', building: 'En construcción' },
-    fr: { soon: 'Bientôt', offline: 'Site hors ligne', badge: 'Temporairement indisponible', next: 'Nouvelle vérification dans {s} s', checking: 'Vérification…', now: 'Vérifier',
-          back: 'Nous sommes de retour', reloading: 'Rechargement…', msg: 'Nous faisons des améliorations. Cette page se recharge toute seule au retour du site.', soonMsg: 'Quelque chose de nouveau arrive.', building: 'En construction' }
+    pt: { soon: 'Site em preparação', offline: 'Site offline', badge: 'Temporariamente indisponível', soonBadge: 'Projeto em desenvolvimento',
+          back: 'Estamos de volta', reloading: 'A recarregar…', msg: 'Estamos a fazer melhorias. Esta página atualiza-se sozinha quando o site voltar.',
+          soonMsg: 'Este site está a ser preparado. Esta página abre-o sozinha assim que estiver publicado.', building: 'Em desenvolvimento', credit: 'Desenvolvido por' },
+    br: { soon: 'Site em preparação', offline: 'Site fora do ar', badge: 'Temporariamente indisponível', soonBadge: 'Projeto em desenvolvimento',
+          back: 'Estamos de volta', reloading: 'Recarregando…', msg: 'Estamos fazendo melhorias. Esta página se atualiza sozinha quando o site voltar.',
+          soonMsg: 'Este site está sendo preparado. Esta página abre ele sozinha assim que for publicado.', building: 'Em desenvolvimento', credit: 'Desenvolvido por' },
+    en: { soon: 'Site in preparation', offline: 'Site offline', badge: 'Temporarily unavailable', soonBadge: 'Project in development',
+          back: 'We are back', reloading: 'Reloading…', msg: 'We are making improvements. This page refreshes by itself when the site is back.',
+          soonMsg: 'This site is being prepared. This page opens it by itself as soon as it is published.', building: 'In development', credit: 'Built by' },
+    es: { soon: 'Sitio en preparación', offline: 'Sitio fuera de línea', badge: 'No disponible temporalmente', soonBadge: 'Proyecto en desarrollo',
+          back: 'Hemos vuelto', reloading: 'Recargando…', msg: 'Estamos haciendo mejoras. Esta página se actualiza sola cuando el sitio vuelva.',
+          soonMsg: 'Este sitio se está preparando. Esta página lo abre sola en cuanto se publique.', building: 'En desarrollo', credit: 'Desarrollado por' },
+    fr: { soon: 'Site en préparation', offline: 'Site hors ligne', badge: 'Temporairement indisponible', soonBadge: 'Projet en développement',
+          back: 'Nous sommes de retour', reloading: 'Rechargement…', msg: 'Nous faisons des améliorations. Cette page se recharge toute seule au retour du site.',
+          soonMsg: 'Ce site est en préparation. Cette page l’ouvrira toute seule dès sa publication.', building: 'En développement', credit: 'Conçu par' }
   };
   function $(id) { return document.getElementById(id); }
   var nav = (navigator.language || 'pt').toLowerCase(), lang = nav === 'pt-br' ? 'br' : nav.slice(0, 2), t = T[lang] || T.en;
@@ -126,8 +131,8 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
   if (!msg.textContent.trim()) msg.textContent = MODE === 'offline' ? t.msg : t.soonMsg;
   document.title = status.textContent + (realHost ? ' · ' + host : NAME ? ' · ' + NAME : '');
   $('code').textContent = MODE === 'offline' ? 'HTTP 503' : t.building;
-  if (MODE === 'offline') { $('badge').hidden = false; $('badge-text').textContent = t.badge; }
-  $('credit-by').textContent = { pt: 'Desenvolvido por', br: 'Desenvolvido por', en: 'Built by', es: 'Desarrollado por', fr: 'Conçu par' }[lang] || 'Built by';
+  $('badge').hidden = false; $('badge-text').textContent = MODE === 'offline' ? t.badge : t.soonBadge;
+  $('credit-by').textContent = t.credit;
   var clock = $('clock');
   function tickClock() { var d = new Date(); clock.textContent = d.toLocaleTimeString(nav, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); clock.dateTime = d.toISOString(); }
   tickClock(); setInterval(tickClock, 1000);
@@ -470,17 +475,23 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
     if (still) start();
   }
   palette();
-  if (LOGO) {
+  function loadLogo(src) {
+    if (!src) { build(fromText()); return; }
     var img = new Image();
     img.onload = function () {
-      build(sample(function (g, S) {
-        var pad = S * .07, bw = S - pad * 2, nw = img.naturalWidth || bw, nh = img.naturalHeight || bw, k = Math.min(bw / nw, bw / nh), w = nw * k, h = nh * k;
-        var x0 = (S - w) / 2, y0 = (S - h) / 2; g.drawImage(img, x0, y0, w, h); return [x0, y0, x0 + w, y0 + h];
-      }));
+      var pts = null;
+      try {
+        pts = sample(function (g, S) {
+          var pad = S * .07, bw = S - pad * 2, nw = img.naturalWidth || bw, nh = img.naturalHeight || bw, k = Math.min(bw / nw, bw / nh), w = nw * k, h = nh * k;
+          var x0 = (S - w) / 2, y0 = (S - h) / 2; g.drawImage(img, x0, y0, w, h); return [x0, y0, x0 + w, y0 + h];
+        });
+      } catch (e) { pts = null; }                    // imagem que o canvas não consegue ler: fica a inicial do nome
+      build(pts);
     };
     img.onerror = function () { build(fromText()); };
-    img.src = LOGO;
-  } else build(fromText());
+    img.src = src;
+  }
+  loadLogo(LOGO);
 
   function burst(fx, fy, power) {
     parts.forEach(function (p) {
@@ -599,6 +610,41 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
   if (scheme.addEventListener) scheme.addEventListener('change', function () { palette(); start(); });
 
   /* ---------------- site desligado: verifica sozinho e recarrega quando o site voltar ---------------- */
+  /* marca em tempo real: o painel reescreve `__xdc_brand.json` quando o logótipo, a cor ou a marca mudam; a página troca no sítio */
+  function applyBrand(d) {
+    if (!d || !d.v || d.v === BRAND_V) return;
+    BRAND_V = d.v;
+    var rootStyle = document.documentElement.style;
+    if (/^#[0-9a-f]{6}$/i.test(d.accent || '')) rootStyle.setProperty('--acc', d.accent);
+    if (/^#[0-9a-f]{6}$/i.test(d.accent2 || '')) rootStyle.setProperty('--acc2', d.accent2);
+    palette();
+    if (typeof d.name === 'string' && d.name) {
+      NAME = d.name; $('logo').setAttribute('aria-label', d.name);
+      document.title = status.textContent + (realHost ? ' · ' + host : ' · ' + d.name);
+    }
+    var icon = document.querySelector('link[rel="icon"]');
+    if (icon && typeof d.favicon === 'string' && /^data:image\//.test(d.favicon)) icon.href = d.favicon;
+    var src = typeof d.logo === 'string' && /^(data:image\/|$)/.test(d.logo) ? d.logo : LOGO;
+    if (src !== LOGO) { LOGO = src; ready = false; waves.length = 0; loadLogo(src); start(); }
+  }
+  if (!PREVIEW) {
+    var pollBrand = function () {
+      fetch('/__xdc_brand.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(applyBrand).catch(function () { });
+    };
+    setInterval(function () { if (!document.hidden) pollBrand(); }, 15000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) pollBrand(); });
+  }
+
+  // «Em preparação»: quando um projeto passa a servir este domínio, a página abre-o sozinha
+  if (MODE === 'soon' && !PREVIEW && realHost) {
+    setInterval(function () {
+      if (document.hidden) return;
+      fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+        if (r.ok && !r.headers.get('x-xdc-soon')) location.reload();
+      }).catch(function () { });
+    }, 30000);
+  }
+
   // em silêncio: de 30 em 30 s (e quando a ligação ou o separador voltam); ao voltar, avisa e recarrega
   if (MODE === 'offline' && !PREVIEW) {
     var busy = false, lastCheck = Date.now();

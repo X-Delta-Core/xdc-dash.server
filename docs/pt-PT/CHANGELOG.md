@@ -6,6 +6,15 @@ O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ain
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
+## 0.8.18 · 2026-12-06
+
+**Páginas offline e «Em preparação» que se atualizam sozinhas, o novo logótipo DELTA CORE e um explorador de bases de dados melhor**
+- **As páginas públicas atualizam-se sozinhas.** Ao lado de cada página offline (e da página dos domínios sem projeto) há agora um pequeno `__xdc_brand.json`. A página aberta lê-o de 15 em 15 segundos e, quando mudas o logótipo, a cor ou a marca pronta no painel, troca tudo no sítio, sem recarregar. As páginas são escritas de forma atómica: quem abre uma enquanto o painel a reescreve recebe a página anterior inteira e nunca meio ficheiro (era a página preta só com «Em breve»). Depois da atualização, o painel refaz sozinho todas as páginas e a regra do Nginx.
+- **«Em preparação» em vez de «Em breve».** Os domínios apontados para o servidor sem projeto mostram a mesma página dos sites offline, com «Site em preparação» e «Projeto em desenvolvimento», e abrem o site sozinhos assim que um projeto for publicado lá.
+- **Logótipo DELTA CORE redesenhado como o X.** Letras cheias, cortes a 45 graus, o A como um delta aberto, a perna do R como peça separada (o mesmo corte que divide o X) e o dourado do X, nas versões escura e clara da marca X Delta Core.
+- **Repor uma base de dados.** Um botão «Repor» em cada base de dados esvazia todas as tabelas e repõe os contadores, mantendo tabelas, colunas, índices, relações e utilizadores. Antes é guardado um dump completo em Bases de dados → Backups, e é preciso escrever o nome da base para confirmar.
+- **Tabelas de dados que se deixam mover.** Número da linha numa primeira coluna fixa, barra de deslocamento visível, arrastar com o rato para mover em qualquer direção, a roda do rato anda para o lado quando não há mais para baixo, e uma sombra mostra o lado com mais colunas. Também nos resultados de SQL.
+
 ## 0.8.17 · 2026-12-06
 
 **Acesso privado: um domínio que só abre para ti, fora dos caminhos que as apps usam; nova página offline**

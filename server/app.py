@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, envfile, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.17'
+VERSION = '0.8.18'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -210,6 +210,20 @@ async def warmer():
         await asyncio.sleep(25)
 
 
+async def public_pages_refresh():
+    """Ao arrancar: refaz as páginas «Site offline» e «Em preparação» com o modelo desta versão (e o `__xdc_brand.json` de que
+    se atualizam sozinhas). Uma vez, alguns segundos depois do arranque, sem atrasar o painel."""
+    if not system.LINUX or not system.capabilities()['privileged']:
+        return
+    await asyncio.sleep(8)
+    try:
+        from . import deploy, offline
+        await asyncio.to_thread(deploy.ensure_nginx_base)    # o virtual host por omissão das versões anteriores é atualizado
+        await asyncio.to_thread(offline.refresh_pages)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app):
     global stopping
@@ -228,6 +242,7 @@ async def lifespan(app):
     background.append(asyncio.create_task(appmetrics.loop()))      # métricas por projeto e execuções das tarefas agendadas, de minuto a minuto
     from . import staging
     background.append(asyncio.create_task(staging.loop()))         # pré-visualizações expiradas ou sem projeto: retiradas sozinhas
+    background.append(asyncio.create_task(public_pages_refresh()))  # versão nova do painel: páginas offline/«Em preparação» atualizadas
     await asyncio.to_thread(system.host)
     yield
     task.cancel()
