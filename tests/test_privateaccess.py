@@ -28,8 +28,9 @@ class NginxTests(unittest.TestCase):
         for source in ('127.0.0.1', '::1', '100.64.0.0/10', 'fd7a:115c:a1e0::/48', '81.193.193.252'):
             self.assertIn(f'allow {source};', server)
         self.assertIn('deny all;', server)
-        self.assertIn('error_page 403 @xdc_private_denied;', text)
-        self.assertIn("return 403 '<!doctype html>", text)
+        self.assertIn('error_page 403 /__xdc_denied.html;', text)                     # a página com a marca, como as offline
+        self.assertIn('root /var/lib/xdc-offline/_denied;', text)
+        self.assertIn('location = /__xdc_denied_brand.json', text)                    # atualiza-se em tempo real
         public = text.split('location ^~ /api/ {', 1)[1].split('}', 1)[0]
         self.assertIn('allow all;', public)
         self.assertIn('proxy_pass http://xdc_api_priv_4100;', public)
@@ -42,7 +43,7 @@ class NginxTests(unittest.TestCase):
         text = deploy.nginx_text(self.site(home=False))
         self.assertNotIn('81.193.193.252', text)
         self.assertNotIn('deny all;\n    error_page', deploy.nginx_text(self.site(enabled=False)))
-        self.assertNotIn('xdc_private_denied', deploy.nginx_text(self.site(enabled=False)))
+        self.assertNotIn('__xdc_denied', deploy.nginx_text(self.site(enabled=False)))
 
     def test_a_route_outside_the_public_paths_stays_private(self):
         site = self.site(public=['/api/tim'])

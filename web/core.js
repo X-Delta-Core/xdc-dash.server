@@ -100,7 +100,81 @@ function hydrate(root = document) {
   $$('[data-w]', root).forEach(el => { el.style.setProperty('--w', Math.max(0, Math.min(100, Number(el.dataset.w) || 0)) + '%'); el.removeAttribute('data-w'); });
   $$('[data-p]', root).forEach(el => { el.style.setProperty('--p', Math.max(0, Math.min(100, Number(el.dataset.p) || 0))); el.removeAttribute('data-p'); });
   $$('[data-sw]', root).forEach(el => { if (/^#[0-9a-f]{6}$/i.test(el.dataset.sw)) el.style.setProperty('--sw', el.dataset.sw); el.removeAttribute('data-sw'); });
+  Otp.enhance(root);
 }
+
+/* Código de verificação (2FA): seis cartões, um por dígito. Escrever passa ao seguinte, apagar volta ao anterior, colar um
+   código preenche tudo e o sexto dígito envia o formulário sozinho. O campo original fica no formulário (é ele que vai no
+   pedido e que a validação vê); quando aceita códigos de recuperação (mais de 6 caracteres) há uma ligação para os usar. */
+const Otp = {
+  enhance(root = document) {
+    if (!root.querySelectorAll) return;
+    root.querySelectorAll('input[autocomplete="one-time-code"]:not([data-otp-ready]):not(.otp-cell)').forEach(Otp.mount);
+  },
+  mount(input) {
+    input.dataset.otpReady = '1';
+    const recovery = Number(input.maxLength) > 6, form = input.form;
+    const box = document.createElement('div');
+    box.className = 'otp'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Código de verificação de 6 dígitos');
+    box.innerHTML = Array.from({ length: 6 }, (_, i) => `<input class="otp-cell" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="${i ? 'off' : 'one-time-code'}" aria-label="Dígito ${i + 1} de 6">`).join('');
+    const cells = [...box.children];
+    input.after(box);
+    input.classList.add('otp-source'); input.tabIndex = -1;
+    let switcher = null;
+    if (recovery) {
+      switcher = document.createElement('button'); switcher.type = 'button'; switcher.className = 'otp-switch';
+      box.after(switcher);
+    }
+    let sent = false;
+    const value = () => cells.map(c => c.value).join('');
+    const sync = () => {
+      const v = value();
+      input.value = v; input.dispatchEvent(new Event('input', { bubbles: true }));
+      cells.forEach(c => c.classList.toggle('filled', !!c.value));
+      if (v.length === 6 && /^\d{6}$/.test(v) && !sent && form) { sent = true; box.classList.add('done'); setTimeout(() => form.requestSubmit ? form.requestSubmit() : form.submit(), 120); }
+      if (v.length < 6) { sent = false; box.classList.remove('done'); }
+    };
+    const clear = () => { cells.forEach(c => { c.value = ''; }); sent = false; box.classList.remove('done'); cells.forEach(c => c.classList.remove('filled')); };
+    const fill = (from, digits) => { [...digits].forEach((d, k) => { if (cells[from + k]) cells[from + k].value = d; }); sync(); (cells[Math.min(5, from + digits.length)] || cells[5]).focus(); };
+    const mode = six => {
+      box.hidden = !six; input.classList.toggle('otp-source', six); input.tabIndex = six ? -1 : 0;
+      if (switcher) switcher.textContent = six ? 'Usar um código de recuperação' : 'Usar o código de 6 dígitos';
+      clear(); input.value = '';
+      (six ? cells[0] : input).focus();
+    };
+    if (switcher) { switcher.addEventListener('click', () => mode(box.hidden)); switcher.textContent = 'Usar um código de recuperação'; }
+    cells.forEach((cell, i) => {
+      cell.addEventListener('input', () => {
+        const digits = cell.value.replace(/\D/g, '');
+        // vários dígitos de uma vez (preenchimento automático do telemóvel, escrita rápida): espalha pelos cartões seguintes
+        if (digits.length > 1) { fill(i, digits.slice(0, 6 - i)); return; }
+        cell.value = digits; sync();
+        if (digits && cells[i + 1]) cells[i + 1].focus();
+      });
+      cell.addEventListener('keydown', e => {
+        if (e.key === 'Backspace' && !cell.value && cells[i - 1]) { e.preventDefault(); cells[i - 1].value = ''; cells[i - 1].focus(); sync(); }
+        else if (e.key === 'ArrowLeft' && cells[i - 1]) { e.preventDefault(); cells[i - 1].focus(); }
+        else if (e.key === 'ArrowRight' && cells[i + 1]) { e.preventDefault(); cells[i + 1].focus(); }
+        else if (/^\d$/.test(e.key) && cell.value) { e.preventDefault(); cell.value = e.key; sync(); cells[i + 1]?.focus(); }
+      });
+      cell.addEventListener('focus', () => cell.select());
+      cell.addEventListener('paste', e => {
+        const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+        e.preventDefault();
+        const digits = text.replace(/\D/g, '');
+        if (recovery && /[^\d\s-]/.test(text.trim())) { mode(false); input.value = text.trim(); return; }     // código de recuperação colado
+        if (digits) fill(i, digits.slice(0, 6 - i));
+      });
+    });
+    // quem dá foco ao campo original (validação, erro de código) chega aos cartões; depois de um código errado recomeça
+    input.addEventListener('focus', () => {
+      if (box.hidden) return;
+      if (value().length === 6) clear();
+      (cells.find(c => !c.value) || cells[5]).focus();
+    });
+    form?.addEventListener('reset', () => setTimeout(() => { clear(); if (box.hidden && switcher) mode(true); }, 0));
+  },
+};
 
 /* Separadores que não cabem: esbate a margem onde há mais e mantém o ativo à vista. */
 const TabFade = {

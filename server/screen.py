@@ -1032,9 +1032,20 @@ def current_brand():
     brand = {'name': b.get('name') or 'XDC Control', 'subtitle': b.get('subtitle') or '', 'logo': '/logo?' + logo.split('?', 1)[1] if logo and '?' in logo else None,
              'preset': b.get('preset') or '', 'icon': None, 'wordmark': None, 'accent': b.get('accent')}
     if b.get('preset'):      # marca pronta: ícone e logótipo completo (claro e escuro) servidos pelo próprio ecrã
-        brand['icon'] = '/brand/' + str(b['icon']).rsplit('/', 1)[-1]
-        brand['wordmark'] = {k: '/brand/' + str(v).rsplit('/', 1)[-1] for k, v in (b.get('wordmark') or {}).items()}
+        brand['icon'] = _brand_url(b['icon'])
+        brand['wordmark'] = {k: _brand_url(v) for k, v in (b.get('wordmark') or {}).items()}
     return brand
+
+
+def _brand_url(value):
+    """/brand/<ficheiro>?v=<data do ficheiro>: as imagens ficam em cache um dia, mas uma atualização do painel que mude o
+    desenho (o logótipo DELTA CORE, por exemplo) aparece logo no monitor, porque o endereço muda."""
+    name = str(value).split('?', 1)[0].rsplit('/', 1)[-1]
+    try:
+        version = int((KIOSK_WEB / 'brand' / name).stat().st_mtime)
+    except OSError:
+        return f'/brand/{name}'
+    return f'/brand/{name}?v={version}'
 
 
 def brand_logo():

@@ -219,3 +219,26 @@ dialog.ui-dialog.tour-on .modal-head { border-radius: 26px 26px 0 0; }
   .page > *, dialog.ui-dialog[open] { animation: none !important; }
   .metric-card, .button, .nav-a, .tabs button, .tabs a, .theme-card, .choice { transition: none; transform: none !important; }
 }
+
+/* ---------- código de verificação (2FA): seis cartões de vidro, um por dígito ----------
+   Seletores mais fortes que os dos campos do ecrã de entrada (apple.css: html:root .auth-card .field input). */
+.otp { display: flex; justify-content: center; gap: 10px; margin: 8px 0 2px; }
+.otp[hidden] { display: none; }
+html:root .otp input.otp-cell.otp-cell { width: 50px; min-width: 0; height: 60px; min-height: 60px; padding: 0; text-align: center; font: 650 26px/1 var(--mono, ui-monospace, monospace); color: var(--text);
+  border-radius: 15px; border: 1px solid var(--glass-line, var(--border)); background: var(--glass-2, var(--surface-2));
+  -webkit-backdrop-filter: var(--glass-blur, blur(18px)); backdrop-filter: var(--glass-blur, blur(18px));
+  box-shadow: inset 0 1px 0 var(--glass-hi, rgba(255,255,255,.08)), 0 8px 22px -14px rgba(0,0,0,.55);
+  caret-color: var(--acc); transition: border-color .18s, box-shadow .18s, transform .22s cubic-bezier(.2,.8,.2,1.2), background .18s; }
+html:root .otp input.otp-cell.otp-cell:nth-child(3) { margin-right: 10px; }                     /* 123 456: lê-se como na aplicação de autenticação */
+html:root .otp input.otp-cell.otp-cell:focus { outline: none; border-color: var(--acc); transform: translateY(-2px);
+  box-shadow: inset 0 1px 0 var(--glass-hi, rgba(255,255,255,.08)), 0 0 0 4px color-mix(in srgb, var(--acc) 24%, transparent), 0 12px 26px -14px color-mix(in srgb, var(--acc) 60%, transparent); }
+html:root .otp input.otp-cell.otp-cell.filled { border-color: color-mix(in srgb, var(--acc) 45%, var(--border)); background: color-mix(in srgb, var(--acc) 8%, var(--glass-2, var(--surface-2))); }
+html:root .otp.done input.otp-cell.otp-cell { border-color: var(--acc); animation: otp-pulse .5s ease; }
+@keyframes otp-pulse { 50% { transform: scale(1.06); } }
+html:root input.otp-source.otp-source { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.otp-switch { display: block; margin: 8px auto 0; padding: 4px 8px; border: 0; background: none; color: var(--acc); font: 500 12.5px var(--font, inherit); cursor: pointer; border-radius: 8px; }
+.otp-switch:hover { text-decoration: underline; }
+.otp-switch:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+@media (max-width: 420px) { .otp { gap: 7px; } html:root .otp input.otp-cell.otp-cell { width: 42px; height: 54px; min-height: 54px; font-size: 22px; border-radius: 13px; } html:root .otp input.otp-cell.otp-cell:nth-child(3) { margin-right: 6px; } }
+@media (prefers-reduced-motion: reduce) { html:root .otp input.otp-cell.otp-cell, html:root .otp.done input.otp-cell.otp-cell { transition: none; animation: none; transform: none; } }
+@media (prefers-reduced-transparency: reduce) { html:root .otp input.otp-cell.otp-cell { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-2); } }

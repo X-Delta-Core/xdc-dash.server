@@ -239,7 +239,9 @@ class AccountsApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/assets/brand/techlab-dark.png').status_code, 200)
         from server import accounts, screen
         brand = screen.current_brand()                                                              # o ecrã do monitor serve as mesmas imagens
-        self.assertEqual((brand['name'], brand['subtitle'], brand['icon'], brand['wordmark']['dark']), ('TechLab', '', '/brand/tl-icon.png', '/brand/techlab-dark.png'))
+        bare = lambda url: url.split('?', 1)[0]
+        self.assertEqual((brand['name'], brand['subtitle'], bare(brand['icon']), bare(brand['wordmark']['dark'])), ('TechLab', '', '/brand/tl-icon.png', '/brand/techlab-dark.png'))
+        self.assertRegex(brand['wordmark']['dark'], r'\?v=\d+$')          # muda com o ficheiro: o monitor nunca fica com o desenho antigo em cache
         for route in ('/brand/tl-icon.png', '/brand/techlab-dark.png', '/brand/techlab-light.png', '/brand/tl-icon-64.png'):
             self.assertIn(route, screen.KIOSK_ROUTES)
         self.assertIn('issuer=TechLab', accounts.otpauth_uri('ana', 'ABC'))                          # o autenticador e os alertas usam o nome da marca
@@ -271,7 +273,7 @@ class AccountsApiTests(unittest.TestCase):
         favicon = (root.parent / 'favicon.svg').read_text(encoding='utf-8')
         self.assertNotIn('<rect', favicon)                                                            # o favicon padrão também deixou de ser um quadrado
         brand = screen.current_brand()
-        self.assertEqual((brand['icon'], brand['wordmark']['light'], brand['accent']['dark']), ('/brand/xdc-mark.svg', '/brand/xdeltacore-light.svg', '#c9a45c'))
+        self.assertEqual((brand['icon'].split('?')[0], brand['wordmark']['light'].split('?')[0], brand['accent']['dark']), ('/brand/xdc-mark.svg', '/brand/xdeltacore-light.svg', '#c9a45c'))
         for route in ('/brand/xdc-mark.svg', '/brand/xdc-icon.png', '/brand/xdeltacore-dark.svg', '/brand/xdeltacore-light.svg'):
             self.assertIn(route, screen.KIOSK_ROUTES)
         self.assertEqual(screen.KIOSK_ROUTES['/brand/xdc-mark.svg'][1], 'image/svg+xml')

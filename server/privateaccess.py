@@ -24,11 +24,11 @@ TAILNET = ('100.64.0.0/10', 'fd7a:115c:a1e0::/48')
 LOCAL = ('127.0.0.1', '::1')
 SUPPORTED = deploy.PROXIED
 HOME_KEY = 'private:home_ip'
-DENIED = ('<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-          '<meta name="robots" content="noindex,nofollow"><title>Acesso negado</title><style>body{margin:0;min-height:100vh;display:grid;'
-          'place-items:center;font:16px/1.5 system-ui,sans-serif;background:#0b0f14;color:#e6edf3}main{max-width:28rem;padding:2rem;text-align:center}'
-          'h1{font-size:1.4rem;margin:0 0 .5rem}p{color:#9aa7b4;margin:0}</style></head><body><main><h1>Acesso negado</h1>'
-          '<p>Esta área só está disponível pela rede privada.</p></main></body></html>')
+# A página «Acesso negado» é a mesma das páginas offline (globo, logótipo em pontos, cor e créditos da marca do painel), escrita
+# em /var/lib/xdc-offline/_denied pelo offline.write_denied() e atualizada em tempo real como as outras.
+DENIED_PAGE = '__xdc_denied.html'
+DENIED_JSON = '__xdc_denied_brand.json'     # nome próprio: um site privado que também esteja desligado já tem /__xdc_brand.json
+DENIED_DIR = '/var/lib/xdc-offline/_denied'
 
 
 def _core():
@@ -85,13 +85,14 @@ def is_public(cfg, path):
 def rules(cfg, home=None):
     """Bloco do servidor: as locations herdam o allow/deny; os caminhos públicos voltam a abrir com `allow all`."""
     allow = ''.join(f'    allow {s};\n' for s in sources(cfg, home))
-    page = DENIED.replace("'", '&#39;')
+    headers = ('        add_header Cache-Control "no-store" always;\n        add_header X-Robots-Tag "noindex" always;\n'
+               '        add_header X-Content-Type-Options nosniff always;\n')
     return (f'    # Acesso privado (XDC Control): fora de {", ".join(cfg["public"]) or "nenhum caminho"} só o servidor, o Tailscale'
             + (' e a rede deste servidor' if cfg['home'] else '') + '\n'
             + allow + '    deny all;\n'
-            + '    error_page 403 @xdc_private_denied;\n'
-            + f"    location @xdc_private_denied {{\n        allow all;\n        default_type text/html;\n        add_header Cache-Control no-store always;\n"
-            + f"        add_header X-Robots-Tag noindex always;\n        return 403 '{page}';\n    }}\n")
+            + f'    error_page 403 /{DENIED_PAGE};\n'
+            + f'    location = /{DENIED_PAGE} {{\n        internal;\n        allow all;\n        root {DENIED_DIR};\n        default_type text/html;\n{headers}    }}\n'
+            + f'    location = /{DENIED_JSON} {{\n        allow all;\n        root {DENIED_DIR};\n        default_type application/json;\n{headers}    }}\n')
 
 
 def public_locations(cfg, main_location, route_paths=()):
@@ -180,6 +181,9 @@ def private_save(site_id: str, data: PrivateIn):
         return {'ok': True, 'private': cfg, 'applied': False}
 
     def apply(log):
+        if cfg['enabled']:
+            from . import offline
+            offline.write_denied()              # a página «Acesso negado» tem de existir antes de o Nginx a referir
         deploy.rewrite_nginx(store.site(site_id) or site)
         if cfg['enabled']:
             log('Acesso privado ligado. Públicos: ' + (', '.join(cfg['public']) or 'nenhum caminho') + '. Origens aceites: '

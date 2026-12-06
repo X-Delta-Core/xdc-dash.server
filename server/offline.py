@@ -91,9 +91,11 @@ def page(site=None, message=None, preview=False, b=None, mode='offline'):
     b = b or brand()
     name = html.escape(b['name'])
     shape = b['logo'] if b.get('secondary') else (b['icon'] or b['logo'])
-    text = '' if mode == 'soon' else (message if message is not None else (site or {}).get('offline_message') or '')
-    values = {'__TITLE__': ('Em preparação' if mode == 'soon' else 'Offline') + f' · {name}', '__FAVICON__': b['favicon'] or shape or 'data:,',
-              '__ACCENT__': b['accent'], '__ACCENT2__': b['accent2'], '__MODE__': 'soon' if mode == 'soon' else 'offline',
+    mode = mode if mode in ('soon', 'denied') else 'offline'
+    text = '' if mode != 'offline' else (message if message is not None else (site or {}).get('offline_message') or '')
+    title = {'soon': 'Em preparação', 'denied': 'Acesso negado', 'offline': 'Offline'}[mode]
+    values = {'__TITLE__': f'{title} · {name}', '__FAVICON__': b['favicon'] or shape or 'data:,',
+              '__ACCENT__': b['accent'], '__ACCENT2__': b['accent2'], '__MODE__': mode,
               '__LOGO_SRC__': shape or '', '__MESSAGE__': html.escape(text[:280]), '__NAME__': name,
               '__NAME_JS__': name.replace('\\', '').replace("'", '’'), '__PREVIEW__': 'true' if preview else 'false',
               '__BRAND_V__': payload(b)['v']}
@@ -199,6 +201,17 @@ def write_soon(b=None):
     _write_folder(PAGES / '_soon', 'index.html', page(mode='soon', b=b), b)
 
 
+def write_denied(b=None):
+    """Página «Acesso negado» dos projetos com acesso privado (o Nginx serve-a com 403 a quem está fora do túnel)."""
+    if not system.LINUX:
+        return
+    from . import privateaccess
+    b = b or brand()
+    folder = PAGES / '_denied'
+    _write_folder(folder, privateaccess.DENIED_PAGE, page(mode='denied', b=b), b)
+    _write(folder / privateaccess.DENIED_JSON, json.dumps(payload(b)))
+
+
 def refresh_pages(reload=True):
     """A marca mudou (ou o painel arrancou numa versão nova): refaz a página «Em preparação» e a de cada site desligado, com
     o `__xdc_brand.json` de onde as páginas abertas se atualizam sozinhas. O Nginx lê os ficheiros a cada pedido; só é
@@ -206,10 +219,11 @@ def refresh_pages(reload=True):
     if not system.LINUX:
         return
     b = brand()
-    try:
-        write_soon(b)
-    except OSError:
-        pass
+    for write in (write_soon, write_denied):
+        try:
+            write(b)
+        except OSError:
+            pass
     changed = False
     for site in [s for s in store.sites() if s.get('offline')]:
         try:
