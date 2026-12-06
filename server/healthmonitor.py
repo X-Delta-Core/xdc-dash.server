@@ -80,13 +80,34 @@ def _host_of(target):
     return (urlsplit(target or '').netloc or '').lower()
 
 
+def local_targets(site):
+    """Projetos só internos (por exemplo a API .NET atrás de outra API): vigiados no próprio servidor. Cada componente com
+    porta é verificado no caminho de saúde que declara (http://127.0.0.1:5080/health); sem caminho de saúde, só se a porta
+    aceita ligações (tcp). Devolve [(rótulo, endereço, tipo)]."""
+    if not site or site.get('access') != 'internal' or site.get('runtime') not in ('node', 'python', 'docker', 'app'):
+        return []                                         # estáticos e PHP não têm processo próprio para vigiar
+    out = []
+    for c in site.get('components') or []:
+        port, health = c.get('port'), str(c.get('health') or '')
+        if c.get('kind') == 'static' or not isinstance(port, int) or not 0 < port < 65536:
+            continue
+        if health.startswith('/') and health != '/' and re.fullmatch(r'/[A-Za-z0-9._~/-]{0,200}', health):
+            out.append((health, f'http://127.0.0.1:{port}{health}', 'http'))
+        else:
+            out.append((f'porta {port}', f'127.0.0.1:{port}', 'tcp'))
+    port = site.get('port')
+    if not out and isinstance(port, int) and 0 < port < 65536:
+        out.append((f'porta {port}', f'127.0.0.1:{port}', 'tcp'))
+    return list({t: (label, t, kind) for label, t, kind in out}.values())
+
+
 def wanted(site):
-    """Monitores que o projeto deve ter: [(nome, endereço)]."""
+    """Monitores que o projeto deve ter: [(nome, endereço, tipo)]."""
+    name = (site.get('name') or site['id'])[:60]
     url = site_url(site)
     if not url:
-        return []
-    name = (site.get('name') or site['id'])[:60]
-    return [(name, url + '/')] + [(f'{name} · {p}'[:80], url + p) for p in health_paths(site)]
+        return [(f'{name} · {label}'[:80], target, kind) for label, target, kind in local_targets(site)]
+    return [(name, url + '/', 'http')] + [(f'{name} · {p}'[:80], url + p, 'http') for p in health_paths(site)]
 
 
 # ---------------------------------------------------------------- registo
@@ -109,14 +130,14 @@ def create(site, log=lambda message: None, force=False):
     rows = ops.monitors()
     have = {normalize(m['target']) for m in rows}
     created = []
-    for name, target in targets:
+    for name, target, kind in targets:
         if normalize(target) in have:
             log(f'Monitorização: já existe um monitor para {target}.')
             continue
         if len(rows) >= MAX_MONITORS:
             log('Monitorização: o limite de 50 monitores foi atingido; não foi criado um monitor novo.')
             break
-        item = {'id': secrets.token_hex(4), 'name': name, 'kind': 'http', 'target': target, 'interval': 2, 'enabled': True}
+        item = {'id': secrets.token_hex(4), 'name': name, 'kind': kind, 'target': target, 'interval': 2, 'enabled': True}
         rows.append(item)
         have.add(normalize(target))
         created.append(item['id'])
@@ -167,7 +188,7 @@ def summary(site):
         hist = s.get('history', [])
         rows.append({**m, 'auto': m['id'] in own, 'up': s.get('up'), 'since': s.get('since'), 'latency': s.get('latency'), 'detail': s.get('detail', ''),
                      'last': s.get('last'), 'history': hist[-120:], 'uptime': round(100 * sum(h[1] for h in hist) / len(hist), 2) if hist else None})
-    missing = [t for _, t in wanted(site) if normalize(t) not in {normalize(r['target']) for r in rows}]
+    missing = [t for _, t, _ in wanted(site) if normalize(t) not in {normalize(r['target']) for r in rows}]
     return {'url': site_url(site), 'monitors': rows, 'missing': missing, 'deployed': bool(site.get('deployed_at'))}
 
 
@@ -194,8 +215,8 @@ def health_get(site_id: str):
 @router.post('/sites/{site_id}/health')
 def health_create(site_id: str):
     site = _site(site_id)
-    if not site_url(site):
-        raise HTTPException(400, 'Este projeto não tem endereço público para vigiar.')
+    if not wanted(site):
+        raise HTTPException(400, 'Este projeto não tem endereço público nem porta interna para vigiar.')
     created = create(site, log=lambda m: None, force=True)
     return {'ok': True, 'created': len(created), **summary(site)}
 
@@ -211,10 +232,15 @@ class HealthPatch(BaseModel):
 def health_patch(site_id: str, monitor_id: str, data: HealthPatch):
     site = _site(site_id)
     m = dict(_owned(site, monitor_id))
-    if data.target is not None:
+    if data.target is not None and data.target.strip() != m['target']:
         target = data.target.strip()
         # só endereços deste projeto: quem não é administrador não pode pôr o servidor a pedir páginas de outros sítios
-        if not re.match(r'^https?://[^\s/]+', target) or _host_of(target) != site_host(site):
+        if site.get('access') == 'internal':
+            ports = {int(t.rsplit(':', 1)[1].split('/')[0]) for _, t, _ in local_targets(site)}
+            local = re.fullmatch(r'(?:http://)?127\.0\.0\.1:(\d{1,5})(?:/[A-Za-z0-9._~/-]{0,200})?', target)
+            if not local or int(local[1]) not in ports:
+                raise HTTPException(400, 'O endereço tem de ser uma porta deste projeto no próprio servidor (http://127.0.0.1:<porta>/… ou 127.0.0.1:<porta>).')
+        elif not re.match(r'^https?://[^\s/]+', target) or _host_of(target) != site_host(site):
             raise HTTPException(400, f'O endereço tem de ser deste projeto (http(s)://{site_host(site)}/…).')
         m['target'] = target
     for key in ('name', 'interval', 'enabled'):

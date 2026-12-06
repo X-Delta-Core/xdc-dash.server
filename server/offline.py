@@ -32,6 +32,8 @@ MIME = {'.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.j
 INCLUDE = re.compile(r'^[ \t]*include /etc/nginx/xdc-offline/[a-z0-9-]+\.conf;[^\n]*\n', re.M)
 SERVER = re.compile(r'^([ \t]*server\s*\{[ \t]*\n)', re.M)
 DEFAULT_ACCENT = ('#6c47ff', '#b14fe0')
+PREVIEW_CSP = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; "
+               "form-action 'none'; frame-ancestors 'self'")
 
 
 def _core():
@@ -58,6 +60,7 @@ def brand():
     wordmark = _data_uri(BRAND_DIR / preset['wordmark']['dark']) if preset else None
     icon = _data_uri(BRAND_DIR / preset['icon']) if preset else None
     accent = (preset.get('accent') or {}).get('dark') if preset else None
+    accent = b.get('page_color') or accent           # a cor escolhida em Definições → Aparência ganha à da marca
     return {'name': b.get('name') or 'XDC', 'logo': second or first, 'secondary': bool(second), 'wordmark': None if (second or first) else wordmark, 'joined': bool(preset.get('joined')),
             'icon': icon, 'favicon': _data_uri(BRAND_DIR / preset['favicon']) if preset else None,
             'accent': accent or DEFAULT_ACCENT[0], 'accent2': _shift(accent) if accent else DEFAULT_ACCENT[1]}
@@ -267,5 +270,4 @@ def site_offline_preview(site_id: str, message: str | None = None):
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
     body = page(site, message=None if message is None else message[:280], preview=True)
-    return HTMLResponse(body, headers={'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
-                                       'Cache-Control': 'no-store'})
+    return HTMLResponse(body, headers={'Content-Security-Policy': PREVIEW_CSP, 'Cache-Control': 'no-store'})

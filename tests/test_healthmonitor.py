@@ -68,6 +68,19 @@ class CreateTests(unittest.TestCase):
             healthmonitor.after_deploy(config(), lines.append)
         self.assertIn('boom', lines[0])
 
+    def test_internal_services_are_watched_on_the_server_itself(self):
+        site = config(id='api-net', name='API .NET', access='internal', runtime='app', port=5080,
+                      components=[{'id': 'api', 'kind': 'dotnet', 'path': '/', 'port': 5080, 'health': '/health'}])
+        self.assertEqual(len(healthmonitor.create(site)), 1)
+        self.assertEqual([(m['kind'], m['target']) for m in ops.monitors()], [('http', 'http://127.0.0.1:5080/health')])
+        bare = config(id='worker', access='internal', runtime='node', port=4300)
+        healthmonitor.create(bare)
+        self.assertIn(('tcp', '127.0.0.1:4300'), [(m['kind'], m['target']) for m in ops.monitors()])
+        summary = healthmonitor.summary(site)
+        self.assertIsNone(summary['url'])
+        self.assertEqual(summary['missing'], [])
+        self.assertEqual(len(summary['monitors']), 1)
+
     def test_deleting_the_project_removes_only_its_automatic_monitors(self):
         site = config(id='apagar', domain='apagar.pt')
         store.save_site(site)

@@ -70,14 +70,17 @@ const SiteHealth = {
       + '</div>';
   },
   async panel(s) {
-    if (s.access === 'internal') return '';
     const h = await api(`/sites/${encodeURIComponent(s.id)}/health`, { force: true }).catch(() => null);
-    if (!h || !h.url) return '';
+    const internal = s.access === 'internal';
+    if (!h || (!h.url && !h.monitors.length && !h.missing.length)) return '';
     App.siteHealth = h;
-    const create = h.missing.length ? H.btn(h.monitors.length ? 'Vigiar também ' + (h.missing.length === 1 ? h.missing[0].replace(h.url, '') || '/' : `${h.missing.length} endereços`) : 'Vigiar este projeto', 'site-health-create', 'activity', h.monitors.length ? 'sm' : 'primary sm', `data-id="${esc(s.id)}"`) : '';
+    const label = t => (h.url ? t.replace(h.url, '') : t) || '/';
+    const create = h.missing.length ? H.btn(h.monitors.length ? 'Vigiar também ' + (h.missing.length === 1 ? label(h.missing[0]) : `${h.missing.length} endereços`) : 'Vigiar este projeto', 'site-health-create', 'activity', h.monitors.length ? 'sm' : 'primary sm', `data-id="${esc(s.id)}"`) : '';
     const body = h.monitors.length ? `<div class="panel-body stack">${h.monitors.map(m => SiteHealth.monitor(s, m)).join('')}</div>`
-      : `<div class="panel-body">${H.empty('Sem monitorização', h.deployed ? 'Ninguém é avisado se este site deixar de responder. O painel pode verificá-lo a cada 2 minutos e avisar por email ou Telegram.' : 'O monitor é criado sozinho na primeira publicação.', 'activity')}</div>`;
-    return `<section class="panel site-health"><div class="panel-head"><div><h2>Disponibilidade</h2><p>Verificação automática do endereço público. Avisos em Definições → Alertas; um site desligado no painel não conta como falha.</p></div>${create}</div>${body}</section>`;
+      : `<div class="panel-body">${H.empty('Sem monitorização', h.deployed ? (internal ? 'Ninguém é avisado se este serviço deixar de responder. O painel pode verificá-lo no próprio servidor a cada 2 minutos e avisar por email ou Telegram.' : 'Ninguém é avisado se este site deixar de responder. O painel pode verificá-lo a cada 2 minutos e avisar por email ou Telegram.') : 'O monitor é criado sozinho na primeira publicação.', 'activity')}</div>`;
+    const about = internal ? 'Verificação automática no próprio servidor (o projeto não tem endereço público). Avisos em Definições → Alertas.'
+      : 'Verificação automática do endereço público. Avisos em Definições → Alertas; um site desligado no painel não conta como falha.';
+    return `<section class="panel site-health"><div class="panel-head"><div><h2>Disponibilidade</h2><p>${about}</p></div>${create}</div>${body}</section>`;
   },
 };
 

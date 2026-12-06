@@ -261,6 +261,28 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(removed, ['shop:v3', 'shop:v2', 'shop:v1'])
         self.assertTrue(any(line.startswith('Mantido shop:v1') for line in log))
 
+    def test_old_site_versions_are_listed_and_the_one_in_use_is_never_removed(self):
+        import tempfile
+        from pathlib import Path
+        from server import deploy, ops, store
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            releases = root / 'loja' / 'releases'
+            for name in ('20260101', '20260102', '20260103', '20260104', '20260105'):
+                (releases / name).mkdir(parents=True)
+                (releases / name / 'app.js').write_text('x' * 10)
+            current = root / 'loja' / 'current'
+            try:
+                current.symlink_to(releases / '20260101', target_is_directory=True)     # a que está em uso é a mais antiga
+            except OSError:
+                self.skipTest('sem permissão para criar ligações simbólicas neste sistema')
+            with patch.object(deploy, 'ROOT', root), patch.object(store, 'sites', lambda: [{'id': 'loja'}]):
+                old = [p.name for _, p in ops._old_releases(2)]
+                self.assertEqual(old, ['20260102', '20260103'])                      # ficam as 2 mais recentes e a que está em uso
+                log = []
+                self.assertEqual(ops._clean_one('releases', 2, log.append), (2, 0))
+            self.assertEqual(sorted(p.name for p in releases.iterdir()), ['20260101', '20260104', '20260105'])
+
 
 class DbExplorerTests(unittest.TestCase):
     """Bases de dados em containers: chaves, leitura sem perder NULL nem texto com várias linhas, e SQL gerado."""

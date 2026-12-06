@@ -51,7 +51,7 @@ const Linked = {
         { key: 'message', label: 'Commit', sort: false, render: v => `${v.sha ? `<code>${esc(v.sha.slice(0, 7))}</code> ` : ''}${esc(v.message || '')}` },
         { key: 'time', label: 'Publicada', sort: false, render: v => v.time ? fmt.ago(v.time) : '—' },
         { label: '', sort: false, align: 'right', render: v => v.image === r.image ? '' : `<button class="button tiny" data-action="linked-rollback" data-id="${esc(r.id)}" data-image="${esc(v.image)}">${icon('refresh')}Repor</button>` },
-      ] }) : `<div class="panel-body">${H.empty('Ainda sem versões', 'A primeira publicação guarda também a versão que já estava no servidor, para poderes voltar atrás.', 'rocket')}</div>`, '', 'Ficam guardadas as últimas cinco.')
+      ] }) : `<div class="panel-body">${H.empty('Ainda sem versões', 'A primeira publicação guarda também a versão que já estava no servidor, para poderes voltar atrás.', 'rocket')}</div>`, '', 'Ficam guardadas as últimas três.')
       + `<section class="panel pad row wrap"><div class="grow2"><h3>Ligação</h3><p class="muted">Desligar só faz o painel esquecer o projeto: a aplicação continua a correr como está.</p></div>${H.btn('Editar ligação', 'linked-edit', 'edit', '', data)}${H.btn('Desligar do Git', 'linked-unlink', 'close', 'danger', data)}</section>`;
   },
 

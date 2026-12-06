@@ -209,7 +209,7 @@ class PreviewTests(Case):
     def test_scheduled_capture_runs_once_in_the_background(self):
         store.save_site({**self.site, 'deployed_at': 1.0, 'access': 'domain'})
         calls = []
-        with patch.object(previews, 'capture', lambda site: calls.append(site['id']) or time.sleep(.2)):
+        with patch.object(previews, 'capture', lambda site, accept_blank=True: calls.append(site['id']) or time.sleep(.2)):
             self.assertTrue(previews.schedule('host-site'))
             self.assertFalse(previews.schedule('host-site'))                              # já está a correr
             for _ in range(50):
@@ -218,6 +218,37 @@ class PreviewTests(Case):
                 time.sleep(.05)
         self.assertEqual(calls, ['host-site'])
         self.assertEqual(previews.status('host-site')['error'], '')
+
+    def test_blank_capture_is_retried_and_never_replaces_a_good_image(self):
+        store.save_site({**self.site, 'deployed_at': 1.0, 'access': 'domain'})
+        attempts = []
+
+        def fake(site, accept_blank=True):
+            attempts.append(accept_blank)
+            if not accept_blank:
+                raise previews.BlankCapture('em branco')
+        with patch.object(previews, 'capture', fake), patch.object(previews, 'RETRIES', (0, 0)):
+            previews.schedule('host-site')
+            for _ in range(50):
+                if not previews.status('host-site')['busy']:
+                    break
+                time.sleep(.05)
+        self.assertEqual(attempts, [False, False, True])                                 # só a última aceita uma página em branco
+        # e na captura em si: em branco com uma imagem anterior, fica a anterior
+        with tempfile.TemporaryDirectory() as tmp, patch.object(previews, 'PREVIEWS', Path(tmp)), \
+                patch.object(previews.system, 'require_linux', lambda: None), patch.object(previews, 'browser', lambda: '/usr/bin/chromium'), \
+                patch.object(previews.os, 'geteuid', lambda: 1000, create=True):
+            good = Path(tmp) / 'host-site.png'
+            good.write_bytes(b'\x89PNG\r\n\x1a\n' + b'x' * 20000)
+
+            def run(args, work):
+                Path(work, 'shot.png').write_bytes(b'\x89PNG\r\n\x1a\nblank')
+                return 0, ''
+            with patch.object(previews, '_run_as_nobody', run):
+                with self.assertRaises(previews.BlankCapture):
+                    previews.capture({**self.site, 'deployed_at': 1.0, 'access': 'domain'}, accept_blank=False)
+                previews.capture({**self.site, 'deployed_at': 1.0, 'access': 'domain'}, accept_blank=True)
+            self.assertEqual(len(good.read_bytes()), 20008)
 
 
 if __name__ == '__main__':
