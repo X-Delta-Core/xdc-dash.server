@@ -179,10 +179,15 @@ const Brand = {
     $$('[data-brand-sub]').forEach(el => { el.textContent = d.subtitle || ''; el.hidden = !d.subtitle; });
     $$('[data-brand-logo]').forEach(el => { el.innerHTML = Brand.mark(d); el.classList.toggle('has-img', !!(d.logo || d.icon)); });
     // logótipo completo (claro e escuro) no lugar do texto, quando a marca o tem
-    $$('[data-brand-wm]').forEach(el => { el.hidden = !wm; const imgs = $$('img', el); if (wm && imgs.length > 1) { imgs[0].src = wm.dark; imgs[1].src = wm.light; imgs[0].alt = imgs[1].alt = d.name; } });
+    // ecrã de entrada: com logótipo único (X + nome num só desenho) mostra-se só ele, sem o X à parte
+    const big = d.lockup || wm;
+    $$('[data-brand-wm]').forEach(el => { el.hidden = !big; const imgs = $$('img', el); if (big && imgs.length > 1) { imgs[0].src = big.dark; imgs[1].src = big.light; imgs[0].alt = imgs[1].alt = d.name; } });
+    $$('.auth-logo [data-brand-logo]').forEach(el => { el.hidden = !!d.lockup; });
+    document.documentElement.classList.toggle('brand-lockup', !!d.lockup);
     $$('[data-brand-text]').forEach(el => { el.hidden = !!wm; });
     // barra lateral: as marcas em que o ícone é a primeira letra do nome (X + «DELTA CORE») mostram o logótipo por extenso em vez do texto (CSS por data-brand)
-    $$('[data-brand-side-wm] img').forEach((img, i) => { const src = wm ? (i ? wm.light : wm.dark) : ''; if (src && img.getAttribute('src') !== src) img.src = src; img.alt = wm ? d.name : ''; });
+    const side = d.lockup || wm;     // 0.9.1: com o logótipo XDC, a barra aberta mostra só ele (o X à parte fica para a barra fechada)
+    $$('[data-brand-side-wm] img').forEach((img, i) => { const src = side ? (i ? side.light : side.dark) : ''; if (src && img.getAttribute('src') !== src) img.src = src; img.alt = side ? d.name : ''; });
     // só a marca original liga ao site do autor
     $$('.auth-logo, .brand .brand-site').forEach(a => { if (own) a.setAttribute('href', 'https://xdeltacore.com'); else a.removeAttribute('href'); });
     // favicon da marca (PNG ou SVG sem fundo); o iOS pede um ícone com fundo próprio (`touch`)

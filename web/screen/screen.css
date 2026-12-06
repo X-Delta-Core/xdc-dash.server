@@ -328,3 +328,7 @@ svg .k4 { stroke: var(--c4); } svg .ar.k4 { fill: var(--c4); }
   --liquid: #fffdf8b8; --liquid-edge: inset 0 1px 0 #ffffff, 0 0 0 .5px #8a6a2c33, 0 18px 40px -20px #5a3f1044, 0 2px 8px -3px #5a3f1026;
 }
 :root[data-brand="xdeltacore"].t-claro .clock time { background: none; color: var(--text); }
+
+/* 0.9.1 · logótipo XDC a dourado (o X, o D e o C ligados): um só logótipo no cabeçalho do monitor */
+:root.brand-lockup .brand-name .tl-wordmark { height: 3.4rem; width: auto; }
+:root.brand-lockup .brand { gap: 0; }

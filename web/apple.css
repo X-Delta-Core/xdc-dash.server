@@ -857,3 +857,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
   .kv > dt { padding: 10px 0 2px; border-bottom: 0; }
   .kv > dd { padding: 0 0 10px; text-align: left; }
 }
+/* 0.9.1 · logótipo XDC (o X, o D e o C ligados, a dourado). Barra fechada: só o X. Barra aberta: só o XDC, à altura da linha,
+   sem nada por baixo do botão de fixar. Ecrã de entrada: o XDC sozinho. */
+.sidebar .brand-name { overflow: hidden; }
+:root.brand-lockup:is(.side-pinned, .side-open) .sidebar .brand > .brand-home:first-child { display: none; }
+:root.brand-lockup .sidebar .brand-name .tl-wordmark { height: 34px; width: auto; max-width: 100%; object-fit: contain; object-position: left center; }
+:root.brand-lockup .sidebar .brand { min-height: 40px; padding-left: 10px; }
+:root.brand-lockup .auth-logo-name .tl-wordmark { height: 40px; width: auto; max-width: min(220px, 50vw); }

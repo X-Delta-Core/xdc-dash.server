@@ -25,6 +25,8 @@ PRESETS = {'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png',
            # X Delta Core: o X sem fundo (ícone e favicon) seguido do nome por extenso, «X DELTA CORE»; `touch` é o ícone com fundo que o iOS exige
            'xdeltacore': {'name': 'X Delta Core', 'subtitle': '', 'icon': 'xdc-mark.svg', 'favicon': 'xdc-mark.svg', 'touch': 'xdc-icon.png',
                           'wordmark': {'dark': 'xdeltacore-dark.svg', 'light': 'xdeltacore-light.svg'}, 'accent': {'dark': '#c9a45c', 'light': '#8a6a2c'},
+                          # 0.9.1: logótipo XDC (o X, o D e o C ligados) a dourado: barra lateral aberta, monitor e entrada
+                          'lockup': {'dark': 'xdc-logo-dark.png', 'light': 'xdc-logo-light.png'},
                           'joined': True}}      # o logótipo por extenso continua o símbolo («DELTA CORE» depois do X): mostram-se juntos
 LOGO_TYPES = {'image/png': 'png', 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/jpeg': 'jpg'}
 
@@ -92,11 +94,12 @@ def branding():
     preset = b['preset'] if b.get('preset') in PRESETS else ''
     logo, second = _logo_path(), _logo_path('logo2')
     out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None,
-           'logo_secondary': f'/api/branding/logo2?v={int(second.stat().st_mtime)}' if second else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'accent': None,
+           'logo_secondary': f'/api/branding/logo2?v={int(second.stat().st_mtime)}' if second else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'lockup': None, 'accent': None,
            'page_color': b.get('page_color') if PAGE_COLOR.fullmatch(b.get('page_color') or '') else None}
     if preset:
         p = PRESETS[preset]
-        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", touch=f"/assets/brand/{p.get('touch') or p['icon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'))
+        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", touch=f"/assets/brand/{p.get('touch') or p['icon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'),
+                   lockup={k: f'/assets/brand/{v}' for k, v in p['lockup'].items()} if p.get('lockup') else None)
     return out
 
 
