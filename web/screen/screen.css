@@ -312,7 +312,7 @@ svg .k4 { stroke: var(--c4); } svg .ar.k4 { fill: var(--c4); }
 :root[data-brand="xdeltacore"] .has-incident .brand-x { box-shadow: none; }
 :root[data-brand="xdeltacore"] .brand-x svg { width: 100%; height: 100%; fill: url(#xdc-gold); }
 :root[data-brand="xdeltacore"] .brand { gap: .75rem; }
-:root[data-brand="xdeltacore"] .brand-name .tl-wordmark { height: 1.5rem; }
+:root[data-brand="xdeltacore"] .brand-name .tl-wordmark { height: 2.6rem; }      /* à altura do X */
 :root[data-brand="xdeltacore"] .clock time { background: linear-gradient(180deg, var(--text) 40%, var(--gold-1)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 :root[data-brand="xdeltacore"] .dots span.on { color: var(--acc-ink); background: linear-gradient(135deg, var(--gold-1), var(--gold-2)); box-shadow: 0 0 1.2rem color-mix(in srgb, #c9a45c 35%, transparent); }
 :root[data-brand="xdeltacore"] .tag.ok { color: #7fe0a8; }

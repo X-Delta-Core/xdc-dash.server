@@ -103,21 +103,21 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
 <script>
 (function () {
   'use strict';
-  var MODE = document.body.getAttribute('data-mode') === 'offline' ? 'offline' : 'soon', PREVIEW = __PREVIEW__, LOGO = '__LOGO_SRC__', NAME = '__NAME_JS__', BRAND_V = '__BRAND_V__';
+  var MODE = { offline: 'offline', denied: 'denied' }[document.body.getAttribute('data-mode')] || 'soon', PREVIEW = __PREVIEW__, LOGO = '__LOGO_SRC__', NAME = '__NAME_JS__', BRAND_V = '__BRAND_V__';
   var T = {
-    pt: { soon: 'Site em preparação', offline: 'Site offline', badge: 'Temporariamente indisponível', soonBadge: 'Projeto em desenvolvimento',
+    pt: { denied: 'Acesso negado', deniedBadge: 'Área privada', deniedMsg: 'Esta área só está disponível pela rede privada.', soon: 'Site em preparação', offline: 'Site offline', badge: 'Temporariamente indisponível', soonBadge: 'Projeto em desenvolvimento',
           back: 'Estamos de volta', reloading: 'A recarregar…', msg: 'Estamos a fazer melhorias. Esta página atualiza-se sozinha quando o site voltar.',
           soonMsg: 'Este site está a ser preparado. Esta página abre-o sozinha assim que estiver publicado.', building: 'Em desenvolvimento', credit: 'Desenvolvido por' },
-    br: { soon: 'Site em preparação', offline: 'Site fora do ar', badge: 'Temporariamente indisponível', soonBadge: 'Projeto em desenvolvimento',
+    br: { denied: 'Acesso negado', deniedBadge: 'Área privada', deniedMsg: 'Esta área só está disponível pela rede privada.', soon: 'Site em preparação', offline: 'Site fora do ar', badge: 'Temporariamente indisponível', soonBadge: 'Projeto em desenvolvimento',
           back: 'Estamos de volta', reloading: 'Recarregando…', msg: 'Estamos fazendo melhorias. Esta página se atualiza sozinha quando o site voltar.',
           soonMsg: 'Este site está sendo preparado. Esta página abre ele sozinha assim que for publicado.', building: 'Em desenvolvimento', credit: 'Desenvolvido por' },
-    en: { soon: 'Site in preparation', offline: 'Site offline', badge: 'Temporarily unavailable', soonBadge: 'Project in development',
+    en: { denied: 'Access denied', deniedBadge: 'Private area', deniedMsg: 'This area is only available on the private network.', soon: 'Site in preparation', offline: 'Site offline', badge: 'Temporarily unavailable', soonBadge: 'Project in development',
           back: 'We are back', reloading: 'Reloading…', msg: 'We are making improvements. This page refreshes by itself when the site is back.',
           soonMsg: 'This site is being prepared. This page opens it by itself as soon as it is published.', building: 'In development', credit: 'Built by' },
-    es: { soon: 'Sitio en preparación', offline: 'Sitio fuera de línea', badge: 'No disponible temporalmente', soonBadge: 'Proyecto en desarrollo',
+    es: { denied: 'Acceso denegado', deniedBadge: 'Área privada', deniedMsg: 'Esta área solo está disponible en la red privada.', soon: 'Sitio en preparación', offline: 'Sitio fuera de línea', badge: 'No disponible temporalmente', soonBadge: 'Proyecto en desarrollo',
           back: 'Hemos vuelto', reloading: 'Recargando…', msg: 'Estamos haciendo mejoras. Esta página se actualiza sola cuando el sitio vuelva.',
           soonMsg: 'Este sitio se está preparando. Esta página lo abre sola en cuanto se publique.', building: 'En desarrollo', credit: 'Desarrollado por' },
-    fr: { soon: 'Site en préparation', offline: 'Site hors ligne', badge: 'Temporairement indisponible', soonBadge: 'Projet en développement',
+    fr: { denied: 'Accès refusé', deniedBadge: 'Zone privée', deniedMsg: 'Cette zone n’est accessible que depuis le réseau privé.', soon: 'Site en préparation', offline: 'Site hors ligne', badge: 'Temporairement indisponible', soonBadge: 'Projet en développement',
           back: 'Nous sommes de retour', reloading: 'Rechargement…', msg: 'Nous faisons des améliorations. Cette page se recharge toute seule au retour du site.',
           soonMsg: 'Ce site est en préparation. Cette page l’ouvrira toute seule dès sa publication.', building: 'En développement', credit: 'Conçu par' }
   };
@@ -126,12 +126,12 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
   document.documentElement.lang = nav.slice(0, 2);
   var host = location.hostname.replace(/^www\./, ''), realHost = host && !/^[\d.]+$|^\[|^localhost$/.test(host);
   var status = $('status'), msg = $('msg');
-  status.textContent = MODE === 'offline' ? t.offline : t.soon;
+  status.textContent = MODE === 'offline' ? t.offline : MODE === 'denied' ? t.denied : t.soon;
   if (realHost) $('domain').textContent = host;
-  if (!msg.textContent.trim()) msg.textContent = MODE === 'offline' ? t.msg : t.soonMsg;
+  if (!msg.textContent.trim()) msg.textContent = MODE === 'offline' ? t.msg : MODE === 'denied' ? t.deniedMsg : t.soonMsg;
   document.title = status.textContent + (realHost ? ' · ' + host : NAME ? ' · ' + NAME : '');
-  $('code').textContent = MODE === 'offline' ? 'HTTP 503' : t.building;
-  $('badge').hidden = false; $('badge-text').textContent = MODE === 'offline' ? t.badge : t.soonBadge;
+  $('code').textContent = MODE === 'offline' ? 'HTTP 503' : MODE === 'denied' ? 'HTTP 403' : t.building;
+  $('badge').hidden = false; $('badge-text').textContent = MODE === 'offline' ? t.badge : MODE === 'denied' ? t.deniedBadge : t.soonBadge;
   $('credit-by').textContent = t.credit;
   var clock = $('clock');
   function tickClock() { var d = new Date(); clock.textContent = d.toLocaleTimeString(nav, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); clock.dateTime = d.toISOString(); }
@@ -629,7 +629,7 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
   }
   if (!PREVIEW) {
     var pollBrand = function () {
-      fetch('/__xdc_brand.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(applyBrand).catch(function () { });
+      fetch(MODE === 'denied' ? '/__xdc_denied_brand.json' : '/__xdc_brand.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(applyBrand).catch(function () { });
     };
     setInterval(function () { if (!document.hidden) pollBrand(); }, 15000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) pollBrand(); });

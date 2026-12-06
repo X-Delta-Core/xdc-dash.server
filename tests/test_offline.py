@@ -52,6 +52,13 @@ class PageTests(unittest.TestCase):
         self.assertNotIn('oculto', html)
         self.assertIn("LOGO = 'data:image/svg+xml;base64,AAAA'", html)
 
+    def test_denied_page_uses_the_same_design(self):
+        html = offline.page(b=BRAND, mode='denied')
+        self.assertIn('data-mode="denied"', html)
+        self.assertIn('Acesso negado · Loja &lt;Teste&gt;', html)
+        self.assertIn('__xdc_denied_brand.json', html)
+        self.assertNotIn('__', html.replace('__xdc', ''))
+
     def test_secondary_logo_wins_over_the_mark(self):
         html = offline.page(b={**BRAND, 'logo': 'data:image/png;base64,BBBB', 'secondary': True})
         self.assertIn("LOGO = 'data:image/png;base64,BBBB'", html)
