@@ -70,13 +70,54 @@ Pages.databases = {
     try { body = await DbTabs[tab](ctx); } catch (e) { body = H.panel('', `<div class="panel-body">${H.notice(esc(e.message), 'warning')}</div>`); }
     const where = current.container ? `Docker · ${esc(current.instance)}` : 'no servidor';
     return H.head(esc(name), `${esc(current.engine)} · ${where} · ${fmt.bytes(current.size)}${current.connections != null ? ` · ${dbConnections(current.connections)}` : ''}`,
-      `${DB_SYSTEM.has(name) ? '' : `${H.btn('Importar', 'dbhub-import', 'upload', '', `data-key="${esc(key)}" data-db="${esc(name)}"`)}${H.btn('Exportar', 'dbhub-export', 'download', '', `data-key="${esc(key)}" data-db="${esc(name)}"`)}`}${H.btn('Backup', 'backup', 'disk', '', `data-engine="${esc(current.engine)}" data-container="${esc(current.container || '')}" data-name="${esc(name)}"`)}${current.container || DB_SYSTEM.has(name) ? '' : H.btn('Ligar a um site', 'dbhub-link', 'link', 'primary', `data-key="${esc(key)}" data-db="${esc(name)}"`)}`,
+      `${DB_SYSTEM.has(name) ? '' : `${H.btn('Importar', 'dbhub-import', 'upload', '', `data-key="${esc(key)}" data-db="${esc(name)}"`)}${H.btn('Exportar', 'dbhub-export', 'download', '', `data-key="${esc(key)}" data-db="${esc(name)}"`)}`}${H.btn('Backup', 'backup', 'disk', '', `data-engine="${esc(current.engine)}" data-container="${esc(current.container || '')}" data-name="${esc(name)}"`)}${DB_SYSTEM.has(name) ? '' : H.btn('Repor', 'db-reset', 'refresh', 'danger', 'title="Apagar todos os dados e manter a estrutura (com cópia antes)"')}${current.container || DB_SYSTEM.has(name) ? '' : H.btn('Ligar a um site', 'dbhub-link', 'link', 'primary', `data-key="${esc(key)}" data-db="${esc(name)}"`)}`,
       '<a href="#databases">Bases de dados</a>')
       + `<div class="tabs" role="tablist">${[['tabelas', 'Tabelas', 'list'], ['sites', 'Sites e importação', 'globe'], ['sql', 'SQL', 'terminal'], ['ligacoes', 'Ligações', 'link'], ['utilizadores', 'Utilizadores', 'users']].map(([id, l, i]) => `<a href="${base}?tab=${id}" class="${id === tab ? 'active' : ''}" role="tab">${icon(i)}${l}</a>`).join('')}</div><div id="db-body">${body}</div>`;
   },
 };
 
 const DbState = { sql: '', write: false, result: null, filter: '' };
+
+/* Tabelas de dados largas: arrastar com o rato para mover em qualquer direção, sombras nos lados com mais colunas e roda do
+   rato na horizontal quando a tabela não tem mais para baixo. Um arrasto não abre a linha onde começou. */
+const DbGrid = {
+  edges(wrap) {
+    const frame = wrap.parentElement; if (!frame?.classList.contains('db-grid-frame')) return;
+    frame.classList.toggle('more-left', wrap.scrollLeft > 2);
+    frame.classList.toggle('more-right', wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2);
+  },
+  refresh() { document.querySelectorAll('.db-grid-wrap').forEach(DbGrid.edges); },
+};
+(() => {
+  let drag = null, moved = false;
+  document.addEventListener('pointerdown', e => {
+    const wrap = e.target.closest?.('.db-grid-wrap');
+    if (!wrap || e.button !== 0 || e.pointerType !== 'mouse' || e.target.closest('th button, a, input, select, textarea')) return;
+    drag = { wrap, x: e.clientX, y: e.clientY, left: wrap.scrollLeft, top: wrap.scrollTop }; moved = false;
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 6) return;
+    moved = true; drag.wrap.classList.add('dragging');
+    drag.wrap.scrollLeft = drag.left - dx; drag.wrap.scrollTop = drag.top - dy;
+    e.preventDefault();
+  });
+  const end = () => { if (drag) drag.wrap.classList.remove('dragging'); drag = null; setTimeout(() => { moved = false; }, 0); };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  document.addEventListener('click', e => { if (moved && e.target.closest?.('.db-grid-wrap')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('scroll', e => { if (e.target.classList?.contains('db-grid-wrap')) DbGrid.edges(e.target); }, true);
+  document.addEventListener('wheel', e => {
+    const wrap = e.target.closest?.('.db-grid-wrap');
+    if (!wrap || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const canDown = wrap.scrollHeight > wrap.clientHeight + 1, canSide = wrap.scrollWidth > wrap.clientWidth + 1;
+    if (!canDown && canSide) { wrap.scrollLeft += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
+  addEventListener('resize', () => DbGrid.refresh());
+  let pending = false;          // uma atualização por frame, por muitas mudanças que a página tenha
+  new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; DbGrid.refresh(); }); } })
+    .observe(document.getElementById('content') || document.body, { childList: true, subtree: true });
+})();
 
 function dbCell(value, column) {
   if (value == null) return '<span class="db-null">NULL</span>';
@@ -116,7 +157,7 @@ const DbTabs = {
   sql() {
     const r = DbState.result, tables = (Db.ctx.tables || []).slice(0, 8);
     return H.panel('Consola SQL', `<div class="panel-body stack"><textarea id="db-sql" rows="9" class="mono db-editor" spellcheck="false" placeholder="SELECT * FROM utilizadores LIMIT 20;">${esc(DbState.sql)}</textarea>${tables.length ? `<div class="row wrap">${tables.map(t => `<button type="button" class="chip" data-action="db-snippet" data-sql="${esc(`SELECT * FROM ${Db.sqlRef(t)} LIMIT 50;`)}">${esc(t.name)}</button>`).join('')}</div>` : ''}<div class="row wrap"><label class="check"><span class="switch"><input type="checkbox" id="db-write" ${DbState.write ? 'checked' : ''}><span></span></span><span>Permitir escrita <small class="muted">(INSERT, UPDATE, DELETE, estrutura)</small></span></label><span class="spacer"></span><small class="faint">Ctrl + Enter · máximo 30 s · auditado</small>${H.btn('Executar', 'db-run', 'play', 'primary')}</div></div>`
-      + (r ? r.error ? `<div class="panel-body">${H.notice(esc(r.error), 'danger')}</div>` : `<div class="panel-body row"><span class="badge ok">${r.rows.length} linhas</span><small class="muted">${r.ms} ms${r.truncated ? ' · limitado a 1000 linhas' : ''}</small><span class="spacer"></span>${r.rows.length ? `<button class="button tiny" data-action="db-export">${icon('download')}CSV</button>` : ''}</div>${r.columns.length ? `<div class="db-grid-wrap"><table class="db-data"><thead><tr>${r.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.rows.slice(0, 300).map(row => `<tr>${row.map(v => `<td>${dbCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="panel-body muted">Comando executado sem resultados para mostrar.</div>'}` : ''));
+      + (r ? r.error ? `<div class="panel-body">${H.notice(esc(r.error), 'danger')}</div>` : `<div class="panel-body row"><span class="badge ok">${r.rows.length} linhas</span><small class="muted">${r.ms} ms${r.truncated ? ' · limitado a 1000 linhas' : ''}</small><span class="spacer"></span>${r.rows.length ? `<button class="button tiny" data-action="db-export">${icon('download')}CSV</button>` : ''}</div>${r.columns.length ? `<div class="db-grid-frame"><div class="db-grid-wrap" tabindex="0" aria-label="Resultado (arrasta para ver mais colunas)"><table class="db-data"><thead><tr><th class="rn" aria-label="Linha">#</th>${r.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.rows.slice(0, 300).map((row, i) => `<tr><td class="rn">${i + 1}</td>${row.map(v => `<td>${dbCell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : '<div class="panel-body muted">Comando executado sem resultados para mostrar.</div>'}` : ''));
   },
 
   async ligacoes() {
@@ -174,10 +215,10 @@ async function dbTableView(ctx, table) {
   const keyed = !isView && data.columns.some(c => c.pk);
   const from = data.total ? page * data.size + 1 : 0, to = page * data.size + data.rows.length;
   const header = data.columns.map(c => `<th class="${NUMERIC.test(c.type) ? 'num' : ''}" aria-sort="${data.sort === c.name ? (data.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" data-action="db-sort" data-column="${esc(c.name)}"><span>${c.pk ? icon('key') : ''}${esc(c.name)}${data.sort === c.name ? `<b>${data.dir === 'desc' ? '↓' : '↑'}</b>` : ''}</span><small>${esc(c.type)}</small></button></th>`).join('');
-  const body = data.rows.map((r, i) => `<tr class="clickable" data-action="db-row" data-i="${i}" tabindex="0">${r.map((v, j) => `<td class="${NUMERIC.test(data.columns[j].type) ? 'num' : ''}">${dbCell(v, data.columns[j])}</td>`).join('')}</tr>`).join('');
+  const body = data.rows.map((r, i) => `<tr class="clickable" data-action="db-row" data-i="${i}" tabindex="0"><td class="rn">${fmt.num(from + i)}</td>${r.map((v, j) => `<td class="${NUMERIC.test(data.columns[j].type) ? 'num' : ''}">${dbCell(v, data.columns[j])}</td>`).join('')}</tr>`).join('');
   return H.panel(`<span class="mono">${esc(table.name)}</span>`,
     `<div class="db-toolbar"><form id="db-search" class="search">${icon('search')}<input type="search" name="q" placeholder="Procurar em todas as colunas e premir Enter" value="${esc(search)}" aria-label="Procurar linhas"></form><span class="spacer"></span><label class="db-size">Linhas<select id="db-size">${[25, 50, 100, 200].map(n => `<option ${n === data.size ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${data.rows.length ? H.btn('CSV', 'db-page-csv', 'download', 'sm') : ''}${isView ? '' : H.btn('Nova linha', 'db-row-new', 'plus', 'sm primary')}</div>`
-    + (data.rows.length ? `<div class="db-grid-wrap"><table class="db-data"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>` : H.empty(search ? 'Nada encontrado' : 'Tabela vazia', search ? 'Experimenta outro termo de pesquisa.' : 'Ainda não há linhas.', 'list', search ? H.btn('Limpar pesquisa', 'db-search-clear', 'close', 'sm') : ''))
+    + (data.rows.length ? `<div class="db-grid-frame"><div class="db-grid-wrap" tabindex="0" aria-label="Dados da tabela (arrasta ou usa as setas para ver mais colunas)"><table class="db-data"><thead><tr><th class="rn" aria-label="Linha">#</th>${header}</tr></thead><tbody>${body}</tbody></table></div></div>` : H.empty(search ? 'Nada encontrado' : 'Tabela vazia', search ? 'Experimenta outro termo de pesquisa.' : 'Ainda não há linhas.', 'list', search ? H.btn('Limpar pesquisa', 'db-search-clear', 'close', 'sm') : ''))
     + `<div class="dt-foot"><span>${from}–${to} de ${fmt.num(data.total)}${keyed || isView ? '' : ' · sem chave primária: só leitura e inserção'}</span><div class="pager">${page ? `<a class="button tiny" href="#${Db.url({ p: page - 1 || '' })}">Anterior</a>` : ''}${to < data.total ? `<a class="button tiny" href="#${Db.url({ p: page + 1 })}">Seguinte</a>` : ''}</div></div>`,
     switcher, isView ? 'Vista (só leitura)' : `${fmt.bytes(table.size)} · ${data.columns.length} colunas · carrega numa linha para ver ou editar`);
 }
@@ -309,6 +350,13 @@ Object.assign(ACTIONS, {
   'db-column-new': () => dbColumnDesigner(),
   'db-table-drop': () => { const t = Db.ctx.table; operation({ title: 'Eliminar tabela', danger: true, confirmLabel: 'Eliminar tabela', icon: 'trash', typeToConfirm: t.name, message: `A tabela <strong>${esc(t.name)}</strong> e todas as suas linhas serão eliminadas.`, details: ['É guardado um dump da tabela nos backups antes de eliminar.', 'As aplicações que usam esta tabela podem falhar.'], request: () => post(Db.api('/drop'), { schema: t.schema, table: t.name, confirm: t.name }), success: 'Tabela eliminada.' }).then(() => Db.go({}, ['t', 's', 'v', 'p', 'q'])); },
   'db-column-drop': el => { const t = Db.ctx.table, column = el.dataset.column; operation({ title: 'Eliminar coluna', danger: true, confirmLabel: 'Eliminar coluna', icon: 'trash', typeToConfirm: column, message: `A coluna <strong>${esc(column)}</strong> de <strong>${esc(t.name)}</strong> e os seus valores serão apagados.`, details: ['É guardado um dump da tabela nos backups antes de eliminar.'], request: () => post(Db.api('/drop'), { schema: t.schema, table: t.name, column, confirm: column }), success: 'Coluna eliminada.' }); },
+  'db-reset': () => {
+    const name = Db.ctx.name;
+    operation({ title: 'Repor a base de dados', danger: true, confirmLabel: 'Apagar todos os dados', icon: 'refresh', typeToConfirm: name,
+      message: `Todas as linhas de todas as tabelas de <strong>${esc(name)}</strong> são apagadas e os contadores automáticos voltam a 1.`,
+      details: ['Antes é guardada uma cópia completa (estrutura e dados) em Bases de dados → Backups.', 'As tabelas, colunas, índices, relações e utilizadores ficam como estão.', 'As aplicações ligadas a esta base passam a vê-la vazia.'],
+      request: () => post(Db.api('/reset'), { confirm: name }), success: 'Base de dados reposta: todas as tabelas vazias.' }).then(() => App.rerender());
+  },
   'db-sort': el => { const d = Db.ctx.data, column = el.dataset.column; Db.go({ sort: column, dir: d.sort === column && d.dir === 'asc' ? 'desc' : '', p: '' }); },
   'db-row': el => dbRowSheet(Number(el.dataset.i)),
   'db-row-new': async () => {

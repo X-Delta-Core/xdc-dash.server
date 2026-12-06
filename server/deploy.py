@@ -545,12 +545,23 @@ OLD_DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: nomes que nenhum projeto se
                           '    access_log off;\n    return 444;\n}\n')
 # Um domínio apontado para o servidor que nenhum projeto serve mostra a página «Em breve» com a marca do painel; pedidos pelo IP
 # ou sem nome continuam sem resposta (444), para quem varre endereços não saber o que corre aqui.
-DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: domínios sem projeto mostram «Em breve»; IPs e pedidos sem nome não recebem resposta.\n'
+PREVIOUS_DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: domínios sem projeto mostram «Em breve»; IPs e pedidos sem nome não recebem resposta.\n'
+                               'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
+                               '    access_log off;\n    root /var/lib/xdc-offline/_soon;\n'
+                               '    if ($host ~ "^$|^[0-9.]+$|^\\[|:") { return 444; }\n'
+                               '    location = /index.html { add_header Cache-Control "no-store" always; add_header X-Robots-Tag "noindex" always; '
+                               'add_header X-Content-Type-Options nosniff always; }\n'
+                               '    location / { try_files /index.html =444; }\n}\n')
+# `__xdc_brand.json`: a página aberta atualiza-se sozinha quando a marca muda; `X-XDC-Soon`: ela sabe que o domínio continua sem
+# projeto e recarrega quando um projeto passa a servi-lo.
+DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: domínios sem projeto mostram «Em preparação»; IPs e pedidos sem nome não recebem resposta.\n'
                       'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
                       '    access_log off;\n    root /var/lib/xdc-offline/_soon;\n'
                       '    if ($host ~ "^$|^[0-9.]+$|^\\[|:") { return 444; }\n'
                       '    location = /index.html { add_header Cache-Control "no-store" always; add_header X-Robots-Tag "noindex" always; '
-                      'add_header X-Content-Type-Options nosniff always; }\n'
+                      'add_header X-Content-Type-Options nosniff always; add_header X-XDC-Soon 1 always; }\n'
+                      '    location = /__xdc_brand.json { default_type application/json; add_header Cache-Control "no-store" always; '
+                      'add_header X-Robots-Tag "noindex" always; add_header X-Content-Type-Options nosniff always; add_header X-XDC-Soon 1 always; }\n'
                       '    location / { try_files /index.html =444; }\n}\n')
 STOCK_DEFAULT = Path('/etc/nginx/sites-enabled/default')
 LOG_FORMAT = Path('/etc/nginx/conf.d/xdc-00-logformat.conf')
@@ -595,9 +606,9 @@ def ensure_nginx_base():
         offline.write_soon()
     except OSError:
         pass
-    if DEFAULT_VHOST.exists() and DEFAULT_VHOST.read_text() == OLD_DEFAULT_VHOST_TEXT:
+    if DEFAULT_VHOST.exists() and DEFAULT_VHOST.read_text() in (OLD_DEFAULT_VHOST_TEXT, PREVIOUS_DEFAULT_VHOST_TEXT):
         try:
-            _replace_vhost(DEFAULT_VHOST, DEFAULT_VHOST_TEXT)     # versão anterior (só 444): passa a mostrar «Em breve» aos domínios
+            _replace_vhost(DEFAULT_VHOST, DEFAULT_VHOST_TEXT)     # versões anteriores (só 444; sem atualização em tempo real)
         except Exception:
             pass
     if not DEFAULT_VHOST.exists():

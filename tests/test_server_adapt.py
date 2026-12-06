@@ -284,6 +284,30 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in releases.iterdir()), ['20260101', '20260104', '20260105'])
 
 
+class DbResetTests(unittest.TestCase):
+    """Repor uma base de dados: esvazia só tabelas (não vistas), repõe contadores e nunca toca nas bases do sistema."""
+
+    def test_statements_for_each_engine(self):
+        from server import dbexplorer
+        rows = [{'schema': 'public', 'name': 'users', 'kind': 'table'}, {'schema': 'public', 'name': 'orders', 'kind': 'table'},
+                {'schema': 'public', 'name': 'report', 'kind': 'view'}]
+        pg = dbexplorer.Target('postgresql', 'loja')
+        self.assertEqual(dbexplorer.reset_statements(pg, rows), ['TRUNCATE TABLE "public"."users", "public"."orders" RESTART IDENTITY CASCADE'])
+        maria = dbexplorer.Target('mariadb', 'loja')
+        self.assertEqual(dbexplorer.reset_statements(maria, rows), ['SET FOREIGN_KEY_CHECKS=0', 'TRUNCATE TABLE `users`', 'TRUNCATE TABLE `orders`', 'SET FOREIGN_KEY_CHECKS=1'])
+        self.assertEqual(dbexplorer.reset_statements(pg, [{'schema': 'public', 'name': 'v', 'kind': 'view'}]), [])
+
+    def test_system_databases_and_wrong_confirmation_are_refused(self):
+        from fastapi import HTTPException
+        from server import dbexplorer
+        with self.assertRaises(HTTPException) as e:
+            dbexplorer.reset('postgresql', 'postgres', dbexplorer.ResetIn(confirm='postgres'))
+        self.assertEqual(e.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as e:
+            dbexplorer.reset('postgresql', 'loja', dbexplorer.ResetIn(confirm='outra'))
+        self.assertIn('nome exato', e.exception.detail)
+
+
 class DbExplorerTests(unittest.TestCase):
     """Bases de dados em containers: chaves, leitura sem perder NULL nem texto com várias linhas, e SQL gerado."""
 

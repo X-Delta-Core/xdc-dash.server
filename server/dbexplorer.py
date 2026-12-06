@@ -543,6 +543,63 @@ def _backup(t, schema, table, log):
     log(f'Backup {path.name} criado.')
 
 
+SYSTEM_DBS = {'postgres', 'template0', 'template1', 'mysql', 'information_schema', 'performance_schema', 'sys'}
+
+
+class ResetIn(BaseModel):
+    confirm: str
+
+
+def dump_database(t):
+    """Dump SQL da base inteira (estrutura e dados)."""
+    if t.pg:
+        tool = ['docker', 'exec', t.container, 'pg_dump', '-U', t.user] if t.container else ['runuser', '-u', 'postgres', '--', 'pg_dump']
+        return execute(tool + ['--no-owner', '--', t.db], timeout=1800)
+    if t.container:
+        return execute(container_dump(t.container, t.db, '--single-transaction', '--routines'), timeout=1800)
+    return execute([shutil.which('mariadb-dump') or 'mysqldump', '--single-transaction', '--routines', '--', t.db], timeout=1800)
+
+
+def reset_statements(t, rows):
+    """Esvazia todas as tabelas (não as vistas) e repõe os contadores automáticos; a estrutura fica."""
+    names = [t.table_ref(r['schema'], r['name']) for r in rows if r['kind'] == 'table']
+    if not names:
+        return []
+    if t.pg:
+        return [f"TRUNCATE TABLE {', '.join(names)} RESTART IDENTITY CASCADE"]
+    return ['SET FOREIGN_KEY_CHECKS=0', *[f'TRUNCATE TABLE {n}' for n in names], 'SET FOREIGN_KEY_CHECKS=1']
+
+
+@router.post('/{key}/{db}/reset')
+def reset(key: str, db: str, data: ResetIn):
+    """Repor a base de dados: apaga todos os dados de todas as tabelas, mantém a estrutura (tabelas, colunas, índices,
+    relações) e os utilizadores. Antes, guarda um dump completo nos backups."""
+    if db in SYSTEM_DBS:
+        raise HTTPException(400, 'As bases de dados do sistema não se podem repor.')
+    if data.confirm != db:
+        raise HTTPException(400, 'Escreve o nome exato da base de dados para confirmar.')
+    t = target(key, db)
+    rows = tables(key, db)
+
+    def perform(log):
+        root = store.DATA / 'backups'
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = root / f"{re.sub(r'[^\w.-]', '_', db)}-before-reset-{time.strftime('%Y%m%d-%H%M%S')}.sql"
+        log('A guardar uma cópia completa antes de apagar os dados…')
+        path.write_text(dump_database(t), encoding='utf-8')
+        path.chmod(0o600)
+        log(f'Backup {path.name} criado ({path.stat().st_size / 1048576:.1f} MB). Podes descarregá-lo em Bases de dados → Backups.')
+        statements = reset_statements(t, rows)
+        if not statements:
+            log('A base de dados não tem tabelas: nada para apagar.')
+            return
+        t.script(statements)
+        count = sum(1 for r in rows if r['kind'] == 'table')
+        log(f'✓ {count} tabelas esvaziadas e contadores repostos. A estrutura e os utilizadores ficaram.')
+    store.audit('db.reset', f'{key}/{db}')
+    return _core().enqueue(f'database.reset.{key}.{db}', perform, unique=True)
+
+
 @router.post('/{key}/{db}/drop')
 def drop(key: str, db: str, data: DropIn):
     """Elimina uma tabela ou uma coluna, sempre depois de guardar um dump da tabela."""

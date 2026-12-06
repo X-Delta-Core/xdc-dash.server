@@ -6,6 +6,15 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.8.18 · 2026-12-06
+
+**Offline and «In preparation» pages that update live, the new DELTA CORE wordmark, and a better database explorer**
+- **Public pages update by themselves.** Next to every offline page (and the page of domains without a project) there is now a small `__xdc_brand.json`. An open page reads it every 15 seconds and, when you change the logo, the colour or the preset brand in the panel, swaps everything in place without reloading. Pages are written atomically, so a visitor who loads one while the panel rewrites it gets the previous complete page and never half a file (that was the black page with only «Em breve»). After the update, the panel rewrites every page and its Nginx rule by itself.
+- **«In preparation» instead of «Coming soon».** Domains pointing to the server without a project show the same page as an offline site, with «Site in preparation» and «Project in development», and open the site by themselves as soon as a project is published there.
+- **DELTA CORE wordmark redrawn like the X.** Solid letters, 45° cuts, the A as an open delta, the R leg as a separate piece (the same cut that splits the X) and the X gold gradient, in the dark and light versions of the X Delta Core preset.
+- **Reset a database.** A «Reset» button on each database empties every table and restarts the counters, keeping tables, columns, indexes, relations and users. A complete dump is saved in Databases → Backups first, and the database name must be typed to confirm.
+- **Data tables you can move around.** Row numbers in a fixed first column, a visible scroll bar, drag with the mouse to move in any direction, the mouse wheel moves sideways when there is nothing more below, and a shadow shows the side with more columns. Also in SQL results.
+
 ## 0.8.17 · 2026-12-06
 
 **Private access: a domain that only opens to you, outside the paths the apps use; a new offline page**

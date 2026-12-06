@@ -1,14 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 932 116" role="img" aria-label="Delta Core">
-  <!-- XDC Control - (c) 2026 X Delta Core - logotipo por extenso (temas escuros): segue o simbolo X e le-se «X DELTA CORE». Letras desenhadas, sem tipo de letra. -->
-  <g fill="none" stroke="#f6f1e7" stroke-width="15" stroke-linejoin="miter" stroke-miterlimit="6">
-    <path d="M7.5 7.5H36A42.5 42.5 0 0 1 36 92.5H7.5Z"/>
-    <path d="M176 7.5H113.5V92.5H176M113.5 50H164"/>
-    <path d="M205.500 0V92.5H264"/>
-    <path d="M280 7.500H360M320 7.500V100"/>
-    <path d="M370 100L411 12L452 100"/>
-    <path d="M592.6 22.700A42.500 42.500 0 1 0 592.600 77.300"/>
-    <circle cx="678" cy="50" r="42.500"/>
-    <path d="M757.500 100V7.500H794A23.500 23.500 0 0 1 794 54.500H757.500M790 54.500L822 100"/>
-    <path d="M916 7.500H853.500V92.500H916M853.500 50H904"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 862 108" role="img" aria-label="Delta Core">
+  <!-- XDC Control - (c) 2026 X Delta Core - logotipo por extenso (temas escuros): o mesmo desenho do simbolo X — letras cheias, cortes a 45 graus e pecas separadas, com o dourado do X. Le-se «X DELTA CORE». Letras desenhadas, sem tipo de letra. -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="854" y2="100">
+      <stop offset="0" stop-color="#f3dfa9"/>
+      <stop offset=".5" stop-color="#cfa95f"/>
+      <stop offset="1" stop-color="#9a7532"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#g)" fill-rule="evenodd">
+    <path d="M0.0 0.0L46.0 0.0L76.0 30.0L76.0 70.0L46.0 100.0L0.0 100.0ZM19.0 19.0L38.1 19.0L57.0 37.9L57.0 62.1L38.1 81.0L19.0 81.0Z"/>
+    <path d="M98.0 0.0L162.0 0.0L162.0 19.0L117.0 19.0L117.0 40.5L152.0 40.5L152.0 59.5L117.0 59.5L117.0 81.0L162.0 81.0L162.0 100.0L98.0 100.0Z"/>
+    <path d="M184.0 0.0L203.0 0.0L203.0 81.0L244.0 81.0L244.0 100.0L184.0 100.0Z"/>
+    <path d="M266.0 0.0L336.0 0.0L336.0 19.0L266.0 19.0Z"/>
+    <path d="M291.5 26.0L310.5 26.0L310.5 100.0L291.5 100.0Z"/>
+    <path d="M358.0 100.0L388.2 0.0L411.8 0.0L442.0 100.0L421.4 100.0L400.0 26.6L378.6 100.0Z"/>
+    <path d="M518.0 0.0L566.0 0.0L566.0 19.0L525.9 19.0L513.0 31.9L513.0 68.1L525.9 81.0L566.0 81.0L566.0 100.0L518.0 100.0L494.0 76.0L494.0 24.0Z"/>
+    <path d="M588.0 24.0L612.0 0.0L648.0 0.0L672.0 24.0L672.0 76.0L648.0 100.0L612.0 100.0L588.0 76.0ZM607.0 31.9L619.9 19.0L640.1 19.0L653.0 31.9L653.0 68.1L640.1 81.0L619.9 81.0L607.0 68.1Z"/>
+    <path d="M694.0 0.0L750.0 0.0L768.0 18.0L768.0 40.0L750.0 58.0L713.0 58.0L713.0 100.0L694.0 100.0ZM713.0 19.0L742.1 19.0L749.0 25.9L749.0 32.1L742.1 39.0L713.0 39.0Z"/>
+    <path d="M723.6 65.0L748.3 65.0L768.0 100.0L743.3 100.0Z"/>
+    <path d="M790.0 0.0L854.0 0.0L854.0 19.0L809.0 19.0L809.0 40.5L844.0 40.5L844.0 59.5L809.0 59.5L809.0 81.0L854.0 81.0L854.0 100.0L790.0 100.0Z"/>
   </g>
 </svg>

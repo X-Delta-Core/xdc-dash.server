@@ -7,9 +7,17 @@ Docker) param para não gastar memória. Ao ligar, os processos arrancam primeir
 
 O Nginx recebe uma linha `include /etc/nginx/xdc-offline/<id>.conf;` no início de cada bloco `server` do virtual host
 (também nos ficheiros com TLS do Certbot): o ficheiro incluído devolve 503 a tudo menos a `/.well-known/` (renovação de
-certificados) e serve a página com `X-XDC-Offline: 1`, que a monitorização de uptime reconhece como «desligado de propósito»."""
+certificados) e serve a página com `X-XDC-Offline: 1`, que a monitorização de uptime reconhece como «desligado de propósito».
+
+Em tempo real: ao lado de cada página fica `__xdc_brand.json` (nome, cores, logótipo e uma versão). A página aberta no
+navegador lê-o de 15 em 15 segundos e, quando a marca muda no painel (logótipo, cor, marca pronta), troca tudo no sítio,
+sem recarregar. Os ficheiros são escritos de forma atómica (ficheiro temporário + rename): quem pede a página enquanto o
+painel a reescreve recebe a versão anterior inteira, nunca meia página (que ficava preta, só com «Em breve»)."""
 import base64
+import hashlib
 import html
+import json
+import os
 import re
 import shutil
 import time
@@ -28,6 +36,7 @@ BRAND_DIR = WEB / 'brand'
 PAGES = Path('/var/lib/xdc-offline')         # fora de /srv: legível pelo Nginx (www-data) e sem nada do projeto
 SNIPPETS = Path('/etc/nginx/xdc-offline')
 PAGE = '__xdc_offline.html'
+BRAND_JSON = '__xdc_brand.json'
 MIME = {'.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
 INCLUDE = re.compile(r'^[ \t]*include /etc/nginx/xdc-offline/[a-z0-9-]+\.conf;[^\n]*\n', re.M)
 SERVER = re.compile(r'^([ \t]*server\s*\{[ \t]*\n)', re.M)
@@ -83,14 +92,40 @@ def page(site=None, message=None, preview=False, b=None, mode='offline'):
     name = html.escape(b['name'])
     shape = b['logo'] if b.get('secondary') else (b['icon'] or b['logo'])
     text = '' if mode == 'soon' else (message if message is not None else (site or {}).get('offline_message') or '')
-    values = {'__TITLE__': ('Em breve' if mode == 'soon' else 'Offline') + f' · {name}', '__FAVICON__': b['favicon'] or shape or 'data:,',
+    values = {'__TITLE__': ('Em preparação' if mode == 'soon' else 'Offline') + f' · {name}', '__FAVICON__': b['favicon'] or shape or 'data:,',
               '__ACCENT__': b['accent'], '__ACCENT2__': b['accent2'], '__MODE__': 'soon' if mode == 'soon' else 'offline',
               '__LOGO_SRC__': shape or '', '__MESSAGE__': html.escape(text[:280]), '__NAME__': name,
-              '__NAME_JS__': name.replace('\\', '').replace("'", '’'), '__PREVIEW__': 'true' if preview else 'false'}
+              '__NAME_JS__': name.replace('\\', '').replace("'", '’'), '__PREVIEW__': 'true' if preview else 'false',
+              '__BRAND_V__': payload(b)['v']}
     out = TEMPLATE.read_text(encoding='utf-8')
     for key, value in values.items():
         out = out.replace(key, value)
     return out
+
+
+def payload(b=None):
+    """O que a página aberta precisa para se atualizar sozinha (`__xdc_brand.json`). `v` muda sempre que algo muda."""
+    b = b or brand()
+    shape = b['logo'] if b.get('secondary') else (b['icon'] or b['logo'])
+    data = {'name': b['name'], 'accent': b['accent'], 'accent2': b['accent2'], 'logo': shape or '', 'favicon': b['favicon'] or shape or ''}
+    data['v'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+    return data
+
+
+def _write(path, text):
+    """Escrita atómica: o Nginx serve sempre o ficheiro antigo inteiro ou o novo inteiro, nunca meio ficheiro."""
+    temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    temporary.write_text(text, encoding='utf-8')
+    temporary.chmod(0o644)
+    os.replace(temporary, path)
+
+
+def _write_folder(folder, name, text, b):
+    folder.mkdir(parents=True, exist_ok=True)
+    PAGES.chmod(0o755)
+    folder.chmod(0o755)
+    _write(folder / BRAND_JSON, json.dumps(payload(b)))
+    _write(folder / name, text)
 
 
 # ---------------------------------------------------------------- Nginx
@@ -108,9 +143,18 @@ location = /{PAGE} {{
     add_header X-Robots-Tag "noindex" always;
     add_header X-Content-Type-Options nosniff always;
 }}
+location = /{BRAND_JSON} {{
+    root {folder};
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    add_header X-XDC-Offline 1 always;
+    add_header X-Robots-Tag "noindex" always;
+    add_header X-Content-Type-Options nosniff always;
+}}
 set $xdc_offline 1;
 if ($uri ~ "^/\\.well-known/") {{ set $xdc_offline 0; }}
 if ($uri = /{PAGE}) {{ set $xdc_offline 0; }}
+if ($uri = /{BRAND_JSON}) {{ set $xdc_offline 0; }}
 if ($xdc_offline) {{ return 503; }}
 '''
 
@@ -125,18 +169,19 @@ def apply(text, site):
 
 
 def prepare(site, b=None):
-    """Escreve a página e o ficheiro incluído pelo Nginx (antes de o virtual host os referir)."""
+    """Escreve a página, o `__xdc_brand.json` e o ficheiro incluído pelo Nginx (antes de o virtual host os referir).
+    Devolve True quando o ficheiro do Nginx mudou (é preciso recarregar o Nginx)."""
     if not site.get('offline') or not system.LINUX:
-        return
-    folder = PAGES / site['id']
-    folder.mkdir(parents=True, exist_ok=True)
-    PAGES.chmod(0o755)
-    folder.chmod(0o755)
-    target = folder / PAGE
-    target.write_text(page(site, b=b), encoding='utf-8')
-    target.chmod(0o644)
+        return False
+    b = b or brand()
+    _write_folder(PAGES / site['id'], PAGE, page(site, b=b), b)
     SNIPPETS.mkdir(parents=True, exist_ok=True)
-    (SNIPPETS / f"{site['id']}.conf").write_text(snippet(site))
+    conf = SNIPPETS / f"{site['id']}.conf"
+    text = snippet(site)
+    if conf.is_file() and conf.read_text() == text:
+        return False
+    _write(conf, text)
+    return True
 
 
 def cleanup(site_id):
@@ -147,20 +192,17 @@ def cleanup(site_id):
 
 
 def write_soon(b=None):
-    """Página «Em breve» dos domínios que apontam para o servidor sem nenhum projeto (servida pelo virtual host por omissão)."""
+    """Página «Em preparação» dos domínios que apontam para o servidor sem nenhum projeto (virtual host por omissão)."""
     if not system.LINUX:
         return
-    folder = PAGES / '_soon'
-    folder.mkdir(parents=True, exist_ok=True)
-    PAGES.chmod(0o755)
-    folder.chmod(0o755)
-    target = folder / 'index.html'
-    target.write_text(page(mode='soon', b=b), encoding='utf-8')
-    target.chmod(0o644)
+    b = b or brand()
+    _write_folder(PAGES / '_soon', 'index.html', page(mode='soon', b=b), b)
 
 
-def refresh_pages():
-    """A marca mudou: refaz a página «Em breve» e a de cada site desligado (o Nginx lê o ficheiro a cada pedido)."""
+def refresh_pages(reload=True):
+    """A marca mudou (ou o painel arrancou numa versão nova): refaz a página «Em preparação» e a de cada site desligado, com
+    o `__xdc_brand.json` de onde as páginas abertas se atualizam sozinhas. O Nginx lê os ficheiros a cada pedido; só é
+    recarregado se o ficheiro incluído de algum site mudou (versão nova do painel)."""
     if not system.LINUX:
         return
     b = brand()
@@ -168,11 +210,17 @@ def refresh_pages():
         write_soon(b)
     except OSError:
         pass
-    sites = [s for s in store.sites() if s.get('offline')]
-    for site in sites:
+    changed = False
+    for site in [s for s in store.sites() if s.get('offline')]:
         try:
-            prepare(site, b=b)
+            changed = prepare(site, b=b) or changed
         except OSError:
+            pass
+    if changed and reload:
+        try:
+            system.run(['nginx', '-t'])
+            system.run(['systemctl', 'reload', 'nginx'])
+        except Exception:
             pass
 
 

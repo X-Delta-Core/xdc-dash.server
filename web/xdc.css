@@ -938,7 +938,23 @@ html:root.t-claro .sidebar { --acc2: #93a5ff; }
 .db-toolbar .search { flex:1 1 240px; max-width:420px; }
 .db-size { display:flex; flex-direction:row; align-items:center; gap:7px; margin:0; font-size:12px; color:var(--muted); }
 .db-size select { width:auto; }
-.db-grid-wrap { overflow:auto; max-height:min(62vh, 640px); }
+.db-grid-frame { position:relative; }
+.db-grid-frame::before, .db-grid-frame::after { content:""; position:absolute; top:0; bottom:10px; width:28px; pointer-events:none; z-index:4; opacity:0; transition:opacity .2s; }
+.db-grid-frame::before { left:44px; background:linear-gradient(90deg, rgba(0,0,0,.28), transparent); }
+.db-grid-frame::after { right:10px; background:linear-gradient(270deg, rgba(0,0,0,.28), transparent); }
+.db-grid-frame.more-left::before, .db-grid-frame.more-right::after { opacity:1; }
+.db-grid-wrap { overflow:auto; max-height:min(70vh, 760px); cursor:grab; scrollbar-width:thin; scrollbar-color:var(--border-strong, #888) transparent; overscroll-behavior:contain; }
+.db-grid-wrap.dragging { cursor:grabbing; user-select:none; }
+.db-grid-wrap.dragging tr.clickable:hover td { background:inherit; }
+.db-grid-wrap:focus-visible { outline:2px solid var(--acc); outline-offset:-2px; }
+.db-grid-wrap::-webkit-scrollbar { width:10px; height:10px; }
+.db-grid-wrap::-webkit-scrollbar-thumb { background:var(--border-strong, #888); border-radius:10px; border:2px solid var(--surface); }
+.db-grid-wrap::-webkit-scrollbar-thumb:hover { background:var(--muted); }
+.db-grid-wrap::-webkit-scrollbar-track, .db-grid-wrap::-webkit-scrollbar-corner { background:transparent; }
+table.db-data .rn { position:sticky; left:0; z-index:2; min-width:44px; text-align:right; color:var(--muted); background:var(--surface); font-variant-numeric:tabular-nums; border-right:1px solid var(--border); }
+table.db-data th.rn { z-index:3; padding:9px 10px; font-weight:600; }
+table.db-data td.rn { padding:8px 10px; font-size:11.5px; }
+table.db-data tbody tr:nth-child(even) td.rn, table.db-data tbody tr.clickable:hover td.rn { background:var(--surface); }   /* fixa: nunca transparente por cima dos dados */
 table.db-data { width:max-content; min-width:100%; border-collapse:separate; border-spacing:0; font-size:12.5px; }
 table.db-data th { position:sticky; top:0; z-index:1; background:var(--surface); text-align:left; padding:0; border-bottom:1px solid var(--border); white-space:nowrap; text-transform:none; letter-spacing:0; }
 table.db-data th button, table.db-data th:not(:has(button)) { font:inherit; color:inherit; }
