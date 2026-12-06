@@ -792,3 +792,68 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .more-item.danger { color: var(--danger); }
 .more-item:disabled { opacity: .45; cursor: not-allowed; }
 @media (pointer: coarse) { .more-item { min-height: 44px; } }
+
+/* ---------- 0.9.1 · Monitorização → Visitas (todos os sites) ---------- */
+.monitoring-tabs { flex-wrap: wrap; }
+.visits-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.visits-head .button-group { flex-wrap: wrap; }
+.visits-site-pick select { min-width: 200px; max-width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface, transparent); color: var(--text); font: inherit; font-size: 13px; }
+.visits-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--acc) 8%, transparent); font-size: 13px; }
+.visits-scope > span { flex: 1 1 auto; min-width: 0; }
+.visits-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.visits-cards .traffic-card small { display: flex; align-items: center; gap: 6px; } .visits-cards .traffic-card small svg { width: 14px; height: 14px; }
+.visits-cards .traffic-card strong { font-variant-numeric: tabular-nums; min-width: 0; }
+.visits-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+.visits-grid > * { min-width: 0; }
+.visits-tabs { flex-wrap: wrap; justify-content: flex-end; }
+.visits-audience { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.visits-audience h3 { margin: 0; font-size: 13px; }
+.visits-audience .resource-top { gap: 8px; } .visits-audience .resource-top strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visits-audience .num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.visits-sites th[scope=row] { position: relative; min-width: 180px; max-width: 320px; padding-left: 16px; text-align: left; font-weight: inherit; }
+.visits-site { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--text); text-decoration: none; }
+.visits-site strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visits-site:hover strong { color: var(--acc); }
+.visits-bar { display: block; height: 3px; margin-top: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
+.visits-bar::before { content: ""; display: block; height: 100%; width: var(--w, 0%); background: var(--acc); border-radius: inherit; }
+.visits-sites td.num, .visits-sites th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.visits-counters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.visits-counter { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; box-shadow: 0 0 0 1px var(--border) inset; min-width: 0; }
+.visits-counter.is-error { box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent) inset; }
+.vc-main { display: grid; gap: 2px; min-width: 0; }
+.vc-main small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-main strong { font-size: 1.5rem; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.vc-main span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.visits-counter.is-error .vc-main span { color: var(--danger); }
+.vc-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.vc-meta code { min-width: 0; font-size: 11.5px; color: var(--muted); }
+.visits-privacy { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12px; } .visits-privacy svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+@media (max-width: 1100px) { .visits-grid { grid-template-columns: minmax(0, 1fr); } .visits-tabs { justify-content: flex-start; } }
+@media (max-width: 640px) {
+  .visits-head { align-items: stretch; } .visits-site-pick, .visits-site-pick select { width: 100%; }
+  .visits-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .visits-cards .traffic-card { padding: 12px; } .visits-cards .traffic-card strong { font-size: 1.1rem; }
+  .traffic-top .panel-head { flex-direction: column; align-items: stretch; }
+}
+
+/* 0.9.1 · Rede → Videochamadas (TURN) */
+.turn-guard { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.turn-howto > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.turn-howto pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 0.9.1 · barra de topo numa só linha entre 700 e 1100 px: a pesquisa encolhe e o caminho corta com reticências (antes partia em
+   duas linhas e as ações ficavam por baixo, a tapar o título da página) */
+@media (min-width: 700px) and (max-width: 1100px) {
+  .topbar { flex-wrap: nowrap; }
+  .topbar .breadcrumb { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .topbar .command-trigger { flex: 1 1 160px; min-width: 44px; max-width: 320px; }
+  .topbar .top-actions { flex: none; }
+}
+@media (min-width: 700px) and (max-width: 860px) { .topbar .command-trigger > span:not(#top-orb), .topbar .command-trigger kbd { display: none; } .topbar .command-trigger { flex: 0 0 44px; justify-content: center; } }
+/* 0.9.1 · listas «chave: valor» (`.kv`) nunca espremem o valor: a etiqueta ocupa no máximo 45% e no telemóvel ficam uma por baixo
+   da outra (antes, uma etiqueta comprida deixava o valor numa coluna de uma letra) */
+.kv { grid-template-columns: fit-content(45%) minmax(0, 1fr); }
+@media (max-width: 560px) {
+  .kv { grid-template-columns: minmax(0, 1fr); }
+  .kv > dt { padding: 10px 0 2px; border-bottom: 0; }
+  .kv > dd { padding: 0 0 10px; text-align: left; }
+}

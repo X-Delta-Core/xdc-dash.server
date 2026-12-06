@@ -878,7 +878,7 @@ Object.assign(ACTIONS, {
     const id = el.dataset.id, enc = encodeURIComponent(id);
     const s = (App.ctx?.state?.site?.id === id ? App.ctx.state.site : null) || (await api('/sites/' + enc, { force: true })).site;
     const current = s.offline ? (SITE_MODES[s.offline_mode] ? s.offline_mode : 'offline') : 'online';
-    const preview = mode => `<a href="/api/sites/${enc}/offline/preview?mode=${mode}" target="_blank" rel="noopener">Pré-visualizar a página</a>`;
+    const preview = mode => `<a href="/api/sites/${enc}/offline/preview?mode=${mode}" target="_blank" rel="noopener">Pré-visualizar a página ${mode === 'soon' ? '«Em preparação»' : '«Offline»'}</a>`;
     const intro = mode => mode === 'online' ? 'Os processos do projeto arrancam e o domínio volta a servir o site.'
       : mode === 'off' ? 'O domínio deixa de responder: não aparece página nenhuma (a ligação fecha sem resposta). Os processos param. A monitorização mostra «Desligado de propósito».'
         : `Quem abrir o domínio vê a página ${mode === 'soon' ? '«Em preparação · Projeto em desenvolvimento»' : '«Offline»'} com a tua marca. Os processos param. A página não recarrega: abre o site sozinha quando ele voltar. ${preview(mode)}`;
@@ -893,12 +893,13 @@ Object.assign(ACTIONS, {
           { value: 'soon', label: 'Em desenvolvimento', description: 'Página «Em preparação» (HTTP 503).', icon: 'code', tone: 'info' },
           { value: 'off', label: 'Desligado', description: 'Sem página: o domínio não responde nada.', icon: 'x-circle', tone: 'red' },
         ] },
-        { name: 'message', label: 'Mensagem (opcional)', type: 'textarea', maxlength: 280, wide: true, placeholder: 'Ex.: Voltamos na segunda-feira.', showIf: d => d.mode === 'offline' },
+        { name: 'message', label: 'Mensagem (opcional)', type: 'textarea', maxlength: 280, wide: true, placeholder: 'Ex.: Voltamos na segunda-feira. · Lançamento em janeiro.', showIf: d => d.mode === 'offline' || d.mode === 'soon' },
       ],
       onChange: (d, h) => { const box = $('[data-site-mode-intro]', h.el); if (box) box.innerHTML = H.notice(intro(d.mode), d.mode === 'online' ? 'info' : 'warning'); },
       async onSubmit(v) {
-        if (v.mode === current && (v.mode !== 'offline' || (v.message || '') === (s.offline_message || ''))) return;
-        const body = v.mode === 'online' ? { offline: false } : { offline: true, mode: v.mode, message: v.mode === 'offline' ? v.message || '' : '' };
+        const withText = v.mode === 'offline' || v.mode === 'soon';
+        if (v.mode === current && (!withText || (v.message || '') === (s.offline_message || ''))) return;
+        const body = v.mode === 'online' ? { offline: false } : { offline: true, mode: v.mode, message: withText ? v.message || '' : '' };
         const r = await post(`/sites/${enc}/offline`, body);
         if (r?.job_id) { Jobs.track(r.job_id, (v.mode === 'online' ? 'Ligar ' : SITE_MODES[v.mode] + ' · ') + id); setTimeout(() => Jobs.open(r.job_id), 200); App.refreshSoon(); }
         else { UI.toast('Guardado.', { type: 'success' }); App.rerender(); }

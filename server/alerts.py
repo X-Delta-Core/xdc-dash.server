@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from email.message import EmailMessage
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import store
@@ -170,10 +170,18 @@ def send_webhook(subject, body, cfg=None, level='warning'):
         raise ValueError(f'O webhook respondeu HTTP {r.status_code}.')
 
 
+def maintenance(now=None):
+    """0.9.1 · Janela de manutenção ativa ({until, reason, by, started}) ou None. Durante ela não sai nenhum alerta."""
+    m = store.setting('alerts:maintenance') or None
+    return m if m and m.get('until', 0) > (now or time.time()) else None
+
+
 def dispatch(subject, body, cfg=None, level='warning'):
-    """Envia por todos os canais ativos. Devolve {canal: None|erro}."""
+    """Envia por todos os canais ativos. Devolve {canal: None|erro}. Numa janela de manutenção não envia nada."""
     cfg = cfg or config()
     results = {}
+    if maintenance():
+        return {'maintenance': 'Em manutenção: alerta não enviado.'}
     if cfg['webhook']['enabled']:
         try:
             send_webhook(subject, body, cfg, level)
@@ -204,8 +212,8 @@ def pending_alerts(items, cfg, sent, now=None):
 
 def evaluate_once():
     cfg = config()
-    if not cfg['enabled'] or not any_channel(cfg):
-        return 0
+    if not cfg['enabled'] or not any_channel(cfg) or maintenance():
+        return 0                          # em manutenção: o que continuar por resolver sai quando a janela acabar
     from . import features
     sent = store.setting('alerts:sent', {}) or {}
     due = pending_alerts(features.notifications(), cfg, sent)
@@ -227,7 +235,32 @@ def evaluate_once():
 
 @router.get('/alerts')
 def alerts_get():
-    return {**public_config(), 'history': store.setting('alerts:history', []) or []}
+    return {**public_config(), 'history': store.setting('alerts:history', []) or [], 'maintenance': maintenance()}
+
+
+class MaintenanceIn(BaseModel):
+    minutes: int = Field(..., ge=5, le=7 * 24 * 60)
+    reason: str = Field('', max_length=140)
+
+
+@router.post('/alerts/maintenance')
+def maintenance_start(data: MaintenanceIn, request: Request):
+    """Silencia os alertas durante um trabalho planeado (atualizações, migrações). Acaba sozinha."""
+    from . import accounts
+    user = (accounts.current_user(request) or {}).get('username') or 'admin'
+    now = time.time()
+    m = {'started': now, 'until': now + data.minutes * 60, 'reason': data.reason.strip(), 'by': user}
+    store.set_setting('alerts:maintenance', m)
+    store.audit('alerts.maintenance.start', f"{data.minutes} min · {m['reason']}"[:300], actor=user)
+    return {'ok': True, 'maintenance': m}
+
+
+@router.delete('/alerts/maintenance')
+def maintenance_end(request: Request):
+    from . import accounts
+    store.set_setting('alerts:maintenance', None)
+    store.audit('alerts.maintenance.end', '', actor=(accounts.current_user(request) or {}).get('username') or 'admin')
+    return {'ok': True, 'maintenance': None}
 
 
 @router.post('/alerts')

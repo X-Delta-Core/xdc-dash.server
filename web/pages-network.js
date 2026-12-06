@@ -2,7 +2,7 @@
 'use strict';
 /* Rede e firewall: postura de segurança, regras (UFW e firewalld), portas expostas, Fail2ban, ligações ativas e interfaces. */
 
-const NET_TABS = [['resumo', 'Resumo', 'shield-check'], ['fw', 'Firewall', 'shield'], ['ports', 'Portas', 'globe'], ['f2b', 'Fail2ban', 'lock'], ['conn', 'Ligações', 'transfer'], ['if', 'Interfaces', 'network']];
+const NET_TABS = [['resumo', 'Resumo', 'shield-check'], ['fw', 'Firewall', 'shield'], ['ports', 'Portas', 'globe'], ['f2b', 'Fail2ban', 'lock'], ['conn', 'Ligações', 'transfer'], ['if', 'Interfaces', 'network'], ['turn', 'Videochamadas', 'users']];
 const FW_ACTION = { ALLOW: ['active', 'Permitir'], LIMIT: ['pending', 'Limitar'], DENY: ['failed', 'Negar'], DROP: ['failed', 'Negar'], REJECT: ['failed', 'Rejeitar'] };
 const FW_PRESETS = [['', 'Personalizado'], ['80/tcp', 'HTTP (80/tcp)'], ['443/tcp', 'HTTPS (443/tcp)'], ['22/tcp', 'SSH (22/tcp)'], ['3306/tcp', 'MySQL (3306/tcp)'], ['5432/tcp', 'PostgreSQL (5432/tcp)'], ['6379/tcp', 'Redis (6379/tcp)'], ['51820/udp', 'WireGuard (51820/udp)']];
 const FW_LEVEL = { critical: ['bad', 'Crítico'], warning: ['warn', 'Recomendado'], info: ['info', 'Opcional'] };
@@ -13,13 +13,14 @@ Pages.network = {
   async render(ctx) {
     const tab = NET_TABS.some(t => t[0] === ctx.id) ? ctx.id : 'resumo';
     const access = tab === 'fw' ? await api('/firewall/services', { force: true }).catch(() => null) : null;
+    const turn = tab === 'turn' ? await api('/turn', { force: true }).catch(e => ({ error: e.message })) : null;
     const [sys, fw, ports, recs, f2b, conn] = await Promise.all([
       api('/system'), api('/firewall', { force: true }), api('/ports'),
       api('/firewall/recommendations', { force: true }).catch(() => ({ recommendations: [], score: null })),
       api('/fail2ban', { force: true }).catch(() => ({ installed: false, jails: [] })),
       api('/connections', { force: true }).catch(() => ({ connections: [], total: 0, states: {}, external: 0, top_remotes: [] })),
     ]);
-    ctx.state = { tab, sys, fw, ports, recs, f2b, conn, access, showApplied: ctx.state.showApplied || false };
+    ctx.state = { tab, sys, fw, ports, recs, f2b, conn, access, turn, showApplied: ctx.state.showApplied || false };
     return Pages.network.html(ctx);
   },
   html(ctx) {
@@ -46,6 +47,7 @@ Pages.network = {
         [st.sys, st.ports] = await Promise.all([api('/system'), api('/ports', { force: true })]);
         [st.conn, st.f2b] = await Promise.all([api('/connections', { force: true }), api('/fail2ban', { force: true })]);
         if (st.tab === 'fw') st.access = await api('/firewall/services', { force: true });
+        if (st.tab === 'turn') st.turn = await api('/turn', { force: true });
         patchInto($('#content'), Pages.network.html(ctx)); UI.mountTables($('#content'));
       } catch { }
     });

@@ -417,3 +417,15 @@ Aproximadamente 16 itens S e 15 itens M. A auditoria de interface (12.x) faz-se 
 **Falta da proposta P1:** 3.3 atalhos por modo de publicação, 4.1 Bases de dados mais rápida, 4.3 restaurar uma base a partir do backup automático, 5.1 histórico na página de Backups, 6.2 regras de alerta e janelas de manutenção, 10.1 canal estável por versões, 10.2 «Reparar» a instalação, 10.3 números do README, 12.9 nas restantes páginas (APIs, Bases, projeto), passkeys de 8.1, contraste aumentado de 12.14.
 
 **Garantia para quem já tem o painel instalado:** nenhum item da 0.9 altera projetos, bases, domínios, regras de firewall ou unidades dos sites sem o utilizador carregar num botão. As mudanças de menu mantêm os endereços antigos; as novas proteções (2FA obrigatório, portas só em 127.0.0.1, limites de recursos, canal estável) começam desligadas ou mantêm o comportamento atual em instalações existentes, e são propostas na faixa de estado.
+
+## Estado · 0.9.1 (2026-12-06)
+
+Feito na 0.9.1:
+- **Monitorização → Visitas** (novo, pedido do utilizador): todos os sites juntos ou um a um, 24 h / 7 / 30 / 90 dias / todo o tempo, países, páginas, origens, IPs, domínios, dispositivos, navegadores, sistemas, respostas, visitantes novos; histórico permanente em `data/visits.sqlite` (`server/visitstats.py`, `web/pages-visits.js`).
+- **Contadores das aplicações** (linhas novas numa tabela, ex.: contas criadas), só leitura.
+- **Servidor TURN gerido** (`server/turn.py`, `web/pages-turn.js`): coturn só UDP, sem STUN público, credenciais temporárias, rede interna e o próprio servidor vedados, limites e isolamento systemd.
+- **Estados do site corrigidos**: mudar entre Offline / Em desenvolvimento / Desligado recarrega o Nginx; página aberta troca o texto sem recarregar; textos próprios em operações, histórico, monitorização e faixa de estado.
+- **6.2 (parte) Janela de manutenção** dos alertas.
+- **8.4 Aviso antes de a sessão expirar** com «Continuar sessão» (limite 3× / 72 h).
+
+Fica para a 1.0 (por ordem): 4.3 restaurar uma base a partir do backup automático, 5.1 histórico de backups visível, 6.2 regras de alerta configuráveis por métrica, 8.1 passkeys, 1.5 paleta de comandos com ações, 3.3 atalhos por projeto, 10.1–10.3 canal estável, reparação e documentação com os mesmos números.

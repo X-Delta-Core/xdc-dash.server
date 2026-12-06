@@ -71,11 +71,21 @@ class PageTests(unittest.TestCase):
         self.assertIn('Loja &lt;Teste&gt;', html)
         self.assertNotIn('__', html.replace('__xdc', ''))           # nenhum marcador por substituir
 
-    def test_soon_page_has_no_message_and_uses_the_mark(self):
-        html = offline.page({'id': 'x', 'offline_message': 'oculto'}, b=BRAND, mode='soon')
+    def test_soon_page_uses_the_mark_and_the_site_message(self):
+        html = offline.page({'id': 'x', 'offline_message': 'Lançamento em janeiro'}, b=BRAND, mode='soon')
         self.assertIn('data-mode="soon"', html)
-        self.assertNotIn('oculto', html)
+        self.assertIn('Em preparação · ', html)
+        self.assertIn('Lançamento em janeiro', html)                     # 0.9.1: o «Em desenvolvimento» também leva mensagem
+        self.assertNotIn('Lançamento', offline.page(b=BRAND, mode='soon'))   # domínios sem projeto: sem mensagem
         self.assertIn("LOGO = 'data:image/svg+xml;base64,AAAA'", html)
+
+    def test_each_state_says_its_own_thing(self):
+        self.assertEqual(set(offline.DONE), set(offline.MODES))
+        self.assertIn('em desenvolvimento', offline.DONE['soon'])
+        self.assertIn('«Em preparação»', offline.SAID['soon'][1])
+        self.assertNotIn('desligado', offline.DONE['soon'].lower())
+        self.assertNotIn('desligado', offline.DONE['offline'].lower())
+        self.assertIn('desligado', offline.DONE['off'].lower())
 
     def test_denied_page_uses_the_same_design(self):
         html = offline.page(b=BRAND, mode='denied')
@@ -102,6 +112,38 @@ class LiveBrandTests(unittest.TestCase):
         main = deploy.DEFAULT_VHOST_TEXT.split('location / {', 1)[1].split('}', 1)[0]
         self.assertIn('X-XDC-Soon 1', main)
         self.assertNotEqual(deploy.SOON_0818_DEFAULT_VHOST_TEXT, deploy.DEFAULT_VHOST_TEXT)
+
+    def test_json_of_a_site_carries_its_state_so_an_open_page_switches_text(self):
+        site = {'id': 'loja', 'offline': True, 'offline_mode': 'soon', 'offline_message': 'Em breve'}
+        d = offline.payload(BRAND, site)
+        self.assertEqual((d['mode'], d['message']), ('soon', 'Em breve'))
+        self.assertEqual(d['v'], offline.payload(BRAND)['v'])            # mudar o estado não refaz o logótipo
+        self.assertNotIn('mode', offline.payload(BRAND))
+        html = offline.page(site, b=BRAND, mode='soon')
+        self.assertIn('d.mode !== MODE', html)                         # a página aberta troca de texto sem recarregar
+        self.assertIn("r.headers.get('x-xdc-soon') || r.headers.get('x-xdc-offline')", html)
+
+    def test_changing_state_of_an_offline_site_reloads_nginx(self):
+        """0.9.1: com o virtual host igual e só o ficheiro incluído diferente, o Nginx tem de ser recarregado (antes ficava no
+        estado anterior: «Offline» em vez de «Em desenvolvimento»)."""
+        import tempfile
+        from pathlib import Path
+        site = {'id': 'loja', 'runtime': 'static', 'public_dir': '.', 'build': 'none', 'domain': 'loja.test', 'access': 'domain',
+                'offline': True, 'offline_mode': 'soon'}
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / 'conf.d'
+            conf.mkdir()
+            calls = []
+            real_path = deploy.Path
+
+            def fake_path(p, *a):
+                return conf if str(p) == '/etc/nginx/conf.d' else real_path(p, *a)
+            with mock.patch.object(deploy, 'ensure_nginx_base'), mock.patch.object(offline, 'prepare', return_value=True), \
+                    mock.patch('server.tunnel.covers', return_value=False), mock.patch.object(deploy, 'Path', side_effect=fake_path), \
+                    mock.patch.object(deploy.system, 'run', side_effect=lambda cmd, **k: calls.append(cmd)):
+                (conf / 'xdc-loja.conf').write_text(offline.apply(deploy.nginx_text(site), site))
+                deploy.publish_nginx(site)
+        self.assertIn(['systemctl', 'reload', 'nginx'], calls)
 
     def test_page_never_reloads_itself(self):
         html = offline.page({'id': 'x'}, b=BRAND)
@@ -162,8 +204,12 @@ class MonitorTests(unittest.TestCase):
         response = mock.Mock(status_code=503, headers={'x-xdc-offline': '1'})
         with mock.patch.object(ops, 'probe_client', return_value=mock.Mock(get=mock.Mock(return_value=response))):
             ok, _, detail = ops.check_monitor({'kind': 'http', 'target': 'https://loja.test'})
+            sites = [{'id': 'loja', 'domain': 'loja.test', 'offline': True, 'offline_mode': 'soon'}]
+            with mock.patch.object(offline.store, 'sites', return_value=sites):
+                _, _, soon = ops.check_monitor({'kind': 'http', 'target': 'https://loja.test'})
         self.assertTrue(ok)
-        self.assertIn('Desligado', detail)
+        self.assertEqual(detail, 'Offline no painel')
+        self.assertEqual(soon, 'Em desenvolvimento no painel')          # cada estado com a sua frase
 
     def test_a_real_503_is_still_down(self):
         response = mock.Mock(status_code=503, headers={})

@@ -798,7 +798,7 @@ def publish_nginx(site):
         return
     ensure_nginx_base()
     from . import offline
-    offline.prepare(site)
+    snippet_changed = offline.prepare(site)     # página do site fora do ar + ficheiro incluído pelo Nginx
     path = Path('/etc/nginx/conf.d') / f"xdc-{site['id']}.conf"
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -814,6 +814,8 @@ def publish_nginx(site):
         updated = offline.apply(updated, site)      # site desligado: também nos ficheiros do Certbot
         if updated == current:
             system.run(['nginx', '-t'])
+            if snippet_changed:                 # o virtual host é o mesmo mas o ficheiro incluído mudou (outro estado do site)
+                system.run(['systemctl', 'reload', 'nginx'])
         else:
             _replace_vhost(path, updated)
         return

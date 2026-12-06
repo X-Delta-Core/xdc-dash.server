@@ -125,13 +125,19 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
   var nav = (navigator.language || 'pt').toLowerCase(), lang = nav === 'pt-br' ? 'br' : nav.slice(0, 2), t = T[lang] || T.en;
   document.documentElement.lang = nav.slice(0, 2);
   var host = location.hostname.replace(/^www\./, ''), realHost = host && !/^[\d.]+$|^\[|^localhost$/.test(host);
-  var status = $('status'), msg = $('msg');
-  status.textContent = MODE === 'offline' ? t.offline : MODE === 'denied' ? t.denied : t.soon;
+  var status = $('status'), msg = $('msg'), MESSAGE = msg.textContent.trim();
   if (realHost) $('domain').textContent = host;
-  if (!msg.textContent.trim()) msg.textContent = MODE === 'offline' ? t.msg : MODE === 'denied' ? t.deniedMsg : t.soonMsg;
-  document.title = status.textContent + (realHost ? ' · ' + host : NAME ? ' · ' + NAME : '');
-  $('code').textContent = MODE === 'offline' ? 'HTTP 503' : MODE === 'denied' ? 'HTTP 403' : t.building;
-  $('badge').hidden = false; $('badge-text').textContent = MODE === 'offline' ? t.badge : MODE === 'denied' ? t.deniedBadge : t.soonBadge;
+  /* cada estado tem o seu texto: «Site offline», «Site em preparação» (em desenvolvimento) ou «Acesso negado». `render` volta a
+     correr quando o painel muda o estado ou a mensagem do site: a página troca o texto no sítio, sem recarregar. */
+  function render() {
+    document.body.setAttribute('data-mode', MODE);
+    status.textContent = MODE === 'offline' ? t.offline : MODE === 'denied' ? t.denied : t.soon;
+    msg.textContent = MESSAGE || (MODE === 'offline' ? t.msg : MODE === 'denied' ? t.deniedMsg : t.soonMsg);
+    document.title = status.textContent + (realHost ? ' · ' + host : NAME ? ' · ' + NAME : '');
+    $('code').textContent = MODE === 'offline' ? 'HTTP 503' : MODE === 'denied' ? 'HTTP 403' : t.building;
+    $('badge').hidden = false; $('badge-text').textContent = MODE === 'offline' ? t.badge : MODE === 'denied' ? t.deniedBadge : t.soonBadge;
+  }
+  render();
   $('credit-by').textContent = t.credit;
   var clock = $('clock');
   function tickClock() { var d = new Date(); clock.textContent = d.toLocaleTimeString(nav, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); clock.dateTime = d.toISOString(); }
@@ -612,7 +618,11 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
   /* ---------------- site desligado: verifica sozinho e recarrega quando o site voltar ---------------- */
   /* marca em tempo real: o painel reescreve `__xdc_brand.json` quando o logótipo, a cor ou a marca mudam; a página troca no sítio */
   function applyBrand(d) {
-    if (!d || !d.v || d.v === BRAND_V) return;
+    if (!d) return;
+    if (MODE !== 'denied' && (d.mode === 'offline' || d.mode === 'soon') && (d.mode !== MODE || (typeof d.message === 'string' && d.message.trim() !== MESSAGE))) {
+      MODE = d.mode; MESSAGE = typeof d.message === 'string' ? d.message.trim().slice(0, 280) : MESSAGE; render();
+    }
+    if (!d.v || d.v === BRAND_V) return;
     BRAND_V = d.v;
     var rootStyle = document.documentElement.style;
     if (/^#[0-9a-f]{6}$/i.test(d.accent || '')) rootStyle.setProperty('--acc', d.accent);
@@ -640,7 +650,9 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
      resposta 2xx/3xx, sem o cabeçalho X-XDC-Soon / X-XDC-Offline e sem o `__xdc_brand.json` desta página, que só existe enquanto
      ela está a ser servida. A última prova cobre servidores com a configuração antiga, que não mandavam o cabeçalho em todos os pedidos. */
   if ((MODE === 'soon' && realHost || MODE === 'offline') && !PREVIEW) {
-    var marker = MODE === 'soon' ? 'x-xdc-soon' : 'x-xdc-offline', busy = false, hits = 0, lastCheck = Date.now();
+    var busy = false, hits = 0, lastCheck = Date.now();
+    // qualquer um dos dois cabeçalhos quer dizer «ainda é esta página» (o site pode ter passado de «Offline» a «Em desenvolvimento»)
+    var stillOurs = function (r) { return r.headers.get('x-xdc-soon') || r.headers.get('x-xdc-offline'); };
     var ours = function () {
       return fetch('/__xdc_brand.json', { cache: 'no-store' }).then(function (r) {
         if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return false;
@@ -654,7 +666,7 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
     var check = function () {
       if (busy || document.hidden) return; busy = true; lastCheck = Date.now();
       fetch(location.href, { method: 'HEAD', cache: 'no-store', redirect: 'follow' }).then(function (r) {
-        if (!(r.ok || r.redirected) || r.headers.get(marker)) return false;
+        if (!(r.ok || r.redirected) || stillOurs(r)) return false;
         return ours().then(function (still) { return !still; });
       }).then(function (live) {
         busy = false; hits = live ? hits + 1 : 0;

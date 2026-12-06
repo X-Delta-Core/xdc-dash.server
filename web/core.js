@@ -278,7 +278,9 @@ const Chart = {
     const tip = esc(JSON.stringify({ s: series.map(s => ({ n: s.name || '', c: s.cls, v: s.vals.map(v => Number.isFinite(v) ? +v.toFixed(2) : null) })), u: unit, f: format, t: times }));
     const { m, html } = Chart.svg('chart', series, { w, h, max, limit, cls, label, tip });
     const fy = v => format === 'pct' ? `${Math.round(v)}%` : format === 'rate' ? fmt.rate(v * 1048576) : fmt.num(v, v < 10 ? 1 : 0) + (unit ? ' ' + unit : '');
-    const tt = t => t ? new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
+    // 0.9.1: gráficos de vários dias mostram a data no eixo (antes era sempre a hora: «00:00 · 00:00 · 00:00»)
+    const days = times && times.length > 1 && times.at(-1) - times[0] > 2 * 86400;
+    const tt = t => !t ? '' : days ? new Date(t * 1000).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
     const xl = axis && times && times.length > 1 ? `<div class="xaxis" aria-hidden="true">${[0, .25, .5, .75, 1].map(f => `<span>${esc(tt(times[Math.round(f * (times.length - 1))]))}</span>`).join('')}</div>` : '';
     const last = series[0]?.vals.at(-1), live = Number.isFinite(last) ? ((h - Math.min(1, Math.max(0, last / m)) * (h - 6) - 3) / h * 100).toFixed(1) : null;
     return `<div class="cwrap">${html}${live != null ? `<i class="live-pt ${series[0].cls}" data-top="${live}"></i>` : ''}<span class="yl y1">${esc(fy(m * 0.75))}</span><span class="yl y2">${esc(fy(m * 0.5))}</span><span class="yl y3">${esc(fy(m * 0.25))}</span></div>${xl}`;

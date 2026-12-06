@@ -21,9 +21,9 @@ OUTPUT_LIMIT = 8_000_000   # saída lida para análise; os registos e as mensage
 ERROR_TAIL = 24_000
 # programa que prova que o componente existe, mesmo instalado por outra via (ex.: docker-ce em vez de docker.io)
 BINARIES = {'restic': ('restic',), 'rclone': ('rclone',), 'nginx': ('nginx',), 'postgresql': ('psql', 'pg_ctlcluster'), 'mariadb': ('mariadbd', 'mysqld'), 'redis': ('redis-server',), 'certbot': ('certbot',),
-            'fail2ban': ('fail2ban-client',), 'ufw': ('ufw',), 'nodejs': ('node',), 'docker': ('docker',), 'composer': ('composer',), 'php': ('php',), 'build-tools': ('gcc',)}
+            'fail2ban': ('fail2ban-client',), 'ufw': ('ufw',), 'nodejs': ('node',), 'docker': ('docker',), 'composer': ('composer',), 'php': ('php',), 'build-tools': ('gcc',), 'coturn': ('turnserver',)}
 # componentes que o painel pode remover (nunca o python3, as ferramentas de base nem o venv do próprio painel)
-REMOVABLE = {'restic', 'rclone', 'nginx', 'postgresql', 'mariadb', 'redis', 'certbot', 'certbot-cloudflare', 'fail2ban', 'ufw', 'nodejs', 'docker', 'composer', 'php'}
+REMOVABLE = {'restic', 'rclone', 'nginx', 'postgresql', 'mariadb', 'redis', 'certbot', 'certbot-cloudflare', 'fail2ban', 'ufw', 'nodejs', 'docker', 'composer', 'php', 'coturn'}
 PACKAGES = {
     'restic': {k: ['restic'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
     'rclone': {k: ['rclone'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
@@ -35,6 +35,7 @@ PACKAGES = {
     'fail2ban': {k: ['fail2ban'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
     'ufw': {k: ['ufw'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
     'unbound': {k: ['unbound'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},
+    'coturn': {k: ['coturn'] for k in ['apt-get', 'dnf', 'apk', 'pacman']},      # 0.9.1: TURN para videochamadas (turn.py)
     'certbot-cloudflare': {'apt-get': ['python3-certbot-dns-cloudflare'], 'dnf': ['python3-certbot-dns-cloudflare'], 'pacman': ['certbot-dns-cloudflare']},
     'nodejs': {'apt-get': ['nodejs', 'npm'], 'dnf': ['nodejs', 'npm'], 'apk': ['nodejs', 'npm'], 'pacman': ['nodejs', 'npm']},
     'docker': {'apt-get': ['docker.io', 'docker-compose-v2'], 'dnf': ['docker', 'docker-compose-plugin'], 'pacman': ['docker', 'docker-compose']},
