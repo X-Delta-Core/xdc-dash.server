@@ -25,13 +25,13 @@ ROLES = ('admin', 'operator', 'viewer')
 # Caminhos que só um administrador pode alterar (pedidos de escrita).
 ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/api/users', '/api/settings', '/api/branding', '/api/screen', '/api/panel', '/api/git/credentials', '/api/git/oauth', '/api/cloudflare', '/api/tunnel', '/api/projectdb', '/api/dbhub', '/api/runtimes',
               '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/proxy/', '/api/tuning', '/api/netquality', '/api/config', '/api/sessions',
-              '/api/localdns', '/api/heartbeat', '/api/ready')
+              '/api/localdns', '/api/heartbeat', '/api/ready', '/api/visits/counters', '/api/turn')
 # Áreas que nem sequer se podem ler sem ser administrador (consola e ficheiros do servidor).
 ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots', '/api/audit/export', '/api/dbhub/export')
 # Leituras com segredos (ficheiros .env, linhas das bases de dados, configuração de serviços, dumps): vedadas a «só leitura».
 VIEWER_HIDDEN = ('/api/files', '/api/db/', '/api/config', '/api/backups/')
 # Escritas permitidas a qualquer função autenticada (a sua própria sessão e 2FA).
-SELF_SERVICE = ('/api/auth/logout', '/api/auth/password', '/api/auth/2fa')
+SELF_SERVICE = ('/api/auth/logout', '/api/auth/password', '/api/auth/2fa', '/api/auth/session')
 
 
 def migrate(db):

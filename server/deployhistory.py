@@ -14,7 +14,8 @@ from . import store
 router = APIRouter(prefix='/api')
 KEEP = 1000
 KINDS = {'deploy': 'Publicação', 'auto': 'Atualização automática', 'webhook': 'Push no GitHub', 'rollback': 'Rollback',
-         'promote': 'Pré-visualização promovida', 'offline': 'Site desligado', 'online': 'Site ligado'}
+         'promote': 'Pré-visualização promovida', 'offline': 'Site offline', 'soon': 'Site em desenvolvimento', 'off': 'Site desligado por completo',
+         'online': 'Site ligado'}
 _ready = threading.Event()
 _lock = threading.Lock()
 

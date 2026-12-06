@@ -97,7 +97,8 @@ def page(site=None, message=None, preview=False, b=None, mode='offline'):
     name = html.escape(b['name'])
     shape = b['logo'] if b.get('secondary') else (b['icon'] or b['logo'])
     mode = mode if mode in ('soon', 'denied') else 'offline'
-    text = '' if mode != 'offline' else (message if message is not None else (site or {}).get('offline_message') or '')
+    # a mensagem do utilizador aparece no «Offline» e no «Em desenvolvimento» de um site (não na página dos domínios sem projeto)
+    text = '' if mode == 'denied' or (mode == 'soon' and not site) else (message if message is not None else (site or {}).get('offline_message') or '')
     title = {'soon': 'Em preparação', 'denied': 'Acesso negado', 'offline': 'Offline'}[mode]
     values = {'__TITLE__': f'{title} · {name}', '__FAVICON__': b['favicon'] or shape or 'data:,',
               '__ACCENT__': b['accent'], '__ACCENT2__': b['accent2'], '__MODE__': mode,
@@ -110,12 +111,17 @@ def page(site=None, message=None, preview=False, b=None, mode='offline'):
     return out
 
 
-def payload(b=None):
-    """O que a página aberta precisa para se atualizar sozinha (`__xdc_brand.json`). `v` muda sempre que algo muda."""
+def payload(b=None, site=None):
+    """O que a página aberta precisa para se atualizar sozinha (`__xdc_brand.json`). `v` muda sempre que a marca muda.
+    Com `site`: também o estado («offline» ou «soon») e a mensagem, para uma página já aberta trocar de texto sem recarregar
+    quando o utilizador muda o site de «Offline» para «Em desenvolvimento» (ou muda a mensagem)."""
     b = b or brand()
     shape = b['logo'] if b.get('secondary') else (b['icon'] or b['logo'])
     data = {'name': b['name'], 'accent': b['accent'], 'accent2': b['accent2'], 'logo': shape or '', 'favicon': b['favicon'] or shape or ''}
     data['v'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+    if site is not None:
+        data['mode'] = 'soon' if mode_of(site) == 'soon' else 'offline'
+        data['message'] = (site.get('offline_message') or '')[:280]
     return data
 
 
@@ -127,11 +133,11 @@ def _write(path, text):
     os.replace(temporary, path)
 
 
-def _write_folder(folder, name, text, b):
+def _write_folder(folder, name, text, b, site=None):
     folder.mkdir(parents=True, exist_ok=True)
     PAGES.chmod(0o755)
     folder.chmod(0o755)
-    _write(folder / BRAND_JSON, json.dumps(payload(b)))
+    _write(folder / BRAND_JSON, json.dumps(payload(b, site)))
     _write(folder / name, text)
 
 
@@ -141,16 +147,36 @@ def mode_of(site):
     return mode if mode in MODES else 'offline'
 
 
-def switched_off(url):
-    """True quando o endereço é de um site desligado por completo no painel: não responde de propósito, não está em baixo."""
+LABELS = {'offline': 'Offline', 'soon': 'Em desenvolvimento', 'off': 'Desligado'}
+# o que a monitorização escreve quando o site está fora do ar de propósito (cada estado com a sua frase)
+DETAILS = {'offline': 'Offline no painel', 'soon': 'Em desenvolvimento no painel', 'off': 'Desligado no painel'}
+DONE = {'offline': '✓ Site offline: o domínio mostra a página «Offline».',
+        'soon': '✓ Site em desenvolvimento: o domínio mostra a página «Em preparação».',
+        'off': '✓ Site desligado por completo: o domínio deixa de responder.'}
+
+
+def offline_site_for(url):
+    """O site fora do ar no painel que serve este endereço (pelo domínio), ou None."""
     from urllib.parse import urlsplit
     host = (urlsplit(url).hostname or '').lower().removeprefix('www.')
     if not host:
-        return False
+        return None
     for site in store.sites():
-        if site.get('offline') and mode_of(site) == 'off' and str(site.get('domain') or '').lower().removeprefix('www.') == host:
-            return True
-    return False
+        if site.get('offline') and str(site.get('domain') or '').lower().removeprefix('www.') == host:
+            return site
+    return None
+
+
+def switched_off(url):
+    """True quando o endereço é de um site desligado por completo no painel: não responde de propósito, não está em baixo."""
+    site = offline_site_for(url)
+    return bool(site) and mode_of(site) == 'off'
+
+
+def detail_for(url):
+    """A frase da monitorização para um site fora do ar de propósito («Offline / Em desenvolvimento / Desligado no painel»)."""
+    site = offline_site_for(url)
+    return DETAILS[mode_of(site)] if site else DETAILS['offline']
 
 
 # ---------------------------------------------------------------- Nginx
@@ -211,7 +237,7 @@ def prepare(site, b=None):
     if mode == 'off':
         shutil.rmtree(PAGES / site['id'], ignore_errors=True)        # desligado por completo: não há página para servir
     else:
-        _write_folder(PAGES / site['id'], PAGE, page(site, b=b, mode=mode), b)
+        _write_folder(PAGES / site['id'], PAGE, page(site, b=b, mode=mode), b, site)
     SNIPPETS.mkdir(parents=True, exist_ok=True)
     conf = SNIPPETS / f"{site['id']}.conf"
     text = snippet(site)
@@ -304,13 +330,14 @@ def switch(site_id, on, message, log=print, mode='offline'):
         site.update(offline=True, offline_mode=mode, offline_message=(message or '').strip()[:280], offline_since=site.get('offline_since') if was_off else time.time())
         store.save_site(site)
         try:
-            prepare(site)
-            log(SAID[mode][0])
+            # publish_nginx escreve a página e o ficheiro incluído e recarrega o Nginx quando este muda (também quando só muda o
+            # estado de um site que já estava fora do ar: antes da 0.9.1 o Nginx ficava com o estado anterior)
             deploy.publish_nginx(site)
+            log(SAID[mode][0])
             log(SAID[mode][1])
             if was_off:                    # só mudou a maneira de estar fora do ar: os processos já estão parados
-                store.audit('site.offline.mode', site_id, mode)
-                log('✓ Feito.')
+                store.audit('site.offline.mode', f'{site_id} · {mode}')
+                log(DONE[mode])
                 return
         except Exception:
             site.update(before)
@@ -319,8 +346,8 @@ def switch(site_id, on, message, log=print, mode='offline'):
             raise
         stop_processes(site, log)
         deploy.refresh_routes_to(site_id, log)
-        store.audit('site.offline', site_id)
-        log('✓ Site desligado.')
+        store.audit('site.offline', f'{site_id} · {mode}')
+        log(DONE[mode])
     else:
         if site.get('runtime') in ('node', 'python', 'app', 'docker'):
             log('A arrancar os processos do projeto…')
@@ -370,7 +397,7 @@ def site_offline(site_id: str, data: OfflineIn, request: Request):
         return {'ok': True, 'site': site}
     from . import deployhistory
     core = _core()
-    return deployhistory.queue(core.enqueue, f'site.{site_id}.offline', site_id, 'offline' if data.offline else 'online',
+    return deployhistory.queue(core.enqueue, f'site.{site_id}.offline', site_id, data.mode if data.offline else 'online',
                                lambda log: switch(site_id, data.offline, data.message, log, mode=data.mode), core._actor(request), unique=True)
 
 

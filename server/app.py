@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, envfile, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.9.0'
+VERSION = '0.9.1'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -243,6 +243,8 @@ async def lifespan(app):
     from . import staging
     background.append(asyncio.create_task(staging.loop()))         # pré-visualizações expiradas ou sem projeto: retiradas sozinhas
     background.append(asyncio.create_task(public_pages_refresh()))  # versão nova do painel: páginas offline/«Em preparação» atualizadas
+    from . import visitstats
+    background.append(asyncio.create_task(visitstats.loop()))      # 0.9.1: visitas de todos os sites guardadas para sempre
     await asyncio.to_thread(system.host)
     yield
     task.cancel()
@@ -437,6 +439,47 @@ def session_response(request=None, user_id=None):
     # o cookie só viaja por HTTPS quando o pedido chegou por HTTPS (direto ou por um proxy desta máquina), mesmo sem XDC_SECURE_COOKIE=1
     https = bool(request) and (request.url.scheme == 'https' or (is_loopback(request.client.host if request.client else '') and request.headers.get('x-forwarded-proto', '').split(',')[0].strip() == 'https'))
     response.set_cookie('xdc_session', token, httponly=True, secure=os.environ.get('XDC_SECURE_COOKIE', '0') == '1' or https, samesite='strict', max_age=hours * 3600)
+    return response
+
+
+SESSION_MAX = 72 * 3600          # 0.9.1: uma sessão prolongada nunca passa de 72 h desde o login (depois, novo login)
+
+
+def _session_row(request):
+    token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+    rows = store.query('SELECT token, expires, created FROM sessions WHERE token=? AND expires>?', (token, time.time()))
+    return rows[0] if rows else None
+
+
+@app.get('/api/auth/session')
+def session_info(request: Request):
+    """0.9.1 · Quando expira a sessão deste navegador (o painel avisa 5 minutos antes e deixa continuar)."""
+    row = _session_row(request)
+    if not row:
+        raise HTTPException(401, 'Sessão terminada.')
+    hours = int(store.setting('session_hours', 8) or 8)
+    limit = (row['created'] or time.time()) + max(hours * 3600, min(SESSION_MAX, hours * 3 * 3600))
+    return {'expires': row['expires'], 'now': time.time(), 'can_extend': row['expires'] < limit - 60, 'hours': hours}
+
+
+@app.post('/api/auth/session/extend')
+def session_extend(request: Request):
+    """Prolonga a sessão atual por mais `session_hours`, até 3× esse tempo (máx. 72 h) desde o login. Depois disso pede-se novo login."""
+    row = _session_row(request)
+    if not row:
+        raise HTTPException(401, 'Sessão terminada.')
+    hours = int(store.setting('session_hours', 8) or 8)
+    now = time.time()
+    limit = (row['created'] or now) + max(hours * 3600, min(SESSION_MAX, hours * 3 * 3600))
+    expires = min(now + hours * 3600, limit)
+    if expires <= row['expires'] + 30:
+        raise HTTPException(409, 'A sessão já chegou ao limite: entra outra vez para continuar.')
+    store.execute('UPDATE sessions SET expires=? WHERE token=?', (expires, row['token']))
+    response = JSONResponse({'ok': True, 'expires': expires})
+    https = request.url.scheme == 'https' or (is_loopback(request.client.host if request.client else '') and request.headers.get('x-forwarded-proto', '').split(',')[0].strip() == 'https')
+    response.set_cookie('xdc_session', request.cookies.get('xdc_session', ''), httponly=True, secure=os.environ.get('XDC_SECURE_COOKIE', '0') == '1' or https,
+                        samesite='strict', max_age=int(expires - now))
+    store.audit('auth.session.extend', time.strftime('%d/%m %H:%M', time.localtime(expires)))
     return response
 
 
@@ -1390,6 +1433,9 @@ from . import privateaccess  # noqa: E402  (acesso privado: fora dos caminhos p�
 app.include_router(privateaccess.router)
 from . import statusstrip  # noqa: E402  (0.9: faixa «Estado do servidor» da Visão geral)
 app.include_router(statusstrip.router)
+from . import visitstats, turn  # noqa: E402
+app.include_router(visitstats.router)
+app.include_router(turn.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 

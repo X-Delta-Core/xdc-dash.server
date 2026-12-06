@@ -637,7 +637,8 @@ def check_monitor(m):
                     raise
                 time.sleep(1.5)
         if r.status_code == 503 and r.headers.get('x-xdc-offline'):
-            return True, int((time.time() - started) * 1000), 'Desligado no painel'      # de propósito: não é uma falha
+            # de propósito: não é uma falha («Offline no painel» ou «Em desenvolvimento no painel»)
+            return True, int((time.time() - started) * 1000), offline.detail_for(m['target'])
         return r.status_code < 500 and r.status_code != 404, int((time.time() - started) * 1000), f'HTTP {r.status_code}'
     except Exception as exc:
         return False, int((time.time() - started) * 1000), str(exc)[:120]

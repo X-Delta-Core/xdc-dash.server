@@ -57,7 +57,7 @@ const SiteHealth = {
     return out.slice(-6).reverse();
   },
   monitor(s, m) {
-    const state = m.enabled === false ? ['mute', 'Em pausa'] : m.up == null ? ['info', 'A verificar…'] : m.up ? ['ok', m.detail === 'Desligado no painel' ? 'Desligado de propósito' : 'Online'] : ['bad', 'Em baixo'];
+    const state = m.enabled === false ? ['mute', 'Em pausa'] : m.up == null ? ['info', 'A verificar…'] : m.up ? ['ok', ({ 'Desligado no painel': 'Desligado de propósito', 'Offline no painel': 'Offline de propósito', 'Em desenvolvimento no painel': 'Em desenvolvimento' })[m.detail] || 'Online'] : ['bad', 'Em baixo'];
     const lat = m.history.map(h => h[2]), times = m.history.map(h => h[0]);
     const strip = m.history.length ? `<span class="spark" role="img" aria-label="Últimas verificações">${m.history.slice(-40).map(p => `<i class="${p[1] ? 'up' : 'down'}"></i>`).join('')}</span>` : '';
     const ev = SiteHealth.events(m.history);

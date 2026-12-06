@@ -123,7 +123,7 @@ const App = {
     $('#auth').hidden = true; $('#shell').hidden = false;
     // Já não se espera por estes pedidos para desenhar: a página pede os mesmos (em voo, sem repetir) e desenha assim que tem o essencial.
     Promise.all([api('/live').then(d => App.setLive(d)), api('/metrics?hours=1').then(h => { App.history = h; })].map(p => p.catch(() => { })));
-    await App.navigate(); App.startLive(); Tour.offer();
+    await App.navigate(); App.startLive(); Tour.offer(); SessionWatch.start();
     clearInterval(App.clock); App.clock = setInterval(App.updateFreshness, 1000);
     clearInterval(App.jobTimer); App.jobTimer = setInterval(Jobs.poll, 5000); Jobs.poll();
     Notify.start();
@@ -489,6 +489,31 @@ const Warm = {
       Net.inflight.set(url, p);
       p.then(() => Net.inflight.delete(url), () => Net.inflight.delete(url));
     }
+  },
+};
+
+/* 0.9.1 · Aviso antes de a sessão expirar: 5 minutos antes aparece «Continuar sessão» (até 3× o tempo da sessão, máx. 72 h desde o
+   login). Sem isto o painel saía a meio de um formulário e o trabalho perdia-se. Lê /auth/session de 5 em 5 minutos (barato). */
+const SessionWatch = {
+  expires: 0, warned: 0, timer: null, toast: null,
+  async start() { clearInterval(SessionWatch.timer); await SessionWatch.read(); SessionWatch.timer = setInterval(SessionWatch.tick, 30000); },
+  async read() { try { const s = await api('/auth/session', { force: true }); SessionWatch.expires = s.expires; SessionWatch.skew = s.now * 1000 - Date.now(); SessionWatch.canExtend = s.can_extend; } catch { } },
+  left() { return SessionWatch.expires * 1000 - (Date.now() + (SessionWatch.skew || 0)); },
+  async tick() {
+    if (!SessionWatch.expires) return;
+    if (Date.now() % 300000 < 30000) await SessionWatch.read();
+    const left = SessionWatch.left();
+    if (left > 5 * 60000 || left <= 0 || SessionWatch.warned === SessionWatch.expires) return;
+    SessionWatch.warned = SessionWatch.expires;
+    const at = new Date(SessionWatch.expires * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+    SessionWatch.toast = UI.toast(SessionWatch.canExtend ? `A tua sessão termina às ${at}.` : `A tua sessão termina às ${at} e já não pode ser prolongada: guarda o que estás a fazer e volta a entrar.`, {
+      type: 'warning', title: 'Sessão a terminar', duration: 0,
+      actions: SessionWatch.canExtend ? [{ label: 'Continuar sessão', onClick: SessionWatch.extend }] : [],
+    });
+  },
+  async extend() {
+    try { const r = await post('/auth/session/extend'); SessionWatch.expires = r.expires; UI.toast('Sessão prolongada.', { type: 'success' }); await SessionWatch.read(); }
+    catch (e) { UI.toast(e.message, { type: 'error' }); }
   },
 };
 

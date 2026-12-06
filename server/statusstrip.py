@@ -54,7 +54,10 @@ def sites_card():
     if not sites:
         return _card('sites', 'Sites', 'mute', 'Nenhum', 'Ainda sem projetos publicados.', '#sites')
     tone = 'bad' if down or failed else 'ok'
-    parts = [f'{len(live)} online'] + ([f'{len(off)} fora do ar de propósito'] if off else []) + ([f'{len(down)} em baixo'] if down else []) + ([f'{len(failed)} com falha'] if failed else [])
+    from . import offline
+    by_mode = {m: sum(offline.mode_of(s) == m for s in off) for m in offline.MODES}
+    words = {'offline': 'offline', 'soon': 'em desenvolvimento', 'off': 'desligado' if by_mode['off'] == 1 else 'desligados'}
+    parts = [f'{len(live)} online'] + [f'{n} {words[m]}' for m, n in by_mode.items() if n] +([f'{len(down)} em baixo'] if down else []) + ([f'{len(failed)} com falha'] if failed else [])
     value = f'{len(down)} em baixo' if down else f'{len(failed)} com falha' if failed else 'Tudo a responder'
     return _card('sites', 'Sites', tone, value, ' · '.join(parts), '#monitoring/disponibilidade' if down else '#sites')
 
@@ -95,6 +98,10 @@ def alerts_card():
     cfg = alerts.config()
     channels = [c for c in alerts.CHANNELS if cfg[c].get('enabled')]
     tested = store.setting('alerts:tested') or {}
+    m = alerts.maintenance()
+    if m:
+        until = time.strftime('%H:%M', time.localtime(m['until']))
+        return _card('alerts', 'Alertas', 'warn', 'Em manutenção', f"Alertas em silêncio até às {until}" + (f" · {m['reason']}" if m.get('reason') else '') + '.', '#monitoring/alertas')
     if not cfg.get('enabled') or not channels:
         return _card('alerts', 'Alertas', 'warn', 'Sem canal', 'Se algo falhar, ninguém é avisado. Liga email, Telegram, Discord, Slack ou ntfy.', '#monitoring/alertas')
     names = {'email': 'email', 'telegram': 'Telegram', 'webhook': 'webhook'}
