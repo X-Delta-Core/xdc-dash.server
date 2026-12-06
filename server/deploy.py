@@ -552,17 +552,27 @@ PREVIOUS_DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: domínios sem projeto 
                                '    location = /index.html { add_header Cache-Control "no-store" always; add_header X-Robots-Tag "noindex" always; '
                                'add_header X-Content-Type-Options nosniff always; }\n'
                                '    location / { try_files /index.html =444; }\n}\n')
-# `__xdc_brand.json`: a página aberta atualiza-se sozinha quando a marca muda; `X-XDC-Soon`: ela sabe que o domínio continua sem
-# projeto e recarrega quando um projeto passa a servi-lo.
+# 0.8.18: o `location /` servia a página sem o cabeçalho X-XDC-Soon, e a página aberta em `/` recarregava de 30 em 30 s.
+SOON_0818_DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: domínios sem projeto mostram «Em preparação»; IPs e pedidos sem nome não recebem resposta.\n'
+                                'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
+                                '    access_log off;\n    root /var/lib/xdc-offline/_soon;\n'
+                                '    if ($host ~ "^$|^[0-9.]+$|^\\[|:") { return 444; }\n'
+                                '    location = /index.html { add_header Cache-Control "no-store" always; add_header X-Robots-Tag "noindex" always; '
+                                'add_header X-Content-Type-Options nosniff always; add_header X-XDC-Soon 1 always; }\n'
+                                '    location = /__xdc_brand.json { default_type application/json; add_header Cache-Control "no-store" always; '
+                                'add_header X-Robots-Tag "noindex" always; add_header X-Content-Type-Options nosniff always; add_header X-XDC-Soon 1 always; }\n'
+                                '    location / { try_files /index.html =444; }\n}\n')
+# `__xdc_brand.json`: a página aberta atualiza-se sozinha quando a marca muda; `X-XDC-Soon` em todas as respostas: ela sabe que o
+# domínio continua sem projeto e só abre o site quando um projeto passa a servi-lo (sem recarregar entretanto).
+_SOON_HEADERS = ('add_header Cache-Control "no-store" always; add_header X-Robots-Tag "noindex" always; '
+                 'add_header X-Content-Type-Options nosniff always; add_header X-XDC-Soon 1 always;')
 DEFAULT_VHOST_TEXT = ('# Managed by XDC Control: domínios sem projeto mostram «Em preparação»; IPs e pedidos sem nome não recebem resposta.\n'
                       'server {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    server_name _;\n    server_tokens off;\n'
                       '    access_log off;\n    root /var/lib/xdc-offline/_soon;\n'
                       '    if ($host ~ "^$|^[0-9.]+$|^\\[|:") { return 444; }\n'
-                      '    location = /index.html { add_header Cache-Control "no-store" always; add_header X-Robots-Tag "noindex" always; '
-                      'add_header X-Content-Type-Options nosniff always; add_header X-XDC-Soon 1 always; }\n'
-                      '    location = /__xdc_brand.json { default_type application/json; add_header Cache-Control "no-store" always; '
-                      'add_header X-Robots-Tag "noindex" always; add_header X-Content-Type-Options nosniff always; add_header X-XDC-Soon 1 always; }\n'
-                      '    location / { try_files /index.html =444; }\n}\n')
+                      f'    location = /index.html {{ {_SOON_HEADERS} }}\n'
+                      f'    location = /__xdc_brand.json {{ default_type application/json; {_SOON_HEADERS} }}\n'
+                      f'    location / {{ {_SOON_HEADERS} try_files /index.html =444; }}\n}}\n')
 STOCK_DEFAULT = Path('/etc/nginx/sites-enabled/default')
 LOG_FORMAT = Path('/etc/nginx/conf.d/xdc-00-logformat.conf')
 # o formato combined de sempre (o que os outros leitores esperam) + o nome pedido e o país que a Cloudflare indica, para as Análises,
@@ -606,7 +616,7 @@ def ensure_nginx_base():
         offline.write_soon()
     except OSError:
         pass
-    if DEFAULT_VHOST.exists() and DEFAULT_VHOST.read_text() in (OLD_DEFAULT_VHOST_TEXT, PREVIOUS_DEFAULT_VHOST_TEXT):
+    if DEFAULT_VHOST.exists() and DEFAULT_VHOST.read_text() in (OLD_DEFAULT_VHOST_TEXT, PREVIOUS_DEFAULT_VHOST_TEXT, SOON_0818_DEFAULT_VHOST_TEXT):
         try:
             _replace_vhost(DEFAULT_VHOST, DEFAULT_VHOST_TEXT)     # versões anteriores (só 444; sem atualização em tempo real)
         except Exception:

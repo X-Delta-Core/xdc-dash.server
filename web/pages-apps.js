@@ -12,7 +12,8 @@ const REQUIREMENTS = {
   docker: { ram: 1024 * 1048576, cpu: 1, disk: 4096 * 1048576, note: 'Imagens e containers ocupam disco extra; define limites de memória no Compose.' },
   app: { ram: 1024 * 1048576, cpu: 1, disk: 3072 * 1048576, note: 'Um serviço por componente; o build de .NET e Node precisa de memória livre.' },
 };
-const siteStatus = s => s.offline ? ['warn', 'Desligado'] : s.status === 'deployed' ? ['ok', 'Publicado'] : s.status === 'failed' ? ['bad', 'Falhou'] : ['warn', 'Por publicar'];
+const SITE_MODES = { offline: 'Offline', soon: 'Em desenvolvimento', off: 'Desligado' };
+const siteStatus = s => s.offline ? [s.offline_mode === 'soon' ? 'info' : s.offline_mode === 'off' ? 'mute' : 'warn', SITE_MODES[s.offline_mode] || 'Offline'] :s.status === 'deployed' ? ['ok', 'Publicado'] : s.status === 'failed' ? ['bad', 'Falhou'] : ['warn', 'Por publicar'];
 const repoName = url => String(url || '').replace('https://github.com/', '').replace(/\.git$/, '');
 const commitAgo = c => c?.date ? (typeof c.date === 'number' ? fmt.ago(c.date) : fmt.ago(Date.parse(c.date) / 1000)) : '';
 const gitBadge = g => !g ? '' : g.error ? badge('mute', 'Git sem acesso') : g.behind ? badge('info', `${g.compare?.ahead_by || 'Nova'} ${g.compare?.ahead_by === 1 ? 'atualização' : 'atualizações'}`) : g.remote ? badge('ok', 'Atualizado') : '';
@@ -485,7 +486,7 @@ const SiteDetail = {
         tone, status: label, ico: RUNTIMES[s.runtime]?.[1] || 'globe', name: s.name, url: s.deployed_at ? siteUrl(s) : '', urlLabel: siteHost(s),
         favicon: s.deployed_at ? `/api/sites/${encodeURIComponent(s.id)}/favicon?v=${Math.round(s.deployed_at)}` : '',
         actions: (s.deployed_at ? `<a class="button" href="${esc(siteUrl(s))}" target="_blank" rel="noopener">${icon('external')}Abrir</a>` : '')
-          + (s.deployed_at && s.access !== 'internal' ? H.btn(s.offline ? 'Ligar site' : 'Desligar site', 'site-offline', 'power', s.offline ? 'primary' : '', `data-id="${esc(s.id)}" data-on="${s.offline ? '' : '1'}"`) : '') + H.btn('Rollback', 'rollback', 'refresh', '', `data-id="${esc(s.id)}" ${s.previous ? '' : 'disabled title="Sem release anterior"'}`) + H.btn(behind ? 'Publicar última versão' : 'Publicar', 'deploy', 'rocket', 'primary', `data-id="${esc(s.id)}"`),
+          + (s.deployed_at && s.access !== 'internal' ? H.btn(s.offline ? 'Estado: ' + (SITE_MODES[s.offline_mode] || 'Offline') : 'Tirar do ar', 'site-offline', 'power', s.offline ? 'primary' : '',`data-id="${esc(s.id)}" data-on="${s.offline ? '' : '1'}"`) : '') + MoreMenu.button([{ label: 'Rollback para a versão anterior', icon: 'refresh', action: 'rollback', danger: true, data: { id: s.id }, disabled: s.previous ? '' : 'Sem release anterior' }]) + H.btn(behind ? 'Publicar última versão' : 'Publicar', 'deploy', 'rocket', 'primary', `data-id="${esc(s.id)}"`),
         meta: [['Tipo', esc(RUNTIMES[s.runtime]?.[0] || s.runtime)], ['Código', manual ? 'Ficheiros enviados' : `<a class="section-link" href="${esc(s.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener" translate="no">${esc(repoName(s.repository))}</a>`], !manual && ['Branch', `<code>${esc(s.branch)}</code>`],
           ['Versão', s.commit ? `<code>${esc(s.commit.slice(0, 7))}</code> <span title="${esc(ci?.message || '')}">${esc(ci?.message || '')}</span>` : ''], ['Publicado', s.deployed_at ? fmt.ago(s.deployed_at) : ''], ['Deploy automático', s.auto_deploy ? 'Ativo' : 'Desligado']],
         alert: behind ? `<a class="app-alert" href="#sites/${esc(s.id)}?tab=git">${icon('download')}<span><strong>Nova versão no GitHub:</strong> ${data.git.compare?.ahead_by || ''} commit(s) em <code>${esc(s.branch)}</code> · <code>${esc(data.git.remote.sha.slice(0, 7))}</code> ${esc(data.git.remote.message)}</span>${icon('chevron')}</a>` : '',
@@ -872,17 +873,35 @@ Object.assign(ACTIONS, {
   'site-period': el => { const s = App.ctx?.state?.site; if (s) App.go(`sites/${s.id}?tab=analytics&h=${el.dataset.hours}`); },
   'site-git-check': async el => { el.classList.add('is-busy'); try { await api(`/sites/${el.dataset.id}/git?force=true`, { force: true }); Notify.poll(true); App.rerender(); } finally { el.classList.remove('is-busy'); } },
   'site-auto': async el => { const { site: s } = await api('/sites/' + el.dataset.id, { force: true }); await patch('/sites/' + s.id, { name: s.name, repository: s.repository, branch: s.branch, build: s.build, credential: s.credential || null, auto_deploy: !el.classList.contains('on') }); UI.toast('Preferência guardada.', { type: 'success' }); App.rerender(); },
-  'site-offline': el => {
-    const id = el.dataset.id, on = !!el.dataset.on;
-    if (!on) return operation({ title: 'Ligar o site', icon: 'power', confirmLabel: 'Ligar', message: 'Os processos do projeto arrancam e o domínio volta a servir o site.', request: () => post(`/sites/${encodeURIComponent(id)}/offline`, { offline: false }) }).then(() => App.rerender());
+  // Estado do site: no ar, «Offline» (página com mensagem), «Em desenvolvimento» (página «Em preparação») ou desligado por completo
+  'site-offline': async el => {
+    const id = el.dataset.id, enc = encodeURIComponent(id);
+    const s = (App.ctx?.state?.site?.id === id ? App.ctx.state.site : null) || (await api('/sites/' + enc, { force: true })).site;
+    const current = s.offline ? (SITE_MODES[s.offline_mode] ? s.offline_mode : 'offline') : 'online';
+    const preview = mode => `<a href="/api/sites/${enc}/offline/preview?mode=${mode}" target="_blank" rel="noopener">Pré-visualizar a página</a>`;
+    const intro = mode => mode === 'online' ? 'Os processos do projeto arrancam e o domínio volta a servir o site.'
+      : mode === 'off' ? 'O domínio deixa de responder: não aparece página nenhuma (a ligação fecha sem resposta). Os processos param. A monitorização mostra «Desligado de propósito».'
+        : `Quem abrir o domínio vê a página ${mode === 'soon' ? '«Em preparação · Projeto em desenvolvimento»' : '«Offline»'} com a tua marca. Os processos param. A página não recarrega: abre o site sozinha quando ele voltar. ${preview(mode)}`;
     UI.form({
-      title: 'Desligar o site', eyebrow: id, icon: 'power', submitLabel: 'Desligar',
-      intro: H.notice(`Quem abrir o domínio vê uma página «site offline» com a tua marca (logótipo secundário, se existir). Os processos param. <a href="/api/sites/${encodeURIComponent(id)}/offline/preview" target="_blank" rel="noopener">Pré-visualizar a página</a>`, 'warning'),
-      values: { message: '' }, fields: [{ name: 'message', label: 'Mensagem (opcional)', type: 'textarea', maxlength: 280, wide: true, placeholder: 'Ex.: Voltamos na segunda-feira.' }],
+      title: 'Estado do site', eyebrow: id, icon: 'power', submitLabel: 'Aplicar',
+      intro: `<div data-site-mode-intro>${H.notice(intro(current === 'online' ? 'offline' : current), 'info')}</div>`,
+      values: { mode: current === 'online' ? 'offline' : current, message: s.offline_message || '' },
+      fields: [
+        { name: 'mode', label: 'Como fica o domínio', type: 'choice', wide: true, options: [
+          ...(s.offline ? [{ value: 'online', label: 'No ar', description: 'Volta a servir o site.', icon: 'check-circle', tone: 'ok' }] : []),
+          { value: 'offline', label: 'Offline', description: 'Página «Offline» com uma mensagem (HTTP 503).', icon: 'power', tone: 'warn' },
+          { value: 'soon', label: 'Em desenvolvimento', description: 'Página «Em preparação» (HTTP 503).', icon: 'code', tone: 'info' },
+          { value: 'off', label: 'Desligado', description: 'Sem página: o domínio não responde nada.', icon: 'x-circle', tone: 'red' },
+        ] },
+        { name: 'message', label: 'Mensagem (opcional)', type: 'textarea', maxlength: 280, wide: true, placeholder: 'Ex.: Voltamos na segunda-feira.', showIf: d => d.mode === 'offline' },
+      ],
+      onChange: (d, h) => { const box = $('[data-site-mode-intro]', h.el); if (box) box.innerHTML = H.notice(intro(d.mode), d.mode === 'online' ? 'info' : 'warning'); },
       async onSubmit(v) {
-        const r = await post(`/sites/${encodeURIComponent(id)}/offline`, { offline: true, message: v.message || '' });
-        if (r?.job_id) { Jobs.track(r.job_id, 'Desligar ' + id); setTimeout(() => Jobs.open(r.job_id), 200); App.refreshSoon(); }
-        else { UI.toast('O site foi desligado.', { type: 'success' }); App.rerender(); }
+        if (v.mode === current && (v.mode !== 'offline' || (v.message || '') === (s.offline_message || ''))) return;
+        const body = v.mode === 'online' ? { offline: false } : { offline: true, mode: v.mode, message: v.mode === 'offline' ? v.message || '' : '' };
+        const r = await post(`/sites/${enc}/offline`, body);
+        if (r?.job_id) { Jobs.track(r.job_id, (v.mode === 'online' ? 'Ligar ' : SITE_MODES[v.mode] + ' · ') + id); setTimeout(() => Jobs.open(r.job_id), 200); App.refreshSoon(); }
+        else { UI.toast('Guardado.', { type: 'success' }); App.rerender(); }
       },
     });
   },

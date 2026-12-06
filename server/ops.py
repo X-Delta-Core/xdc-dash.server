@@ -137,10 +137,11 @@ def cleanup_items(keep=3):
                            'Com menos versões guardadas, há menos para onde voltar atrás no histórico de publicações.',
                            sum(sizes.values()), default=False, keep=keep,
                            entries=[{'name': f'{sid} · {p.name}', 'size': f'{sizes.get(str(p), 0) / (1 << 20):.0f} MB'} for sid, p in old[:100]], count=len(old)))
-    backups = _panel_backups()
-    if len(backups) > 3:
-        items.append(_item('panel-backups', 'Cópias antigas do painel', f'Guarda as 3 mais recentes e apaga {len(backups) - 3}.', sum(_du(p) for p in backups[:-3]),
-                           entries=[{'name': p.name} for p in backups[:-3]]))
+    from . import gitops
+    backups, n = _panel_backups(), gitops.PANEL_BACKUPS_KEEP
+    if len(backups) > n:
+        items.append(_item('panel-backups', 'Cópias antigas do painel', f'Guarda as {n} mais recentes e apaga {len(backups) - n}.', sum(_du(p) for p in backups[:-n]),
+                           entries=[{'name': p.name} for p in backups[:-n]]))
     return items
 
 
@@ -280,7 +281,8 @@ def _clean_one(cid, keep, log):
         log(f'{removed} versões antigas dos sites apagadas.')
         return removed + failed, failed
     elif cid == 'panel-backups':
-        for p in _panel_backups()[:-3]:
+        from . import gitops
+        for p in _panel_backups()[:-gitops.PANEL_BACKUPS_KEEP]:
             shutil.rmtree(p) if p.is_dir() else p.unlink()
         log('Cópias antigas do painel apagadas.')
     return 1, 0
@@ -622,6 +624,9 @@ def check_monitor(m):
             with socket.create_connection((host, int(port)), timeout=6):
                 pass
             return True, int((time.time() - started) * 1000), ''
+        from . import offline
+        if offline.switched_off(m['target']):
+            return True, 0, 'Desligado no painel'          # desligado por completo de propósito: não responde, não está em baixo
         for attempt in (1, 2):
             try:
                 r = probe_client().get(m['target'])

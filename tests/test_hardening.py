@@ -142,7 +142,7 @@ class Advice(unittest.TestCase):
         self.assertEqual({r['kind'] for r in rows}, {'advice'})
         titles = [r['title'] for r in rows]
         self.assertIn('Administrador sem verificação em dois passos', titles)        # o utilizador de testes não tem 2FA
-        self.assertIn('Alertas por email ou Telegram desligados', titles)
+        self.assertIn('Alertas desligados', titles)
         self.assertIn('Sites sem monitor de disponibilidade', titles)
         cfg = {**alerts.DEFAULT, 'enabled': True, 'email': {**alerts.DEFAULT['email'], 'enabled': True}}
         with patch.object(alerts, 'config', lambda: cfg), patch.object(ops, 'monitors', lambda: [{'enabled': True}]), \

@@ -14,10 +14,14 @@ SETTINGS.splice(5, 0, ['utilizadores', 'Utilizadores e 2FA', 'users'], ['alertas
 Object.assign(SettingsTabs, {
   async utilizadores() {
     const me = await api('/auth/me', { force: true });
-    const users = me.role === 'admin' ? await api('/users', { force: true }) : [];
+    const [users, pol] = me.role === 'admin' ? await Promise.all([api('/users', { force: true }), api('/security/2fa-policy', { force: true }).catch(() => null)]) : [[], null];
     App.me = me;
+    // 0.9 · exigir 2FA: a quem liga a regra pede-se o 2FA primeiro (o servidor recusa), para ninguém ficar fora do painel
+    const policy = pol ? `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Exigir verificação em dois passos</h2><p class="muted">Quem a regra abranger e ainda não tiver 2FA entra, mas só pode ativá-lo (ou sair) até o fazer.${pol.without.length ? ` Hoje sem 2FA: <strong>${pol.without.map(esc).join(', ')}</strong>.` : ' Todas as contas já têm 2FA.'}</p></div></div>`
+      + `<div class="button-group" role="group" aria-label="Exigir 2FA">${[['off', 'Não exigir'], ['admins', 'Administradores'], ['all', 'Todas as contas']].map(([v, l]) => `<button type="button" aria-pressed="${pol.policy === v}" class="${pol.policy === v ? 'active' : ''}" data-action="2fa-policy" data-policy="${v}" ${v !== 'off' && !me.totp_enabled ? 'disabled title="Ativa primeiro o 2FA na tua conta"' : ''}>${l}</button>`).join('')}</div></section>` : '';
     return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>A minha conta</h2><p class="muted"><strong>${esc(me.username)}</strong> · ${badge(ROLE_LABEL[me.role][0], ROLE_LABEL[me.role][1])}</p></div>${me.totp_enabled ? badge('ok', '2FA ativo') : badge('warn', '2FA desligado')}</div>`
       + `<p class="muted">A autenticação em dois passos pede um código de 6 dígitos da tua aplicação (Google Authenticator, Authy, 1Password…) depois da palavra-passe. Guarda os códigos de recuperação: cada um funciona uma vez.</p><div class="row wrap">${Guide.button('totp')}${me.totp_enabled ? H.btn('Desativar 2FA', '2fa-disable', 'lock', 'danger') : H.btn('Ativar 2FA', '2fa-setup', 'shield-check', 'primary')}</div></section>`
+      + policy
       + (me.role === 'admin' ? `<section class="panel"><div class="panel-head"><div><h2>Utilizadores</h2><p>Cada pessoa tem a sua conta, função e 2FA. As ações ficam registadas com o nome de quem as fez.</p></div>${H.btn('Novo utilizador', 'user-new', 'plus', 'primary sm')}</div>${UI.table({ id: 'users', rows: users, search: false, footer: false, columns: [
         { key: 'username', label: 'Utilizador', render: u => `<span class="table-name">${H.tile('users', 'info', 'sm')}<span><strong>${esc(u.username)}</strong>${u.id === me.id ? ' <small class="muted">(tu)</small>' : ''}<small>${u.last_login ? 'último acesso ' + fmt.ago(u.last_login) : 'sem acessos'}</small></span></span>` },
         { key: 'role', label: 'Função', render: u => badge(ROLE_LABEL[u.role][0], ROLE_LABEL[u.role][1]) },
@@ -37,13 +41,45 @@ Object.assign(SettingsTabs, {
       + `<form class="form-grid" id="alerts-email">${field('Servidor SMTP', `<input name="host" value="${esc(e.host)}" placeholder="smtp.exemplo.pt" class="mono">`)}${field('Porta', `<input name="port" type="number" min="1" max="65535" value="${e.port}">`)}${field('Segurança', `<select name="security">${[['starttls', 'STARTTLS (587)'], ['ssl', 'SSL/TLS (465)'], ['none', 'Nenhuma (só rede local)']].map(([v, l]) => `<option value="${v}" ${e.security === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}${field('Utilizador', `<input name="username" value="${esc(e.username)}" autocomplete="off">`)}${field('Palavra-passe', `<input name="password" type="password" autocomplete="new-password" placeholder="${a.smtp_password_set ? '•••••••• (guardada; escreve para substituir)' : ''}">`)}${field('Remetente', `<input name="sender" type="email" value="${esc(e.sender)}" placeholder="alertas@exemplo.pt">`)}${field('Destinatários', `<input name="to" value="${esc(e.to)}" placeholder="eu@exemplo.pt, equipa@exemplo.pt">`, 'Separados por vírgula.', 'wide')}<div class="wide row end">${H.btn('Enviar teste', 'alerts-test', 'send', '', 'data-channel="email"')}</div></form></section>`
       + `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Telegram</h2><p class="muted">Cria um bot com o @BotFather, copia o token, envia uma mensagem ao bot e indica o ID do chat. O token fica cifrado no servidor.</p></div>${Guide.button('telegram')}${switchBtn(t.enabled, 'alerts-telegram-toggle', 'aria-label="Telegram ativo"')}</div>`
       + `<form class="form-grid" id="alerts-telegram">${field('Token do bot', `<input name="token" type="password" autocomplete="off" class="mono" placeholder="${a.telegram_token_set ? '•••••••• (guardado; escreve para substituir)' : '123456:ABC…'}">`)}${field('ID do chat', `<input name="chat_id" value="${esc(t.chat_id)}" placeholder="123456789 ou -100…" class="mono">`)}<div class="wide row end">${H.btn('Enviar teste', 'alerts-test', 'send', '', 'data-channel="telegram"')}</div></form></section>`
+      + Alerts.webhook(a, field)
       + `<div class="row end">${H.btn('Guardar alertas', 'alerts-save', 'check', 'primary')}</div>`
       + `<section class="panel"><div class="panel-head"><div><h2>Últimos envios</h2></div></div>${a.history.length ? UI.table({ id: 'alert-history', rows: a.history, search: false, footer: false, columns: [{ key: 'time', label: 'Quando', render: h => fmt.ago(h.time) }, { key: 'count', label: 'Alertas', render: h => `${h.count}<small>${esc((h.titles || []).join(' · '))}</small>` }, { key: 'results', label: 'Resultado', render: h => Object.entries(h.results || {}).map(([k, v]) => badge(v ? 'bad' : 'ok', `${k}${v ? ': falhou' : ''}`)).join(' ') || '—' }] }) : `<div class="panel-body">${H.empty('Ainda sem envios', 'Quando um alerta for enviado aparece aqui.', 'bell')}</div>`}</section>`;
   },
 });
 
+/* ---------------- alertas por webhook: genérico (assinado), Discord, Slack, Teams, ntfy, Gotify ---------------- */
+const WEBHOOK_KINDS = {
+  discord: ['Discord', 'Definições do canal → Integrações → Webhooks → Novo webhook → Copiar URL.', 'https://discord.com/api/webhooks/…'],
+  slack: ['Slack', 'Cria uma app com «Incoming Webhooks» e copia o URL do canal.', 'https://hooks.slack.com/services/…'],
+  teams: ['Microsoft Teams', 'No canal: Fluxos de trabalho → «Publicar num canal quando é recebido um pedido webhook».', 'https://…'],
+  ntfy: ['ntfy', 'O endereço do tópico (ntfy.sh ou o teu servidor). Token opcional, para tópicos protegidos.', 'https://ntfy.sh/o-meu-servidor-a8f3'],
+  gotify: ['Gotify', 'O endereço do teu servidor Gotify e o token de uma aplicação.', 'https://gotify.exemplo.pt'],
+  generic: ['Webhook genérico (JSON)', 'Recebe {event, subject, body, level, time}. Com um segredo, o pedido leva X-XDC-Signature: sha256=HMAC do corpo.', 'https://exemplo.pt/hooks/alertas'],
+};
+// trocar de serviço: o texto de ajuda, o exemplo de endereço e o campo do token seguem a escolha (sem perder o resto da página)
+document.addEventListener('change', e => {
+  const s = e.target.closest?.('#alerts-webhook select[name=kind]'); if (!s) return;
+  const form = s.form, k = s.value, [, help, example] = WEBHOOK_KINDS[k];
+  const h = s.closest('.field')?.querySelector('.help'); if (h) h.textContent = help;
+  if (!form.url.placeholder.startsWith('•')) form.url.placeholder = example;
+  const secret = form.secret, label = k === 'gotify' ? 'Token da aplicação' : k === 'ntfy' ? 'Token de acesso (opcional)' : k === 'generic' ? 'Segredo para assinar (opcional)' : '';
+  const box = secret.closest('.field');
+  if (box) { box.classList.toggle('is-hidden', !label); if (label) box.firstChild.textContent = label; }
+});
+const Alerts = {
+  webhook(a, field) {
+    const w = a.webhook || { enabled: false, kind: 'generic' }, k = WEBHOOK_KINDS[w.kind] ? w.kind : 'generic';
+    const secretLabel = k === 'gotify' ? 'Token da aplicação' : k === 'ntfy' ? 'Token de acesso (opcional)' : k === 'generic' ? 'Segredo para assinar (opcional)' : '';
+    return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Webhook · Discord, Slack, Teams, ntfy</h2><p class="muted">Envia os alertas para a ferramenta que já usas. O endereço (que no Discord e no Slack inclui a chave) e o token ficam cifrados no servidor e nunca voltam ao navegador.</p></div>${switchBtn(w.enabled, 'alerts-webhook-toggle', 'aria-label="Webhook ativo"')}</div>`
+      + `<form class="form-grid" id="alerts-webhook">${field('Serviço', `<select name="kind">${Object.entries(WEBHOOK_KINDS).map(([v, [l]]) => `<option value="${v}" ${v === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`, esc(WEBHOOK_KINDS[k][1]))}`
+      + `${field('Endereço', `<input name="url" type="url" autocomplete="off" class="mono" placeholder="${a.webhook_url_set ? `•••••••• (${esc(w.host || 'guardado')}; escreve para substituir)` : esc(WEBHOOK_KINDS[k][2])}">`)}`
+      + field(secretLabel || 'Token', `<input name="secret" type="password" autocomplete="off" class="mono" placeholder="${a.webhook_secret_set ? '•••••••• (guardado; escreve para substituir)' : ''}">`, '', secretLabel ? '' : 'is-hidden')
+      + `<div class="wide row end">${H.btn('Enviar teste', 'alerts-test', 'send', '', 'data-channel="webhook"')}</div></form></section>`;
+  },
+};
+
 /* ---------------- actions: users and 2FA ---------------- */
-const recoveryDialog = codes => { const h = UI.dialog({ title: '2FA ativo', icon: 'shield-check', size: 'sm', body: `${H.notice('Guarda estes códigos de recuperação num sítio seguro. Cada um funciona uma só vez e não voltam a ser mostrados.', 'warning')}<pre class="code recovery">${codes.map(esc).join('\n')}</pre>` }); h.setFooter(`<button class="button" data-copy="${esc(codes.join('\n'))}">${icon('copy')}Copiar</button><button class="button primary" data-close>Guardei os códigos</button>`); };
+const recoveryDialog = codes => { const h = UI.dialog({ title: '2FA ativo', icon: 'shield-check', size: 'sm', onClose: () => { if (Net.twofaReload) location.reload(); }, body:`${H.notice('Guarda estes códigos de recuperação num sítio seguro. Cada um funciona uma só vez e não voltam a ser mostrados.', 'warning')}<pre class="code recovery">${codes.map(esc).join('\n')}</pre>` }); h.setFooter(`<button class="button" data-copy="${esc(codes.join('\n'))}">${icon('copy')}Copiar</button><button class="button primary" data-close>Guardei os códigos</button>`); };
 Object.assign(ACTIONS, {
   '2fa-setup': async () => {
     const s = await post('/auth/2fa/setup');
@@ -60,6 +96,13 @@ Object.assign(ACTIONS, {
     fields: [{ name: 'password', label: 'Palavra-passe', type: 'password', required: true, wide: true, autocomplete: 'current-password' }, { name: 'code', label: 'Código 2FA ou de recuperação', required: true, mono: true, wide: true }],
     async onSubmit(v) { await post('/auth/2fa/disable', v); UI.toast('2FA desativado.', { type: 'success' }); App.rerender(); },
   }),
+  '2fa-policy': async el => {
+    const v = el.dataset.policy;
+    const done = () => post('/security/2fa-policy', { policy: v }).then(() => { UI.toast(v === 'off' ? 'O 2FA deixou de ser obrigatório.' : 'Regra guardada.', { type: 'success' }); App.rerender(); }, e => UI.toast(e.message, { type: 'error' }));
+    if (v === 'off') return done();
+    const ok = await UI.confirm({ title: v === 'all' ? 'Exigir 2FA a todas as contas' : 'Exigir 2FA aos administradores', confirmLabel: 'Exigir', message: 'No próximo pedido, cada conta abrangida sem 2FA vê um aviso e só pode ativá-lo (ou sair) até o fazer. Tu já tens 2FA, por isso continuas a entrar.' });
+    if (ok) done();
+  },
   'user-new': () => UI.form({
     title: 'Novo utilizador', icon: 'users', submitLabel: 'Criar utilizador',
     fields: [{ name: 'username', label: 'Nome de utilizador', required: true, minlength: 3, maxlength: 64, pattern: '[A-Za-z0-9._@-]+', patternMessage: 'Letras, números e . _ @ -', wide: true },
@@ -80,12 +123,14 @@ Object.assign(ACTIONS, {
   'alerts-master': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
   'alerts-email-toggle': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
   'alerts-telegram-toggle': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
+  'alerts-webhook-toggle': el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', on); },
   'alerts-save': async () => {
-    const f = $('#alerts-form'), e = $('#alerts-email'), t = $('#alerts-telegram'), master = $('[data-action="alerts-master"]');
+    const f = $('#alerts-form'), e = $('#alerts-email'), t = $('#alerts-telegram'), w = $('#alerts-webhook'), master = $('[data-action="alerts-master"]');
     const body = {
       enabled: master.classList.contains('on'), levels: ['warning', 'danger', 'update', 'info'].filter(k => f.elements['lvl-' + k].checked), cooldown_hours: Number(f.cooldown.value) || 6,
       email: { enabled: $('[data-action="alerts-email-toggle"]').classList.contains('on'), host: e.host.value.trim(), port: Number(e.port.value) || 587, security: e.security.value, username: e.username.value.trim(), sender: e.sender.value.trim(), to: e.to.value.trim(), password: e.password.value || null },
       telegram: { enabled: $('[data-action="alerts-telegram-toggle"]').classList.contains('on'), chat_id: t.chat_id.value.trim(), token: t.token.value || null },
+      webhook: { enabled: $('[data-action="alerts-webhook-toggle"]').classList.contains('on'), kind: w.kind.value, url: w.url.value.trim() || null, secret: w.secret.value || null },
     };
     await post('/alerts', body); UI.toast('Alertas guardados.', { type: 'success' }); App.rerender();
   },

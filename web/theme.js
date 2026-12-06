@@ -14,14 +14,19 @@ window.XdcTheme = (() => {
     return hex(c);
   };
   const stored = (k, fallback) => { try { return localStorage.getItem(k) || fallback; } catch { return fallback; } };
+  // 0.9 · a aparência (claro, escuro, automático) vale para todas as cores, não só para a personalizada. Novas instalações abrem em
+  // «Automático» (segue o sistema); quem já usava o painel fica como estava (escuro), até mudar em Definições → Aparência.
+  if (!stored('xdc-theme', '') && !stored('xdc-mode', '')) { try { localStorage.setItem('xdc-mode', 'auto'); } catch { } }
+  const ACCENTS = { azul: '#3d7bff', indigo: '#7c6cff', esmeralda: '#10b981', ambar: '#f5a524', rubi: '#f43f5e' };
   const mode = () => { const m = stored('xdc-mode', 'dark'); return ['dark', 'light', 'auto'].includes(m) ? m : 'dark'; };
-  const isLight = theme => theme === 'claro' || (theme === 'custom' && (mode() === 'light' || (mode() === 'auto' && system.matches)));
+  const isLight = theme => theme === 'claro' || mode() === 'light' || (mode() === 'auto' && system.matches);
   function apply(theme, accent) {
     root.classList.remove(...[...root.classList].filter(c => c.startsWith('t-')));
     root.classList.add('t-' + theme);
     for (const p of ['--acc', '--acc-ink', '--acc2']) root.style.removeProperty(p);
     const light = isLight(theme);
-    if (theme === 'custom') {
+    if (light && ACCENTS[theme]) { accent = ACCENTS[theme]; }        // cor do tema sobre fundo claro: o mesmo caminho da personalizada
+    if (theme === 'custom' || (light && ACCENTS[theme])) {
       if (light) root.classList.add('t-claro');
       if (/^#[0-9a-f]{6}$/i.test(accent || '')) {
         root.style.setProperty('--acc', accent);
@@ -42,6 +47,6 @@ window.XdcTheme = (() => {
   const setEffects = v => { try { localStorage.setItem('xdc-fx', v); } catch { } root.classList.toggle('lite', v === 'lite' || (v === 'auto' && weak())); };
   setEffects(effects());
   apply(theme, stored('xdc-accent', '#ff4fa3'));
-  system.addEventListener?.('change', () => { if (stored('xdc-theme', '') === 'custom' && mode() === 'auto') apply('custom', stored('xdc-accent', '#ff4fa3')); });
+  system.addEventListener?.('change', () => { if (mode() === 'auto') apply(stored('xdc-theme', 'azul'), stored('xdc-accent', '#ff4fa3')); });
   return { apply, mode, isLight, effects, setEffects };
 })();

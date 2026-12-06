@@ -477,6 +477,11 @@ def panel_status(force=False):
             'can_apply': bool(caps['privileged'] and caps['systemd']), 'root': str(PANEL_ROOT), 'backups': panel_backups()}
 
 
+# Cópias do código do painel feitas antes de cada atualização: um só número para a atualização, a Manutenção, o instalador e a
+# interface (antes eram 5 na atualização e 3 na Manutenção e no instalador).
+PANEL_BACKUPS_KEEP = 3
+
+
 def panel_backups():
     root = store.DATA / 'panel-backups'
     if not root.exists():
@@ -508,7 +513,7 @@ def _backup(label):
             if (PANEL_ROOT / name).exists():
                 tar.add(PANEL_ROOT / name, arcname=name)
     path.chmod(0o600)
-    for old in sorted(root.glob('*.tar.gz'), key=lambda p: p.stat().st_mtime)[:-5]:
+    for old in sorted(root.glob('*.tar.gz'), key=lambda p: p.stat().st_mtime)[:-PANEL_BACKUPS_KEEP]:
         old.unlink(missing_ok=True)
     return path
 

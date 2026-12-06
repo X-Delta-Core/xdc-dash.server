@@ -635,32 +635,35 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
     document.addEventListener('visibilitychange', function () { if (!document.hidden) pollBrand(); });
   }
 
-  // «Em preparação»: quando um projeto passa a servir este domínio, a página abre-o sozinha
-  if (MODE === 'soon' && !PREVIEW && realHost) {
-    setInterval(function () {
-      if (document.hidden) return;
-      fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
-        if (r.ok && !r.headers.get('x-xdc-soon')) location.reload();
-      }).catch(function () { });
-    }, 30000);
-  }
-
-  // em silêncio: de 30 em 30 s (e quando a ligação ou o separador voltam); ao voltar, avisa e recarrega
-  if (MODE === 'offline' && !PREVIEW) {
-    var busy = false, lastCheck = Date.now();
+  /* «Em preparação» e «Offline»: verifica em silêncio, sem nunca recarregar a página (o globo e o logótipo continuam onde estão).
+     Só quando o site responde de verdade (duas vezes seguidas, para não saltar num reinício) é que abre o site. «De verdade» quer dizer:
+     resposta 2xx/3xx, sem o cabeçalho X-XDC-Soon / X-XDC-Offline e sem o `__xdc_brand.json` desta página, que só existe enquanto
+     ela está a ser servida. A última prova cobre servidores com a configuração antiga, que não mandavam o cabeçalho em todos os pedidos. */
+  if ((MODE === 'soon' && realHost || MODE === 'offline') && !PREVIEW) {
+    var marker = MODE === 'soon' ? 'x-xdc-soon' : 'x-xdc-offline', busy = false, hits = 0, lastCheck = Date.now();
+    var ours = function () {
+      return fetch('/__xdc_brand.json', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return false;
+        return r.json().then(function (d) { return !!(d && d.v); }, function () { return false; });
+      }, function () { return true; });                                  // sem resposta: na dúvida, continua aqui
+    };
     var back = function () {
       document.body.setAttribute('data-state', 'back'); status.textContent = t.back; $('badge-text').textContent = t.reloading; $('retry').textContent = t.back;
-      burst(0, 0, 30); setTimeout(function () { location.reload(); }, 1100);
+      burst(0, 0, 30); setTimeout(function () { location.replace(location.href); }, 1100);
     };
     var check = function () {
-      if (busy) return; busy = true; lastCheck = Date.now();
-      fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
-        busy = false; if (r.status !== 503 || !r.headers.get('x-xdc-offline')) back();
-      }).catch(function () { busy = false; });
+      if (busy || document.hidden) return; busy = true; lastCheck = Date.now();
+      fetch(location.href, { method: 'HEAD', cache: 'no-store', redirect: 'follow' }).then(function (r) {
+        if (!(r.ok || r.redirected) || r.headers.get(marker)) return false;
+        return ours().then(function (still) { return !still; });
+      }).then(function (live) {
+        busy = false; hits = live ? hits + 1 : 0;
+        if (hits >= 2) back(); else if (live) setTimeout(check, 5000);   // confirma daqui a 5 s
+      }, function () { busy = false; hits = 0; });
     };
     addEventListener('online', check);
     document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - lastCheck > 10000) check(); });
-    setInterval(function () { if (!document.hidden) check(); }, 30000);
+    setInterval(check, 30000);
   }
 })();
 </script>

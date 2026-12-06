@@ -1011,7 +1011,17 @@ def firewall_recommendations(request: Request):
         else:
             add(id='panel', level='critical', title=f'Painel exposto publicamente na porta {panel_port}', detail='Estás a aceder por túnel SSH, por isso bloquear a porta é seguro. Usa depois o Nginx com HTTPS se quiseres acesso direto.',
                 rule={'action': 'deny', 'port': f'{panel_port}/tcp', 'source': 'any', 'comment': 'Painel XDC'}, applied=bool(_covered(rules, panel_port)))
+    # 0.9 · a porta interna de um projeto servido pelo Nginx ou pelo túnel não precisa de estar aberta à rede: quem a usa contorna o
+    # Nginx (sem HTTPS, sem limites, sem «Acesso privado»). Fechá-la na firewall não muda nada ao site (o Nginx e o túnel ligam por
+    # 127.0.0.1). Conta para a nota de proteção, ao contrário das portas desconhecidas, que são só para rever.
+    project_ports = {int(s['port']): s for s in store.sites() if s.get('port') and s.get('deployed_at') and s.get('access') != 'port' and s.get('runtime') not in ('static', 'php')}
     for p in public:
+        site = project_ports.get(p['port'])
+        if site and p['proto'] == 'TCP' and p['port'] not in {80, 443, sp, panel_port}:
+            add(id=f'project-port-{p["port"]}', level='warning', title=f'Porta interna de «{site.get("name") or site["id"]}» acessível pela rede ({p["port"]}/tcp)',
+                detail='O site é servido pelo Nginx ou pelo túnel, que ligam por 127.0.0.1. Fechar a porta impede que alguém contorne o HTTPS e as proteções do Nginx; o site continua igual.',
+                rule={'action': 'deny', 'port': f'{p["port"]}/tcp', 'source': 'any', 'comment': f'Interna de {site["id"]}'[:40]}, applied=bool(_covered(rules, p['port'])))
+            continue
         if p['port'] in DANGEROUS and p['proto'] == 'TCP':
             add(id=f'deny-{p["port"]}', level='critical', title=f'{DANGEROUS[p["port"]]} acessível da Internet ({p["port"]}/tcp)',
                 detail=f'O processo {p["process"]} escuta em {p["address"]}. Serviços de dados devem escutar apenas em 127.0.0.1; bloqueia a porta já.',
@@ -1274,6 +1284,9 @@ def notifications():
             add('warning', 'Há cópias de segurança em atraso', 'A cópia agendada não correu a tempo.', '#settings/backups', 'backup')
         elif not copies['enabled']:
             add('warning', 'Sem cópias de segurança automáticas', 'Se o disco avariar, perdes os dados. Configura um destino em poucos minutos.', '#settings/backups', 'backup')
+        if copies['enabled'] and store.setting('backup:key') and not store.setting('backup:key_saved'):
+            # 0.9 · sem a chave guardada fora do servidor, as cópias não servem de nada se o servidor morrer
+            add('warning', 'Chave de recuperação dos backups por guardar', 'Sem ela não consegues abrir as cópias noutro servidor. Descarrega-a e guarda-a fora deste servidor.', '#settings/backups', 'backup-key')
         from . import heartbeat, restoretest
         tested = restoretest.summary()
         if tested['last'] and tested['ok'] is False:
@@ -1298,8 +1311,8 @@ def advice():
             add('Administrador sem verificação em dois passos', 'Quem souber a palavra-passe entra e abre um terminal como root. Ativa o segundo passo (aplicação de códigos) na conta de cada administrador.', '#settings/utilizadores')
         from . import alerts, apis, ops
         cfg = alerts.config()
-        if not cfg.get('enabled') or not (cfg.get('email', {}).get('enabled') or cfg.get('telegram', {}).get('enabled')):
-            add('Alertas por email ou Telegram desligados', 'Se um serviço falhar, o disco encher ou um site cair, ninguém é avisado. Liga um canal em poucos minutos.', '#settings/alertas')
+        if not cfg.get('enabled') or not alerts.any_channel(cfg):
+            add('Alertas desligados', 'Se um serviço falhar, o disco encher ou um site cair, ninguém é avisado. Liga um canal (email, Telegram, Discord, Slack, ntfy…) em poucos minutos.', '#settings/alertas')
         if (store.sites() or apis.all_apis()) and not any(m.get('enabled') for m in ops.monitors()):
             add('Sites sem monitor de disponibilidade', 'O painel pode verificar os teus sites de minuto a minuto e avisar quando deixam de responder.', '#server/uptime')
     except Exception:       # um conselho nunca pode impedir as notificações de aparecer

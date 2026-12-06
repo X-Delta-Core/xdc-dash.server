@@ -268,7 +268,7 @@ html:root input:is([type=checkbox], [type=radio]):disabled { opacity: .45; curso
 .ln, .ln.glow { stroke-width: 2; filter: none; }
 .gs { stop-opacity: .26; }
 .cwrap .yl { left: auto; right: 2px; font-weight: 500; }
-.xaxis { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0 0; font-size: 10.5px; line-height: 1.2; color: var(--faint); font-variant-numeric: tabular-nums; }
+.xaxis { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0 0; font-size: 11px; line-height: 1.2; color: var(--faint); font-variant-numeric: tabular-nums; }
 .xaxis span { white-space: nowrap; }
 @media (max-width: 520px) { .xaxis span:nth-child(even) { display: none; } }
 .chart-tip { border: 0; border-radius: 14px; padding: 10px 12px; background: color-mix(in srgb, var(--surface-2) 82%, transparent); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur); box-shadow: var(--liquid-edge); }
@@ -747,3 +747,48 @@ svg.bars rect { animation-duration: .35s; }
 .db-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; font-size: 12.5px; }
 .db-counts > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: .5px solid var(--hairline, var(--border)); }
 .env-diff { display: grid; gap: 10px; } .env-diff-group { display: grid; gap: 6px; } .env-diff-names { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow: auto; }
+
+/* ---------- 0.9 · interface (HIG) ---------- */
+/* 12.12 · no telemóvel os separadores ficam numa só faixa que desliza (com sombra a indicar que há mais), em vez de um bloco de
+   várias linhas que empurrava o conteúdo para baixo. Com rato continuam a partir linha (sem barra não havia como deslizar). */
+@media (pointer: coarse) and (max-width: 760px) {
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .tabs.fade-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+  .tabs.fade-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px); mask-image: linear-gradient(90deg, transparent, #000 44px); }
+  .tabs.fade-l.fade-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
+}
+/* 12.11 · ecrãs táteis: 44 px de área tocável em botões, separadores, chips e linhas de ação, mesmo que o desenho seja menor */
+@media (pointer: coarse) {
+  .button, .icon-button, .tabs > a, .tabs > button, .chip, .seg button, .button-group > button, .button-group > a, .switch-btn, .vtab, .nav-a { min-height: 44px; }
+  .icon-button { min-width: 44px; }
+  .button.tiny, .button.sm { min-height: 40px; }
+  th button, th .sort { min-height: 40px; }
+}
+/* 12.4 · três alturas de botão (28 pequeno · 36 normal · 44 grande) e botão só de ícone com 32 */
+@media (pointer: fine) {
+  .button { min-height: 36px; }
+  .button.sm, .button.tiny { min-height: 28px; }
+  .button.lg { min-height: 44px; }
+  .icon-button { min-width: 32px; min-height: 32px; }
+}
+/* 12.2 · campos de filtro e pesquisa com o raio dos controlos, como os outros campos */
+.search, .search input, .set-search, .set-search input { border-radius: var(--r-ctl, 12px); }
+/* 12.1 · números tabulares em contadores e tabelas (os tamanhos abaixo de 11 px corrigem-se ao lado de cada regra) */
+td, .kpi .k-val, .stat-strip strong, .sb-item strong, .nav-count, .count { font-variant-numeric: tabular-nums; }
+/* 12.5 · larguras médias: a pesquisa da barra de topo encolhe para não partir a barra em duas linhas */
+@media (min-width: 700px) and (max-width: 1100px) {
+  .topbar .search-field { width: 40px; min-width: 40px; padding: 0; overflow: hidden; justify-content: center; }
+  .topbar .search-field > :not(svg) { display: none; }
+  .topbar .theme-dots .tdot:not(.on):not([data-action="theme-custom"]) { display: none; }
+}
+/* 12.17 · o mesmo anel de foco visível em todos os controlos, também nos campos de texto */
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, var(--acc) 70%, transparent); outline-offset: 2px; }
+/* 0.9 · menu «Mais» (⋯) */
+.button.icon-only { padding-inline: 0; width: 36px; justify-content: center; }
+.more-menu { position: absolute; z-index: 90; min-width: 220px; padding: 6px; display: grid; gap: 2px; border-radius: var(--r-ctl, 12px); background: var(--surface); box-shadow: 0 0 0 1px var(--border) inset, 0 18px 40px -12px #0008; }
+.more-item { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.more-item svg { width: 16px; height: 16px; flex: none; }
+.more-item:hover:not(:disabled), .more-item:focus-visible { background: var(--hover); outline: none; }
+.more-item.danger { color: var(--danger); }
+.more-item:disabled { opacity: .45; cursor: not-allowed; }
+@media (pointer: coarse) { .more-item { min-height: 44px; } }

@@ -680,9 +680,9 @@ pre.log.small { max-height: 220px; font-size: 12px; margin: 8px 0 0; }
 @media (max-width: 640px) { .mon { gap: 10px; } .spark { order: 5; width: 100%; } }
 /* ---- Gráficos: curvas suaves, gradiente, brilho, eixos e animação contínua ---- */
 .cwrap { position: relative; }
-.cwrap .yl { position: absolute; left: 6px; transform: translateY(-105%); font-size: 10px; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 0 6px var(--surface); }
+.cwrap .yl { position: absolute; left: 6px; transform: translateY(-105%); font-size: 11px; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 0 6px var(--surface); }
 .cwrap .yl.y1 { top: 25%; } .cwrap .yl.y2 { top: 50%; } .cwrap .yl.y3 { top: 75%; }
-.cwrap .xl { position: absolute; bottom: -15px; font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; pointer-events: none; } .cwrap .xl.l { left: 0; } .cwrap .xl.r { right: 0; }
+.cwrap .xl { position: absolute; bottom: -15px; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; pointer-events: none; } .cwrap .xl.l { left: 0; } .cwrap .xl.r { right: 0; }
 .gs { stop-opacity: .34; } .gs.end { stop-opacity: 0; }
 .gs.k1 { stop-color: var(--c1); } .gs.k2 { stop-color: var(--c2); } .gs.k3 { stop-color: var(--c3); } .gs.k4 { stop-color: var(--c4); } .gs.kok { stop-color: var(--success); }
 svg .ar { opacity: 1; }
@@ -746,7 +746,7 @@ button.link:hover, button.file-link:hover { text-decoration: underline; }
 .tour-card p { font-size: 14px; line-height: 1.65; color: var(--text-2); margin: 0; } .tour-card p strong { color: var(--text); }
 .tour-nav { display: flex; align-items: center; gap: 8px; padding-top: 4px; border-top: 1px solid var(--border); margin-top: 2px; padding-top: 14px; } .tour-nav .button svg { margin-left: 2px; }
 .tour-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 11.5px; color: var(--faint); }
-.tour-meta kbd { font: inherit; font-size: 10.5px; padding: 1px 5px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface-2); margin-right: 2px; }
+.tour-meta kbd { font: inherit; font-size: 11px; padding: 1px 5px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface-2); margin-right: 2px; }
 button.tour-never { background: none; border: 0; padding: 4px 0; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; } button.tour-never:hover { color: var(--text); }
 .tour-card.welcome { width: 520px; } .tour-card.welcome .tour-body { padding: 30px 32px 24px; justify-items: center; text-align: center; gap: 14px; }
 .tour-hero { display: grid; justify-items: center; gap: 14px; } .tour-hero h3 { font-size: 24px; letter-spacing: -.5px; margin: 0; }
@@ -963,7 +963,7 @@ table.db-data th button { display:flex; flex-direction:column; align-items:flex-
 table.db-data th button:hover { background:rgba(127,127,127,.1); }
 table.db-data th span { display:flex; align-items:center; gap:5px; font-weight:600; font-family:var(--mono); }
 table.db-data th svg { width:12px; height:12px; color:var(--acc); }
-table.db-data th small { color:var(--muted); font-weight:400; font-size:10.5px; }
+table.db-data th small { color:var(--muted); font-weight:400; font-size:11px; }
 table.db-data th.num button { align-items:flex-end; }
 table.db-data td { padding:8px 14px; max-width:340px; border-bottom:1px solid var(--border); font-family:var(--mono); white-space:nowrap; }
 table.db-data td.num { text-align:right; font-variant-numeric:tabular-nums; }
@@ -1109,3 +1109,21 @@ table.db-data tbody tr.clickable:hover td { background:rgba(127,127,127,.13); }
 .color-ball:hover { border-color: var(--sw, var(--acc)); }
 .color-ball:focus-visible { outline: 2px solid var(--sw, var(--acc)); outline-offset: 2px; }
 .logo2-thumb { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); padding: 4px; }
+
+/* 0.9 · campos que só aparecem para algumas escolhas (ex.: o token do webhook) */
+.field.is-hidden { display: none; }
+
+/* 0.9 · faixa «Estado do servidor» na Visão geral */
+.status-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.status-card { display: grid; gap: 3px; align-content: start; padding: 12px 14px; border-radius: var(--r-ctl, 12px); background: var(--surface); box-shadow: 0 0 0 1px var(--border) inset; color: inherit; text-decoration: none; min-width: 0; transition: box-shadow .15s, transform .15s; }
+.status-card:hover { box-shadow: 0 0 0 1px var(--border-strong) inset; }
+.status-card:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
+.status-card .sc-top { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+.status-card strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.status-card small { font-size: 12px; color: var(--muted); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.status-card.warn { box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent) inset; }
+.status-card.bad { box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent) inset; }
+.status-card.warn strong { color: var(--warning); }
+.status-card.bad strong { color: var(--danger); }
+@media (max-width: 1200px) { .status-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .status-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

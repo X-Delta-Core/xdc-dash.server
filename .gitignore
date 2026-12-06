@@ -8,3 +8,22 @@ data/
 graphify-out/
 *.pyc
 setup-token
+
+# Ferramentas locais, ficheiros gerados e segredos: nunca no repositório
+.claude/
+.cursor/
+.codex/
+.gemini/
+.devin/
+.agent/
+.agents/
+.impeccable/
+.vscode/
+.idea/
+*.code-workspace
+*.pem
+*.key
+*.pfx
+*.bak
+.DS_Store
+Thumbs.db
