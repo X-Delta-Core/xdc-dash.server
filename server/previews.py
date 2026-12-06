@@ -30,6 +30,14 @@ SAFE_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')
 HOST = re.compile(r'[A-Za-z0-9.-]{1,253}')
 TIMEOUT = 45
 MAX_IMAGE = 6 * 1048576
+# uma captura de 640×400 quase toda de uma cor (página ainda a arrancar, ecrã de carregamento) comprime-se em poucos KB;
+# uma página a sério nunca fica tão pequena. Essas capturas repetem-se mais tarde e não substituem uma imagem boa.
+BLANK_BYTES = 6000
+RETRIES = (20, 60)          # segundos de espera antes de cada nova tentativa
+
+
+class BlankCapture(RuntimeError):
+    pass
 USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome xdc-preview'
 
 _state = {}                 # id -> {'busy': bool, 'error': str, 'tried': time}
@@ -72,6 +80,8 @@ def command(exe, url, host, work, sandbox=True):
             '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-dev-shm-usage',
             f'--user-data-dir={work}/profile', '--window-size=1280,800', '--force-device-scale-factor=0.5', '--virtual-time-budget=8000',
             f'--user-agent={USER_AGENT}', f'--screenshot={work}/shot.png',
+            # páginas que respeitam «movimento reduzido» mostram-se já no estado final (sem ecrãs de entrada nem fades a meio)
+            '--force-prefers-reduced-motion',
             # o chrome_crashpad_handler sem base de dados gravável aborta o Chromium (código 133 / SIGTRAP): sem relatórios de falha
             '--disable-crash-reporter', '--disable-breakpad', f'--crash-dumps-dir={work}/crash', '--no-crashpad']
     if host:
@@ -112,8 +122,9 @@ def chromium_reason(err):
     return picked[:160]
 
 
-def capture(site):
-    """Tira a captura e guarda-a em PREVIEWS/<id>.png. Devolve o caminho."""
+def capture(site, accept_blank=True):
+    """Tira a captura e guarda-a em PREVIEWS/<id>.png. Devolve o caminho. Sem `accept_blank`, uma captura em branco
+    (BLANK_BYTES) levanta BlankCapture e a imagem anterior fica."""
     system.require_linux()
     found = target(site)
     if not found:
@@ -139,6 +150,11 @@ def capture(site):
         data = shot.read_bytes()
         if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data) > MAX_IMAGE:
             raise RuntimeError('A captura não é uma imagem válida.')
+        if len(data) < BLANK_BYTES:
+            if not accept_blank:
+                raise BlankCapture('A página ainda estava em branco (a arrancar ou num ecrã de carregamento).')
+            if destination.is_file():
+                return destination                          # última tentativa em branco: fica a imagem anterior
         PREVIEWS.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_suffix('.tmp')
         temporary.write_bytes(data)
@@ -172,12 +188,19 @@ def schedule(site_id, delay=0):
         try:
             if delay:
                 time.sleep(delay)
-            with _one_at_a_time:
-                site = store.site(site_id)
-                if target(site):
-                    capture(site)
-                else:
-                    path_for(site_id).unlink(missing_ok=True)      # passou a «Só interno» ou deixou de estar publicado
+            for attempt, wait in enumerate((0, *RETRIES)):
+                if wait:
+                    time.sleep(wait)                        # a aplicação ainda estava a arrancar: dá-lhe tempo
+                with _one_at_a_time:
+                    site = store.site(site_id)
+                    if not target(site):
+                        path_for(site_id).unlink(missing_ok=True)      # passou a «Só interno» ou deixou de estar publicado
+                        break
+                    try:
+                        capture(site, accept_blank=attempt == len(RETRIES))
+                        break
+                    except BlankCapture:
+                        continue
         except Exception as exc:
             error = str(exc)[:300]
         with _lock:

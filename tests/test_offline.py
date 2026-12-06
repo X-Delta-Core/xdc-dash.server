@@ -57,6 +57,38 @@ class PageTests(unittest.TestCase):
         self.assertIn("LOGO = 'data:image/png;base64,BBBB'", html)
 
 
+class PageColorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from test_panel import shared_session
+        except ImportError:
+            from tests.test_panel import shared_session
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def tearDown(self):
+        self.client.post('/api/branding/preset', json={'preset': ''}, headers=self.headers)
+        self.client.post('/api/branding/page-color', json={'color': ''}, headers=self.headers)
+
+    def test_chosen_colour_wins_over_the_brand_and_survives_a_preset(self):
+        r = self.client.post('/api/branding/page-color', json={'color': '#0EA5E9'}, headers=self.headers)
+        self.assertEqual(r.json()['page_color'], '#0ea5e9')
+        self.assertEqual(offline.brand()['accent'], '#0ea5e9')
+        self.client.post('/api/branding/preset', json={'preset': 'xdeltacore'}, headers=self.headers)
+        self.assertEqual(offline.brand()['accent'], '#0ea5e9')                 # escolher outra marca não apaga a cor
+        self.assertEqual(self.client.post('/api/branding/page-color', json={'color': 'red'}, headers=self.headers).status_code, 400)
+        self.client.post('/api/branding/page-color', json={'color': ''}, headers=self.headers)
+        self.assertEqual(offline.brand()['accent'], '#c9a45c')                 # de volta à cor da marca
+
+    def test_preview_of_the_public_page(self):
+        r = self.client.get('/api/branding/page-preview?mode=soon', headers=self.headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('data-mode="soon"', r.text)
+        self.assertIn('https://xdeltacore.com', r.text)                        # créditos no rodapé
+        self.assertIn("default-src 'none'", r.headers['content-security-policy'])
+
+
 class MonitorTests(unittest.TestCase):
     def test_a_site_switched_off_in_the_panel_is_not_down(self):
         response = mock.Mock(status_code=503, headers={'x-xdc-offline': '1'})

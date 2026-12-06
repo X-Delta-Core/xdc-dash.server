@@ -57,6 +57,7 @@ def general_set(data: General):
 
 # ---------------------------------------------------------------- branding (public read)
 LOGO_SLOTS = ('logo', 'logo2')     # logo2: logótipo secundário (página de site desligado e outras páginas públicas)
+PAGE_COLOR = re.compile(r'#[0-9a-fA-F]{6}')   # cor das páginas públicas («Site offline» e «Em breve»); sem ela, a da marca
 
 
 def _logo_path(slot='logo'):
@@ -91,7 +92,8 @@ def branding():
     preset = b['preset'] if b.get('preset') in PRESETS else ''
     logo, second = _logo_path(), _logo_path('logo2')
     out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None,
-           'logo_secondary': f'/api/branding/logo2?v={int(second.stat().st_mtime)}' if second else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'accent': None}
+           'logo_secondary': f'/api/branding/logo2?v={int(second.stat().st_mtime)}' if second else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'accent': None,
+           'page_color': b.get('page_color') if PAGE_COLOR.fullmatch(b.get('page_color') or '') else None}
     if preset:
         p = PRESETS[preset]
         out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", touch=f"/assets/brand/{p.get('touch') or p['icon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'))
@@ -143,14 +145,46 @@ def branding_preset(data: PresetIn):
         raise HTTPException(400, 'Marca desconhecida.')
     for ext in LOGO_TYPES.values():
         (store.DATA / 'branding' / f'logo.{ext}').unlink(missing_ok=True)
+    # a cor escolhida para as páginas públicas é independente da marca: fica
+    keep = {k: v for k, v in (store.setting('branding', {}) or {}).items() if k == 'page_color'}
     if data.preset:
         p = PRESETS[data.preset]
-        store.set_setting('branding', {'name': p['name'], 'subtitle': p['subtitle'], 'preset': data.preset})
+        store.set_setting('branding', {'name': p['name'], 'subtitle': p['subtitle'], 'preset': data.preset, **keep})
     else:
-        store.set_setting('branding', {})
+        store.set_setting('branding', keep)
     store.audit('branding.preset', data.preset or 'original')
     _brand_changed()
     return branding()
+
+
+class PageColorIn(BaseModel):
+    color: str = Field('', max_length=7)       # '' volta à cor da marca
+
+
+@router.post('/branding/page-color')
+def branding_page_color(data: PageColorIn):
+    """Cor das páginas públicas «Site offline» e «Em breve» (título, globo, efeitos). As páginas já publicadas refazem-se."""
+    color = data.color.strip().lower()
+    if color and not PAGE_COLOR.fullmatch(color):
+        raise HTTPException(400, 'Usa uma cor no formato #rrggbb.')
+    saved = dict(store.setting('branding', {}) or {})
+    if color:
+        saved['page_color'] = color
+    else:
+        saved.pop('page_color', None)
+    store.set_setting('branding', saved)
+    store.audit('branding.page_color', color or 'cor da marca')
+    _brand_changed()
+    return branding()
+
+
+@router.get('/branding/page-preview')
+def branding_page_preview(mode: str = 'offline'):
+    """A página pública como fica agora (para as Definições → Aparência)."""
+    from fastapi.responses import HTMLResponse
+    from . import offline
+    body = offline.page({'id': 'preview', 'offline_message': ''}, preview=True, mode='soon' if mode == 'soon' else 'offline')
+    return HTMLResponse(body, headers={'Content-Security-Policy': offline.PREVIEW_CSP, 'Cache-Control': 'no-store'})
 
 
 class LogoIn(BaseModel):

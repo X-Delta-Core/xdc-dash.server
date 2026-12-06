@@ -414,7 +414,7 @@ def start_app(site, log):
         log(f"Componente «{component['id']}» pronto.")
 
 
-def prune_releases(base, keep=5):
+def prune_releases(base, keep=3):
     """Keep the newest releases plus whatever `current` points to."""
     releases = base / 'releases'
     if not releases.is_dir():
@@ -630,12 +630,14 @@ def route_port(target):
 
 def route_locations(site, proto):
     """location por cada caminho servido por outro projeto. O caminho segue inteiro (/api/x chega como /api/x)."""
+    from . import privateaccess
+    private = privateaccess.config(site)
     out = []
     for route in site.get('routes') or []:
         port = route_port(store.site(route['site']))
         path = route['path']
         if not port:
-            out.append(f'location ^~ {path}/ {{ return 503; }}\n    location = {path} {{ return 503; }}')
+            out.append(privateaccess.open_route(f'location ^~ {path}/ {{ return 503; }}\n    location = {path} {{ return 503; }}', path, private))
             continue
         proxy = (f'        proxy_pass http://127.0.0.1:{port};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n'
                  '        proxy_set_header X-Real-IP $remote_addr;\n'
@@ -643,7 +645,7 @@ def route_locations(site, proto):
                  '        proxy_set_header X-Forwarded-For $remote_addr;\n'
                  f'        proxy_set_header X-Forwarded-Proto {proto};\n        proxy_set_header Upgrade $http_upgrade;\n'
                  '        proxy_set_header Connection $xdc_connection_upgrade;\n        proxy_read_timeout 120s;\n')
-        out.append(f'location = {path} {{\n{proxy}    }}\n    location ^~ {path}/ {{\n{proxy}    }}')
+        out.append(privateaccess.open_route(f'location = {path} {{\n{proxy}    }}\n    location ^~ {path}/ {{\n{proxy}    }}', path, private))
     return '\n    '.join(out)
 
 
@@ -689,6 +691,13 @@ def nginx_text(site):
         location = location.replace('X-Forwarded-Proto $scheme', 'X-Forwarded-Proto https')
         listen = tunnel.with_www(listen, site['domain']) + '\n' + tunnel.REAL_IP.rstrip()
     routes = route_locations(site, 'https' if tunnelled else '$scheme')
+    from . import privateaccess
+    private, private_rules = privateaccess.config(site), ''
+    if private['enabled'] and site['runtime'] in privateaccess.SUPPORTED and site.get('access') not in ('ip', 'internal', 'preview'):
+        # só o servidor, o Tailscale e a rede de casa passam; os caminhos públicos (p.ex. /api) abrem-se a todos
+        public = privateaccess.public_locations(private, location, [r['path'] for r in site.get('routes') or []])
+        location = (public + '\n    ' if public else '') + location
+        private_rules = '\n' + privateaccess.rules(private).rstrip('\n')
     # cabeçalhos básicos só onde é o Nginx a responder (estático e PHP); uma aplicação Node/.NET define os seus e não se duplicam
     headers = ''
     if site['runtime'] in {'static', 'php'}:
@@ -711,7 +720,7 @@ server {{
     server_tokens off;
     gzip on;
     gzip_vary on;
-    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml application/manifest+json;{headers}
+    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml application/manifest+json;{headers}{private_rules}
     {routes + chr(10) + '    ' if routes else ''}{location}{assets}
     # ficheiros escondidos (.env, .git…) nunca saem; /.well-known/ é público (certificados, security.txt, cartões MCP)
     location ~ /\\.(?!well-known/) {{ deny all; }}

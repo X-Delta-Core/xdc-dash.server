@@ -162,7 +162,7 @@ if [[ -f "$TARGET/server/app.py" ]]; then
     BACKUP_FILE="$DATA/panel-backups/$(date +%Y%m%d-%H%M%S)-$(cut -c1-12 "$TARGET/.xdc-commit" 2>/dev/null || echo manual).tar.gz"
     tar -czf "$BACKUP_FILE" \
         -C "$TARGET" $(cd "$TARGET" && ls -d server web scripts requirements.txt README.md LICENSE NOTICE CLA.md CONTRIBUTING.md CHANGELOG.md .xdc-commit 2>/dev/null) 2>/dev/null || true
-    ls -1t "$DATA"/panel-backups/*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
+    ls -1t "$DATA"/panel-backups/*.tar.gz 2>/dev/null | tail -n +4 | xargs -r rm -f   # as 3 mais recentes (como Manutenção)
 fi
 for item in server web scripts; do
     [[ -d "$SOURCE/$item" ]] || continue

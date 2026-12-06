@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, envfile, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.16'
+VERSION = '0.8.17'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -164,6 +164,25 @@ async def netquality_loop():
         await asyncio.sleep(60)
 
 
+async def private_access_loop():
+    """O IP de casa muda: de 5 em 5 minutos confirma-o e reescreve o Nginx dos sites com acesso privado que o aceitam."""
+    from . import privateaccess
+    await asyncio.sleep(30)
+    while True:
+        try:
+            if system.LINUX and system.capabilities()['privileged'] and any(privateaccess.config(s)['enabled'] for s in store.sites()):
+                await asyncio.to_thread(privateaccess.refresh, logging_warning)
+        except Exception:
+            import logging
+            logging.exception('Falha ao atualizar o acesso privado')
+        await asyncio.sleep(300)
+
+
+def logging_warning(message):
+    import logging
+    logging.getLogger('uvicorn.error').warning(message)
+
+
 async def heartbeat_loop():
     """Vigia externo: um sinal assinado de minuto a minuto, num ciclo próprio para não esperar pelas outras tarefas periódicas."""
     from . import heartbeat
@@ -202,7 +221,7 @@ async def lifespan(app):
     deployhistory.recover()
     task = asyncio.create_task(collector())
     process_task = asyncio.create_task(process_collector())
-    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal()), asyncio.create_task(netquality_loop()), asyncio.create_task(heartbeat_loop())]
+    background = [asyncio.create_task(usage_flusher()), asyncio.create_task(maintenance()), asyncio.create_task(warmer()), asyncio.create_task(screen_autofix()), asyncio.create_task(static_heal()), asyncio.create_task(netquality_loop()), asyncio.create_task(heartbeat_loop()), asyncio.create_task(private_access_loop())]
     if os.environ.get('XDC_DISABLE_WATCHER') != '1':
         background.append(asyncio.create_task(git_watcher()))
     from . import appmetrics
@@ -1350,6 +1369,8 @@ app.include_router(staging.router)
 from . import deployhistory, favicons  # noqa: E402  (favicon de cada projeto; histórico de publicações)
 app.include_router(favicons.router)
 app.include_router(deployhistory.router)
+from . import privateaccess  # noqa: E402  (acesso privado: fora dos caminhos públicos, só pelo túnel)
+app.include_router(privateaccess.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 

@@ -1082,4 +1082,13 @@ table.db-data tbody tr.clickable:hover td { background:rgba(127,127,127,.13); }
 .rt-task ul.bad { color: var(--danger); }
 
 /* logótipo secundário (páginas «Em breve» e «Site offline») */
+/* Cor das páginas públicas: uma bola com a cor atual (abre a janela de cor do cabeçalho) */
+.page-color { gap: 8px; align-items: center; }
+.color-ball { display: inline-flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px 0 4px; border-radius: 999px; cursor: pointer;
+  font: 600 12px var(--font); color: var(--text); background: var(--surface-2); border: 1px solid var(--border); transition: border-color .15s, box-shadow .15s; }
+.color-ball::before { content: ""; width: 26px; height: 26px; border-radius: 50%; flex: none; background: var(--sw, var(--acc));
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px color-mix(in srgb, var(--sw, var(--acc)) 60%, transparent), 0 0 14px color-mix(in srgb, var(--sw, var(--acc)) 55%, transparent); }
+.color-ball span { font-family: var(--mono, ui-monospace, monospace); letter-spacing: .02em; }
+.color-ball:hover { border-color: var(--sw, var(--acc)); }
+.color-ball:focus-visible { outline: 2px solid var(--sw, var(--acc)); outline-offset: 2px; }
 .logo2-thumb { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); padding: 4px; }

@@ -129,11 +129,54 @@ def cleanup_items(keep=3):
         stopped = _stopped_containers()
         items.append(_item('docker-containers', 'Containers parados', 'Containers que não estão a correr. Os volumes e as imagens ficam. Confirma que não precisas de nenhum.',
                            df.get('Containers', 0), default=False, entries=[{'name': c.get('Names', c['ID']), 'size': c.get('Status', '')} for c in stopped]))
+    old = _old_releases(keep)
+    if old:
+        sizes = _du_many([p for _, p in old])
+        items.append(_item('releases', 'Versões antigas dos sites',
+                           f'Publicações anteriores de cada site, com as dependências instaladas; ficam as {keep} mais recentes e nunca a que está em uso. '
+                           'Com menos versões guardadas, há menos para onde voltar atrás no histórico de publicações.',
+                           sum(sizes.values()), default=False, keep=keep,
+                           entries=[{'name': f'{sid} · {p.name}', 'size': f'{sizes.get(str(p), 0) / (1 << 20):.0f} MB'} for sid, p in old[:100]], count=len(old)))
     backups = _panel_backups()
     if len(backups) > 3:
         items.append(_item('panel-backups', 'Cópias antigas do painel', f'Guarda as 3 mais recentes e apaga {len(backups) - 3}.', sum(_du(p) for p in backups[:-3]),
                            entries=[{'name': p.name} for p in backups[:-3]]))
     return items
+
+
+def _old_releases(keep):
+    """Versões publicadas dos sites além das `keep` mais recentes (nunca a que está em uso). Cada uma leva as dependências
+    instaladas (node_modules, compilação .NET), por isso são o que mais ocupa em /srv/xdc."""
+    from . import deploy
+    out = []
+    for site in store.sites():
+        try:
+            base = deploy.site_path(site)
+        except (ValueError, RuntimeError, KeyError):
+            continue
+        releases = base / 'releases'
+        if not releases.is_dir():
+            continue
+        current = (base / 'current').resolve() if (base / 'current').exists() else None
+        folders = sorted([p for p in releases.iterdir() if p.is_dir() and not p.is_symlink()], key=lambda p: p.name)
+        out += [(site['id'], p) for p in (folders[:-keep] if keep else folders) if p.resolve() != current]
+    return out
+
+
+def _du_many(paths):
+    """Tamanho de várias pastas numa só chamada ao `du` (com tempo limite: a página de manutenção nunca fica presa)."""
+    if not paths:
+        return {}
+    try:
+        out = system.run(['du', '-sb', *[str(p) for p in paths]], check=False, timeout=60)
+    except RuntimeError:
+        return {}
+    sizes = {}
+    for line in out.splitlines():
+        size, _, path = line.partition('\t')
+        if size.isdigit():
+            sizes[path] = int(size)
+    return sizes
 
 
 def _panel_backups():
@@ -225,6 +268,17 @@ def _clean_one(cid, keep, log):
         return _each(log, [(i['ref'], i['ref']) for i in old], ['docker', 'image', 'rm'], 'Eliminada a imagem')
     elif cid == 'docker-containers':
         return _each(log, [(c['ID'], c.get('Names', c['ID'])) for c in _stopped_containers()], ['docker', 'rm'], 'Eliminado o container')
+    elif cid == 'releases':
+        removed = failed = 0
+        for sid, p in _old_releases(keep):              # volta a calcular: a que está em uso pode ter mudado entretanto
+            try:
+                shutil.rmtree(p)
+                removed += 1
+            except OSError as exc:
+                failed += 1
+                log(f'Mantida {sid} · {p.name}: {exc}')
+        log(f'{removed} versões antigas dos sites apagadas.')
+        return removed + failed, failed
     elif cid == 'panel-backups':
         for p in _panel_backups()[:-3]:
             shutil.rmtree(p) if p.is_dir() else p.unlink()

@@ -542,6 +542,37 @@ Object.assign(ACTIONS, {
     } finally { el.classList.remove('is-busy'); }
   },
 });
+/** Acesso privado: fora dos caminhos públicos (p.ex. /api) o domínio só responde ao servidor, ao Tailscale e à rede de casa. */
+const PrivateAccess = {
+  async panel(s) {
+    if (s.access === 'internal' || s.access === 'preview') return '';
+    const p = await api(`/sites/${encodeURIComponent(s.id)}/private`, { force: true }).catch(() => null);
+    if (!p) return '';
+    const id = `data-id="${esc(s.id)}"`;
+    const state = p.enabled ? `<span class="badge ok">${icon('lock')}Ligado</span>` : '<span class="badge mute">Desligado</span>';
+    const body = !p.supported ? '<p class="muted">Disponível para projetos Node, Python e Docker com domínio.</p>'
+      : p.enabled ? `<div class="stack"><div><strong>Abertos a todos</strong><p class="muted">${p.public.length ? p.public.map(x => `<code>${esc(x)}/…</code>`).join(' ') : 'nenhum caminho: todo o domínio é privado'}</p></div>`
+        + `<div><strong>Resto do domínio</strong><p class="muted">Só a partir de ${p.sources.map(x => `<code>${esc(x)}</code>`).join(' ')}${p.home && p.home_ip ? ` (o último é o IP público deste servidor: entra quem usa o servidor como «exit node» do Tailscale ou está na mesma rede)` : ''}. Os outros recebem «Acesso negado» antes de o pedido chegar à aplicação.</p></div></div>`
+        : '<p class="muted">Todo o domínio responde a qualquer pessoa. Liga para que só os caminhos que escolheres (por exemplo <code>/api</code>) fiquem públicos e o resto (páginas de administração, estado, interface) só abra pelo túnel privado.</p>';
+    return `<section class="panel"><div class="panel-head"><div><h2>Acesso privado ${state}</h2><p>O login e o 2FA da aplicação continuam a ser pedidos depois desta verificação</p></div>${p.supported ? H.btn('Configurar', 'private-access', 'lock', 'sm', id) : ''}</div><div class="panel-body">${body}</div></section>`;
+  },
+  async edit(siteId) {
+    const p = await api(`/sites/${encodeURIComponent(siteId)}/private`, { force: true });
+    UI.form({ title: 'Acesso privado', eyebrow: siteId, icon: 'lock', submitLabel: 'Guardar', values: { enabled: p.enabled, public: (p.public.length ? p.public : ['/api']).join('\n'), home: p.home },
+      intro: H.notice('Fora dos caminhos públicos, o domínio só responde a este servidor, ao Tailscale e, se escolheres, à rede deste servidor (o teu computador com o Tailscale e este servidor como «exit node»). Os sites e as apps continuam a usar os caminhos públicos.'),
+      fields: [{ name: 'enabled', label: 'Ligar o acesso privado', type: 'switch' },
+        { name: 'public', label: 'Caminhos públicos (um por linha)', type: 'textarea', rows: 3, mono: true, wide: true, placeholder: '/api',
+          validate: v => String(v || '').split(/\s+/).filter(Boolean).find(x => !/^\/[a-z0-9][a-z0-9_-]{0,40}(\/[a-z0-9][a-z0-9_-]{0,40}){0,3}\/?$/.test(x)) ? 'Usa caminhos como /api (minúsculas, números e hífen).' : '',
+          help: 'Tudo o que começa por um destes caminhos fica aberto a todos. Vazio: o domínio inteiro fica privado.' },
+        { name: 'home', label: `Aceitar a rede deste servidor${p.home_ip ? ` (${p.home_ip})` : ''}`, type: 'switch', help: 'Atualizado sozinho quando o IP de casa muda.' }],
+      async onSubmit(v) {
+        const r = await post(`/sites/${encodeURIComponent(siteId)}/private`, { enabled: !!v.enabled, home: !!v.home, public: String(v.public || '').split(/\s+/).filter(Boolean) });
+        if (r.job_id) { Jobs.track(r.job_id, 'Acesso privado de ' + siteId); setTimeout(() => Jobs.open(r.job_id), 200); }
+        App.refreshSoon();
+      } });
+  },
+};
+Object.assign(ACTIONS, { 'private-access': el => PrivateAccess.edit(el.dataset.id) });
 /** Análises de um site: períodos, métricas e o «Tráfego principal» (países, endereços IP, pedidos e domínios). */
 const Traffic = {
   PERIODS: [['1h', 'Última hora', 'Última hora'], ['6h', '6 horas', 'Últimas 6 horas'], ['24h', '24 horas', 'Últimas 24 horas'], ['7d', '7 dias', 'Últimos 7 dias']],
@@ -611,7 +642,7 @@ const SiteTabs = {
       + `<div class="git-compare"><div><span class="hud-label">Publicado</span>${s.commit ? `<div class="commit-line">${icon('commit')}<code>${esc(s.commit.slice(0, 7))}</code><span class="truncate">${esc(ci?.message || '—')}</span></div><small class="muted">${esc(ci?.author || '')} · ${s.deployed_at ? 'publicado ' + fmt.ago(s.deployed_at) : ''}</small>` : '<p class="muted">Ainda sem publicação.</p>'}</div>${icon('arrow-right')}<div><span class="hud-label">GitHub · ${esc(s.branch)}</span>${g.remote ? `<div class="commit-line">${icon('commit')}<code>${esc(g.remote.sha.slice(0, 7))}</code><span class="truncate">${esc(g.remote.message)}</span></div><small class="muted">${esc(g.remote.author || '')} · ${commitAgo(g.remote)}</small>` : '<p class="muted">—</p>'}</div></div>`
       + (g.behind ? `${H.notice(`<strong>${cmp?.ahead_by || 'Novos'} commit(s) por publicar</strong>${cmp ? ` · ${cmp.files} ficheiro(s) alterados` : ''}.`, '', 'download')}${cmp?.commits?.length ? `<div class="changelog">${cmp.commits.map(c => `<div class="commit-row">${icon('commit')}<code>${esc(c.sha.slice(0, 7))}</code><span class="grow2 truncate">${esc(c.message)}</span><small class="muted">${esc(c.author || '')} · ${commitAgo(c)}</small></div>`).join('')}</div>` : ''}` : g.remote && s.commit ? H.notice('A release publicada corresponde ao último commit da branch.', 'success') : '')
       + `<small class="faint">Verificado ${g.checked ? fmt.ago(g.checked) : '—'} · o painel verifica automaticamente a cada 10 minutos.</small></div></section>`
-      + `<section class="panel side-col pad stack"><h2>Atualização automática</h2><div class="kv-list"><div><span>Publicar quando houver commits novos</span>${switchBtn(!!s.auto_deploy, 'site-auto', `data-id="${esc(s.id)}"`)}</div><div><span>Webhook GitHub (instantâneo)</span>${data.webhook_enabled ? badge('ok', 'Ativo') : badge('mute', 'Desligado')}</div></div>${H.btn(data.webhook_enabled ? 'Rodar segredo do webhook' : 'Configurar webhook', 'webhook', 'git', 'sm', `data-id="${esc(s.id)}"`)}<h2 class="mt">Pipeline</h2>${['Clonar ' + s.branch + ' (utilizador isolado)', s.build === 'npm' ? 'npm ci + npm run build' : s.runtime === 'node' ? 'npm ci --omit=dev' : 'Sem build', 'Ligar shared/.env', 'Trocar link current (sem downtime)', s.runtime === 'node' ? 'Health check + reiniciar serviço' : 'Recarregar Nginx', 'Manter as 5 últimas releases'].map((t, i) => `<div class="plan-step done"><b>${i + 1}</b><div><strong>${esc(t)}</strong></div></div>`).join('')}</section></div>`
+      + `<section class="panel side-col pad stack"><h2>Atualização automática</h2><div class="kv-list"><div><span>Publicar quando houver commits novos</span>${switchBtn(!!s.auto_deploy, 'site-auto', `data-id="${esc(s.id)}"`)}</div><div><span>Webhook GitHub (instantâneo)</span>${data.webhook_enabled ? badge('ok', 'Ativo') : badge('mute', 'Desligado')}</div></div>${H.btn(data.webhook_enabled ? 'Rodar segredo do webhook' : 'Configurar webhook', 'webhook', 'git', 'sm', `data-id="${esc(s.id)}"`)}<h2 class="mt">Pipeline</h2>${['Clonar ' + s.branch + ' (utilizador isolado)', s.build === 'npm' ? 'npm ci + npm run build' : s.runtime === 'node' ? 'npm ci --omit=dev' : 'Sem build', 'Ligar shared/.env', 'Trocar link current (sem downtime)', s.runtime === 'node' ? 'Health check + reiniciar serviço' : 'Recarregar Nginx', 'Manter as 3 últimas releases'].map((t, i) => `<div class="plan-step done"><b>${i + 1}</b><div><strong>${esc(t)}</strong></div></div>`).join('')}</section></div>`
       + await DeployHistory.section(s, ctx);
   },
   async analytics(s, data, ctx) {
@@ -637,7 +668,8 @@ const SiteTabs = {
     const d = await api('/domains').catch(() => ({ domains: [], server_ips: [] }));
     const mine = d.domains.filter(x => x.site === s.id);
     return `<section class="panel"><div class="panel-head"><div><h2>Domínios deste projeto</h2><p>Cada domínio aponta apenas para a pasta pública deste projeto.</p></div><div class="row">${H.btn('Criar subdomínio', 'sub-new', 'globe', 'sm', `data-site="${esc(s.id)}"`)}${H.btn('Ligar domínio externo', 'domain-connect', 'link', 'primary sm', `data-site="${esc(s.id)}"`)}</div></div>${UI.table({ id: 'site-domains', rows: mine, search: false, footer: false, columns: DomainCols })}</section>`
-      + H.notice(`IP do servidor: <code>${esc(d.server_ips.join(', ') || '—')}</code>. Em <a class="section-link" href="#domains">Domínios e SSL</a> vês a propagação e os certificados.`);
+      + H.notice(`IP do servidor: <code>${esc(d.server_ips.join(', ') || '—')}</code>. Em <a class="section-link" href="#domains">Domínios e SSL</a> vês a propagação e os certificados.`)
+      + await PrivateAccess.panel(s);
   },
   ficheiros(s) {
     return `<section class="panel pad stack"><div><h2>Ficheiros partilhados</h2><p class="muted">Pasta <code>shared</code> do projeto: persiste entre releases (uploads, configuração, dados). O código publicado vem sempre do GitHub.</p></div><div id="fm-root"></div></section>`;

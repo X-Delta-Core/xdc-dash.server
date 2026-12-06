@@ -25,8 +25,7 @@ const Theme = {
     $$('.theme-card[data-action="theme-custom"]').forEach(card => { card.classList.toggle('on', theme === 'custom'); $('.prev', card)?.style.setProperty('--sw', Theme.accent()); });
   },
   /* Nas definições a janela da cor fica suspensa junto ao cartão «Personalizado»: por baixo se couber, senão por cima. */
-  float(pop) {
-    const card = $('.theme-card[data-action="theme-custom"]');
+  float(pop, card = $('.theme-card[data-action="theme-custom"]')) {
     if (!card) { pop.remove(); return; }
     if (innerWidth <= 640) { pop.style.removeProperty('left'); pop.style.removeProperty('top'); pop.style.removeProperty('max-height'); return; }
     const r = card.getBoundingClientRect(), gap = 10, edge = 12, width = pop.offsetWidth;
@@ -42,55 +41,103 @@ const Theme = {
   /** Fundo do tema personalizado: escuro, claro ou como o sistema. */
   setMode(mode) { localStorage.setItem('xdc-mode', mode); Theme.set('custom', Theme.accent()); $$('[data-mode]').forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); }); },
   modeSwitch() { return `<div class="mode-switch" role="group" aria-label="Fundo do tema">${[['dark', 'moon', 'Escuro'], ['light', 'sun', 'Claro'], ['auto', 'monitor', 'Automático']].map(([m, i, l]) => `<button type="button" data-mode="${m}" class="${XdcTheme.mode() === m ? 'active' : ''}" aria-pressed="${XdcTheme.mode() === m}">${icon(i)}<span>${l}</span></button>`).join('')}</div>`; },
-  picker(anchor) {
-    if ($('#theme-pop')) { $('#theme-pop').remove(); return; }
-    const pop = document.createElement('div'); pop.className = 'popover color-pop'; pop.id = 'theme-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Cor personalizada');
-    const cur = Theme.current() === 'custom' ? Theme.accent() : '';
+  /** Janela de cor (paleta em hexágonos, espectro, recentes e código hex). Sem `opts` é a cor do tema do painel; com `opts`
+   *  serve para outras cores (por exemplo a das páginas públicas): { id, title, note, value, mode: false, onPick(c), onClose() }. */
+  picker(anchor, opts = {}) {
+    const id = opts.id || 'theme-pop', own = !opts.onPick;
+    if ($('#' + id)) { $('#' + id).remove(); return; }
+    const pop = document.createElement('div'); pop.className = 'popover color-pop'; pop.id = id; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', opts.title || 'Cor personalizada');
+    let value = (opts.value || Theme.accent()).toLowerCase();
+    const cur = own ? (Theme.current() === 'custom' ? Theme.accent() : '') : value;
     const render = tab => {
-      const recent = Theme.recent();
-      pop.innerHTML = `<div class="popover-head"><span class="hud-label">Cor personalizada</span><span class="swatch-preview" data-sw="${esc(Theme.accent())}"></span></div>`
-        + Theme.modeSwitch() + `<small class="muted">A cor escolhida pinta ícones, seleção e botões.</small>`
+      const recent = Theme.recent(), shown = own ? (cur || value) : value;     // fora do tema: sempre a cor escolhida agora
+      pop.innerHTML = `<div class="popover-head"><span class="hud-label">${esc(opts.title || 'Cor personalizada')}</span><span class="swatch-preview" data-sw="${esc(value)}"></span></div>`
+        + (opts.mode === false ? '' : Theme.modeSwitch()) + `<small class="muted">${esc(opts.note || 'A cor escolhida pinta ícones, seleção e botões.')}</small>`
         + `<div class="seg-tabs" role="tablist"><button type="button" class="${tab === 'paleta' ? 'active' : ''}" data-ptab="paleta">Paleta</button><button type="button" class="${tab === 'espectro' ? 'active' : ''}" data-ptab="espectro">Espectro</button></div>`
         + (tab === 'paleta'
-          ? `<div class="hex-grid">${HEX_ROWS.map(row => `<div class="hex-row">${row.map(c => `<button type="button" class="hex ${c === cur ? 'on' : ''}" data-sw="${c}" data-hex="${c}" aria-label="Cor ${c}" title="${c}"></button>`).join('')}</div>`).join('')}</div>`
-          : `<div class="spectrum"><label class="field">Tom<input type="range" min="0" max="359" value="${Math.round(Theme.hue(Theme.accent()))}" data-hue class="hue-range"></label><div class="tone-row">${[[90, 70], [85, 62], [80, 55], [75, 48], [70, 40]].map(([s, l]) => `<button type="button" class="tone" data-tone="${s},${l}" aria-label="Variação"></button>`).join('')}</div><label class="field">Seletor do sistema<input type="color" value="${esc(Theme.accent())}" data-native></label></div>`)
+          ? `<div class="hex-grid">${HEX_ROWS.map(row => `<div class="hex-row">${row.map(c => `<button type="button" class="hex ${c === shown ? 'on' : ''}" data-sw="${c}" data-hex="${c}" aria-label="Cor ${c}" title="${c}"></button>`).join('')}</div>`).join('')}</div>`
+          : `<div class="spectrum"><label class="field">Tom<input type="range" min="0" max="359" value="${Math.round(Theme.hue(value))}" data-hue class="hue-range"></label><div class="tone-row">${[[90, 70], [85, 62], [80, 55], [75, 48], [70, 40]].map(([s, l]) => `<button type="button" class="tone" data-tone="${s},${l}" aria-label="Variação"></button>`).join('')}</div><label class="field">Seletor do sistema<input type="color" value="${esc(value)}" data-native></label></div>`)
         + (recent.length ? `<div class="recent"><span class="hud-label">Recentes</span><div class="row">${recent.map(c => `<button type="button" class="tdot sm" data-sw="${c}" data-hex="${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>` : '')
-        + `<label class="hex-input">Hex<input id="hex-input" class="mono" maxlength="7" value="${esc((cur || Theme.accent()).toUpperCase())}" aria-label="Código hexadecimal"></label><div class="row end"><button type="button" class="button sm primary" data-pdone>Concluir</button></div>`;
+        + `<label class="hex-input">Hex<input data-hexin class="mono" maxlength="7" value="${esc(shown.toUpperCase())}" aria-label="Código hexadecimal"></label><div class="row end"><button type="button" class="button sm primary" data-pdone>Concluir</button></div>`;
       hydrate(pop);
       if (tab === 'espectro') paintTones();
     };
     const paintTones = () => { const hue = Number($('[data-hue]', pop)?.value || 0); $$('[data-tone]', pop).forEach(b => { const [s, l] = b.dataset.tone.split(',').map(Number); const c = hslHex(hue, s, l); b.dataset.hex = c; b.style.setProperty('--sw', c); }); };
-    const pick = c => { Theme.set('custom', c); const i = $('#hex-input', pop); if (i) i.value = c.toUpperCase(); const p = $('.swatch-preview', pop); if (p) p.style.setProperty('--sw', c); $$('.hex', pop).forEach(x => x.classList.toggle('on', x.dataset.hex === c)); };
+    const apply = c => { value = c; if (own) Theme.set('custom', c); else opts.onPick(c); const p = $('.swatch-preview', pop); if (p) p.style.setProperty('--sw', c); $$('.hex', pop).forEach(x => x.classList.toggle('on', x.dataset.hex === c)); };
+    const pick = c => { apply(c); const i = $('[data-hexin]', pop); if (i) i.value = c.toUpperCase(); };
+    const close = () => { if (!pop.isConnected) return; pop.remove(); opts.onClose?.(value); };
     render('paleta');
-    const top = anchor.closest('.top-actions');
+    const top = own && anchor.closest('.top-actions');
     if (top) top.append(pop);
     else {
       pop.classList.add('floating'); document.body.append(pop);
+      const card = own ? undefined : anchor;
       let frame = 0;
       const follow = e => {
         if (!pop.isConnected) { removeEventListener('scroll', follow, true); removeEventListener('resize', follow); removeEventListener('hashchange', leave); return; }
         if (e?.target instanceof Node && pop.contains(e.target)) return;
-        cancelAnimationFrame(frame); frame = requestAnimationFrame(() => Theme.float(pop));
+        cancelAnimationFrame(frame); frame = requestAnimationFrame(() => Theme.float(pop, card));
       };
-      const leave = () => { pop.remove(); follow(); };
+      const leave = () => { close(); follow(); };
       addEventListener('scroll', follow, true); addEventListener('resize', follow); addEventListener('hashchange', leave);
-      requestAnimationFrame(() => Theme.float(pop));
+      requestAnimationFrame(() => Theme.float(pop, card));
     }
     pop.addEventListener('click', e => {
       const m = e.target.closest('[data-mode]'); if (m) { Theme.setMode(m.dataset.mode); return; }
-      const t = e.target.closest('[data-ptab]'); if (t) { render(t.dataset.ptab); if (pop.classList.contains('floating')) { pop.style.removeProperty('max-height'); Theme.float(pop); } return; }
+      const t = e.target.closest('[data-ptab]'); if (t) { render(t.dataset.ptab); if (pop.classList.contains('floating')) { pop.style.removeProperty('max-height'); Theme.float(pop, own ? undefined : anchor); } return; }
       const b = e.target.closest('[data-hex]'); if (b) { pick(b.dataset.hex); return; }
-      if (e.target.closest('[data-pdone]')) pop.remove();
+      if (e.target.closest('[data-pdone]')) close();
     });
     pop.addEventListener('input', e => {
       if (e.target.matches('[data-hue]')) { paintTones(); pick(hslHex(Number(e.target.value), 85, 62)); }
       if (e.target.matches('[data-native]')) pick(e.target.value);
-      if (e.target.id === 'hex-input') { const h = e.target.value.trim().replace('#', ''); if (/^[0-9a-f]{6}$/i.test(h)) { Theme.set('custom', '#' + h.toLowerCase()); const p = $('.swatch-preview', pop); if (p) p.style.setProperty('--sw', '#' + h.toLowerCase()); } }
+      if (e.target.matches('[data-hexin]')) { const h = e.target.value.trim().replace('#', ''); if (/^[0-9a-f]{6}$/i.test(h)) apply('#' + h.toLowerCase()); }
     });
-    setTimeout(() => { const close = e => { if (!pop.isConnected) { document.removeEventListener('pointerdown', close); return; } if (!pop.contains(e.target) && !e.target.closest('[data-action="theme-custom"]')) { pop.remove(); document.removeEventListener('pointerdown', close); } }; document.addEventListener('pointerdown', close); }, 0);
-    document.addEventListener('keydown', function onEsc(e) { if (e.key === 'Escape') { pop.remove(); document.removeEventListener('keydown', onEsc); } });
+    const opener = own ? '[data-action="theme-custom"]' : null;
+    setTimeout(() => { const outside = e => { if (!pop.isConnected) { document.removeEventListener('pointerdown', outside); return; } if (!pop.contains(e.target) && !(opener ? e.target.closest(opener) : anchor.contains(e.target))) { close(); document.removeEventListener('pointerdown', outside); } }; document.addEventListener('pointerdown', outside); }, 0);
+    document.addEventListener('keydown', function onEsc(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onEsc); } });
   },
   hue(hex) { const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; },
+};
+
+/* ---------------- cor das páginas públicas («Site offline» e «Em breve») ----------------
+   Uma bola com a cor atual abre a mesma janela do cabeçalho (paleta em hexágonos e espectro). Guarda sozinha, sem fechar a
+   janela, um instante depois da última mudança (o espectro muda a cada movimento). */
+const PageColor = {
+  current(b) { return (b.page_color || (b.accent && b.accent.dark) || '#6c47ff').toLowerCase(); },
+  timer: 0,
+  saved: null,
+  save(color, quiet) {
+    clearTimeout(PageColor.timer);
+    return new Promise(resolve => {
+      PageColor.timer = setTimeout(async () => {
+        try {
+          Brand.data = await post('/branding/page-color', { color });
+          PageColor.saved = color;
+          if (!quiet) UI.toast(color ? 'Cor guardada: as páginas «Site offline» e «Em breve» já a usam.' : 'As páginas públicas voltam à cor da marca.', { type: 'success' });
+        } catch (err) { UI.toast(err.message, { type: 'error' }); }
+        resolve();
+      }, quiet ? 450 : 0);
+    });
+  },
+  open(ball) {
+    const start = PageColor.current(Brand.data || {});
+    Theme.picker(ball, {
+      id: 'page-color-pop', title: 'Cor das páginas públicas', mode: false, value: start,
+      note: 'Pinta o título, o globo e os efeitos das páginas «Site offline» e «Em breve».',
+      onPick(c) {
+        ball.style.setProperty('--sw', c); ball.title = c.toUpperCase();
+        const label = $('span', ball); if (label) label.textContent = c.toUpperCase();
+        PageColor.save(c, true);
+      },
+      async onClose(c) {
+        if (c === start) return;
+        await PageColor.save(c, true);
+        UI.toast('Cor guardada: as páginas «Site offline» e «Em breve» já a usam.', { type: 'success' });
+        App.rerender();
+      },
+    });
+  },
 };
 
 /* ---------------- branding ---------------- */
@@ -259,6 +306,7 @@ const SettingsTabs = {
         setRow('Subtítulo', 'Texto pequeno por baixo do nome. Deixa vazio para não mostrar nenhum.', `<input form="brand-form" name="subtitle" maxlength="32" aria-label="Subtítulo" placeholder="sem subtítulo" value="${esc(b.subtitle || '')}">`),
         setRow('Logótipo', 'PNG, SVG, WebP ou JPEG até 256 KB · quadrado, fundo transparente.', `<label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo-file" hidden></label>${b.logo ? H.btn('Repor o símbolo original', 'logo-remove', 'refresh') : ''}`),
         setRow('Logótipo secundário', 'Usado nas páginas públicas «Em breve» e «Site offline»: é convertido em pontos animados. Usa um símbolo com fundo transparente; sem ele usa-se o símbolo da marca.', `${b.logo_secondary ? `<img class="logo2-thumb" src="${esc(b.logo_secondary)}" alt="Logótipo secundário">` : ''}<label class="button">${icon('upload')}Carregar imagem<input type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" id="logo2-file" hidden></label>${b.logo_secondary ? H.btn('Remover', 'logo2-remove', 'trash') : ''}`),
+        setRow('Cor das páginas públicas', 'A cor do título, do globo e dos efeitos nas páginas «Site offline» e «Em breve». Sem escolha, usa-se a cor da marca.', `<span class="row wrap page-color"><button type="button" class="color-ball" data-action="page-color-pick" data-sw="${esc(PageColor.current(b))}" aria-haspopup="dialog" aria-label="Escolher a cor das páginas públicas (${esc(PageColor.current(b))})" title="${esc(PageColor.current(b).toUpperCase())}"><span>${b.page_color ? esc(b.page_color.toUpperCase()) : 'Cor da marca'}</span></button>${b.page_color ? H.btn('Usar a cor da marca', 'page-color', 'refresh', 'sm', 'data-color=""') : ''}<a class="button sm" href="/api/branding/page-preview" target="_blank" rel="noopener">${icon('eye')}Pré-visualizar</a></span>`),
       ], H.btn('Repor predefinições', 'brand-reset', 'refresh') + H.btn('Guardar marca', 'brand-save', 'check', 'primary'), 'O nome, o subtítulo e o logótipo aparecem na barra lateral, no ecrã de entrada, no título da página e no ecrã do monitor do servidor. O rodapé mantém sempre «© 2026 X DELTA CORE».');
   },
   aparenciaMount() {
@@ -500,6 +548,8 @@ Object.assign(ACTIONS, {
   'brand-save': async () => { const f = $('#brand-form'); if (!f.elements.name.value.trim()) { UI.toast('Indica um nome.', { type: 'warning' }); return; } Brand.data = await post('/branding', { name: f.elements.name.value.trim(), subtitle: (f.elements.subtitle?.value ?? $('[name=subtitle]')?.value ?? '').trim() }); Brand.apply(); UI.toast('Marca atualizada.', { type: 'success' }); App.rerender(); },
   'brand-preset': async el => { Brand.data = await post('/branding/preset', { preset: el.dataset.preset || '' }); Brand.apply(); UI.toast(el.dataset.preset ? `Marca ${Brand.data.name} aplicada.` : 'Marca padrão (XDC Control) reposta.', { type: 'success' }); App.rerender(); },
   'brand-reset': async () => { Brand.data = await post('/branding/preset', { preset: '' }); Brand.apply(); App.rerender(); },
+  'page-color': async el => { await PageColor.save(el.dataset.color || ''); App.rerender(); },
+  'page-color-pick': el => PageColor.open(el),
   'logo2-remove': async () => { Brand.data = await api('/branding/logo2', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo secundário removido.', { type: 'success' }); App.rerender(); },
   'logo-remove': async () => { Brand.data = await api('/branding/logo', { method: 'DELETE' }); Brand.apply(); UI.toast('Logótipo reposto.', { type: 'success' }); App.rerender(); },
   'password-save': async () => {
