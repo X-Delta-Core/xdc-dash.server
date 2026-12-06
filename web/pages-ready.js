@@ -7,6 +7,7 @@
 const READY_TONE = { ok: ['ok', 'Feito', 'check-circle'], todo: ['warn', 'Por fazer', 'warning'], manual: ['info', 'Confirmar', 'help'], unknown: ['mute', 'Sem leitura', 'help'], na: ['mute', 'Não se aplica', 'minus'] };
 const readyState = s => s.skipped ? ['mute', 'Saltado', 'chevrons-left'] : (READY_TONE[s.status] || READY_TONE.unknown);
 const agoDays = t => t ? fmt.ago(t) : '—';
+const daysAgo = n => !n ? 'hoje' : n === 1 ? 'ontem' : `há ${n} dias`;          // nunca «há 0 dias»
 
 const Ready = {
   /** Faixa da Visão geral: «Servidor pronto: X de Y», o vigia externo e o último restauro testado. */
@@ -15,7 +16,7 @@ const Ready = {
     const pct = Math.round(100 * s.done / s.total), tone = pct >= 100 ? 'ok' : pct >= 60 ? 'warn' : 'bad';
     const hb = s.heartbeat, rt = s.restore;
     const hbText = !hb || !hb.mode ? badge('warn', 'Desligado') : hb.level === 'ok' ? badge('ok', 'A vigiar') : hb.level === 'pending' ? badge('info', 'A ligar') : badge('bad', 'Sem sinal');
-    const rtText = !rt || !rt.last ? badge('warn', 'Nunca testado') : rt.ok ? `${badge(rt.stale ? 'warn' : 'ok', 'OK')} <small class="muted">há ${rt.days} ${rt.days === 1 ? 'dia' : 'dias'}</small>` : `${badge('bad', 'Falhou')} <small class="muted">há ${rt.days} ${rt.days === 1 ? 'dia' : 'dias'}</small>`;
+    const rtText = !rt || !rt.last ? badge('warn', 'Nunca testado') : `${rt.ok ? badge(rt.stale ? 'warn' : 'ok', 'OK') : badge('bad', 'Falhou')} <small class="muted">${daysAgo(rt.days)}</small>`;
     const next = (s.pending || []).map(p => `<a class="chip" href="#ready/${esc(p.id)}">${esc(p.title)}</a>`).join('');
     return `<section class="panel ready-strip"><a class="ready-score ${tone}" href="#ready" aria-label="Servidor pronto: ${s.done} de ${s.total}"><small>Servidor pronto</small><strong><span data-tween>${s.done}</span> de ${s.total}</strong><span class="sb-meter ${tone}"><i data-w="${pct}"></i></span></a>`
       + `<div class="ready-facts"><div><small>Vigia externo</small><span>${hbText}</span></div><div><small>Último restauro testado</small><span>${rtText}</span></div></div>`
@@ -161,7 +162,7 @@ const RestoreTest = {
   html(d) {
     if (!d || d.error) return `<section class="panel pad stack"><h2>Restauro de teste automático</h2>${H.notice(esc(d?.error || 'Sem informação.'), 'warning')}</section>`;
     const s = d.summary, c = d.config, last = d.last;
-    const line = !s.last ? `${badge('warn', 'Nunca testado')} Ainda não se provou que as cópias se recuperam.` : `Último restauro testado: <strong>há ${s.days} ${s.days === 1 ? 'dia' : 'dias'}</strong>, ${s.ok ? badge(s.stale ? 'warn' : 'ok', 'OK') : badge('bad', 'falhou')}`;
+    const line = !s.last ? `${badge('warn', 'Nunca testado')} Ainda não se provou que as cópias se recuperam.` : `Último restauro testado: <strong>${daysAgo(s.days)}</strong>,${s.ok ? badge(s.stale ? 'warn' : 'ok', 'OK') : badge('bad', 'falhou')}`;
     const opts = (list, v) => list.map(([k, l]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${l}</option>`).join('');
     const form = `<form class="form-grid" id="rt-form"><label class="field">Quando<select name="every">${opts([['monthly', 'Todos os meses'], ['weekly', 'Todas as semanas']], c.every)}</select></label><label class="field">Dia do mês<select name="day">${opts(Array.from({ length: 28 }, (_, i) => [i + 1, i + 1]), c.day)}</select></label><label class="field">Dia da semana<select name="weekday">${opts(WEEKDAYS.map((w, i) => [i, w]), c.weekday)}</select></label><label class="field">Hora<input name="at" type="time" value="${esc(c.at)}"></label></form>`;
     const report = last ? `<details class="clean-list" ${last.ok ? '' : 'open'}><summary>Relatório de ${fmt.date(last.time)} · ${Math.round(last.seconds)} s</summary>${last.error ? H.notice(esc(last.error), 'danger') : ''}${(last.tasks || []).map(t => `<div class="rt-task"><strong>${esc(t.task)}</strong> ${t.ok === null ? badge('mute', 'sem cópias') : t.ok ? badge('ok', 'OK') : badge('bad', 'falhou')}<small class="muted">${t.snapshot ? `cópia ${esc(t.snapshot)} · ${esc(t.destination || '')} · ${t.mode === 'sample' ? 'amostra' : 'cópia inteira'} · ${t.files || 0} ficheiros (${fmt.bytes(t.bytes || 0)}) · SHA-256 igual ao original: ${t.hashes_matched || 0}/${t.hashes_compared || 0}` : ''}</small>`

@@ -250,7 +250,7 @@ const bkWhat = t => [...BK_SOURCES.filter(([k]) => t.include[k]).map(([, l]) => 
 function backupHero(data) {
   const s = data.status, none = !data.destinations.length, noTasks = !data.tasks.length;
   const [tone, ico, title] = data.running ? ['info', 'refresh', 'Cópia em curso…'] : s.failed ? ['bad', 'x-circle', 'A última cópia falhou'] : s.overdue ? ['warn', 'warning', 'Há cópias em atraso'] : none ? ['warn', 'warning', 'O servidor ainda não está protegido'] : noTasks ? ['warn', 'warning', 'Falta criar uma tarefa de cópia'] : !s.active_tasks ? ['warn', 'warning', 'Todas as tarefas estão em pausa'] : s.last ? ['ok', 'shield-check', 'Servidor protegido'] : ['info', 'shield', 'Pronto: a primeira cópia está agendada'];
-  const facts = [s.last ? `Última cópia ${fmt.ago(s.last)}` : 'Ainda sem cópias', s.next ? `Próxima ${fmt.date(s.next)}` : '', `${s.active_tasks} tarefa(s) ativa(s)`, `${data.destinations.filter(d => d.enabled).length} destino(s)`].filter(Boolean);
+  const facts = [s.last ? `Última cópia ${fmt.ago(s.last)}` : 'Ainda sem cópias', s.next ? `Próxima ${fmt.date(s.next)}` : '', plural(s.active_tasks, 'tarefa ativa', 'tarefas ativas'), plural(data.destinations.filter(d => d.enabled).length, 'destino', 'destinos')].filter(Boolean);
   return `<section class="panel backup-hero">${H.tile(ico, tone)}<div class="grow2"><h2>${title}</h2><p class="muted">${facts.map(esc).join(' · ')}</p></div>${data.tools.restic && s.active_tasks ? H.btn('Executar todas agora', 'bk-run', 'play', 'primary', data.running ? 'disabled' : '') : ''}</section>`
     + (s.local_only ? H.notice('Todas as cópias ficam no mesmo disco do servidor. Junta outro disco ou uma conta de nuvem para sobreviver a uma avaria.', 'warning') : '');
 }

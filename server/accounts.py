@@ -183,10 +183,58 @@ def forbidden_for(role, method, path):
     return None
 
 
+# ---------------------------------------------------------------- 2FA obrigatório (0.9)
+# Política em Definições → Segurança: 'off' (por omissão, como antes), 'admins' ou 'all'. Quem a política abrange e ainda não tem
+# 2FA entra, mas só consegue configurar o 2FA (e sair): o resto da API responde 403 até o segundo passo estar ativo.
+TWOFA_POLICIES = ('off', 'admins', 'all')
+TWOFA_REQUIRED_HELP = 'Este servidor exige verificação em dois passos. Ativa-a na tua conta para continuar.'
+BEFORE_2FA = ('/api/auth/me', '/api/auth/2fa/', '/api/auth/logout', '/api/auth/status', '/api/security/2fa-policy', '/api/branding', '/api/version')
+
+
+def twofa_policy():
+    value = store.setting('security:require_2fa', 'off')
+    return value if value in TWOFA_POLICIES else 'off'
+
+
+def must_set_up_2fa(user):
+    if not user or user.get('totp_enabled'):
+        return False
+    policy = twofa_policy()
+    return policy == 'all' or (policy == 'admins' and (user.get('role') or 'admin') == 'admin')
+
+
+def allowed_before_2fa(path):
+    return any(path == p.rstrip('/') or path.startswith(p) for p in BEFORE_2FA)
+
+
+class PolicyIn(BaseModel):
+    policy: str = Field(pattern='^(off|admins|all)$')
+
+
+@router.get('/security/2fa-policy')
+def twofa_policy_get():
+    rows = store.query('SELECT username, role, totp_enabled FROM users ORDER BY id')
+    return {'policy': twofa_policy(), 'without': [r['username'] for r in rows if not r.get('totp_enabled')],
+            'admins_without': [r['username'] for r in rows if not r.get('totp_enabled') and (r.get('role') or 'admin') == 'admin']}
+
+
+@router.post('/security/2fa-policy')
+def twofa_policy_set(data: PolicyIn, request: Request):
+    user = current_user(request)
+    if (user.get('role') or 'admin') != 'admin':
+        raise HTTPException(403, 'Só um administrador muda esta política.')
+    if data.policy != 'off' and not user.get('totp_enabled'):
+        # quem liga a regra tem de cumpri-la primeiro: assim nunca se fica fora do painel por engano
+        raise HTTPException(409, 'Ativa primeiro o 2FA na tua conta; depois podes exigi-lo aos outros.')
+    store.set_setting('security:require_2fa', data.policy)
+    store.audit('security.2fa_policy', data.policy)
+    return twofa_policy_get()
+
+
 # ---------------------------------------------------------------- users API
 def _public(u):
     return {'id': u['id'], 'username': u['username'], 'role': u.get('role') or 'admin', 'totp_enabled': bool(u.get('totp_enabled')),
-            'created': u.get('created'), 'last_login': u.get('last_login')}
+            'created': u.get('created'), 'last_login': u.get('last_login'), 'must_set_up_2fa': must_set_up_2fa(u)}
 
 
 def _admins():

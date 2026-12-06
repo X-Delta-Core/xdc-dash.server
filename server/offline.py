@@ -41,6 +41,11 @@ MIME = {'.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.j
 INCLUDE = re.compile(r'^[ \t]*include /etc/nginx/xdc-offline/[a-z0-9-]+\.conf;[^\n]*\n', re.M)
 SERVER = re.compile(r'^([ \t]*server\s*\{[ \t]*\n)', re.M)
 DEFAULT_ACCENT = ('#6c47ff', '#b14fe0')
+# Três maneiras de tirar um site do ar, à escolha em Sites e aplicações:
+#   offline - página «Offline» com a mensagem do utilizador (HTTP 503);
+#   soon    - página «Em preparação · Projeto em desenvolvimento» (HTTP 503), a mesma dos domínios sem projeto;
+#   off     - desligado por completo: o domínio não responde nada (o Nginx fecha a ligação, 444), sem página nenhuma.
+MODES = ('offline', 'soon', 'off')
 PREVIEW_CSP = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; "
                "form-action 'none'; frame-ancestors 'self'")
 
@@ -130,10 +135,36 @@ def _write_folder(folder, name, text, b):
     _write(folder / name, text)
 
 
+def mode_of(site):
+    """Como o site está fora do ar: 'offline' (por omissão, também nos sites desligados antes da 0.9), 'soon' ou 'off'."""
+    mode = (site or {}).get('offline_mode')
+    return mode if mode in MODES else 'offline'
+
+
+def switched_off(url):
+    """True quando o endereço é de um site desligado por completo no painel: não responde de propósito, não está em baixo."""
+    from urllib.parse import urlsplit
+    host = (urlsplit(url).hostname or '').lower().removeprefix('www.')
+    if not host:
+        return False
+    for site in store.sites():
+        if site.get('offline') and mode_of(site) == 'off' and str(site.get('domain') or '').lower().removeprefix('www.') == host:
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- Nginx
 def snippet(site):
     folder = (PAGES / site['id']).as_posix()
-    return f'''# Managed by XDC Control: site «{site['id']}» desligado no painel. Volta a ligá-lo em Sites e aplicações.
+    mode = mode_of(site)
+    if mode == 'off':
+        return f'''# Managed by XDC Control: site «{site['id']}» desligado por completo no painel: o domínio não responde. Volta a ligá-lo em Sites e aplicações.
+set $xdc_offline 1;
+if ($uri ~ "^/\\.well-known/") {{ set $xdc_offline 0; }}
+if ($xdc_offline) {{ return 444; }}
+'''
+    soon = '\n    add_header X-XDC-Soon 1 always;' if mode == 'soon' else ''
+    return f'''# Managed by XDC Control: site «{site['id']}» {'em desenvolvimento' if mode == 'soon' else 'desligado'} no painel. Volta a ligá-lo em Sites e aplicações.
 error_page 503 /{PAGE};
 location = /{PAGE} {{
     internal;
@@ -141,7 +172,7 @@ location = /{PAGE} {{
     default_type text/html;
     add_header Cache-Control "no-store" always;
     add_header Retry-After 120 always;
-    add_header X-XDC-Offline 1 always;
+    add_header X-XDC-Offline 1 always;{soon}
     add_header X-Robots-Tag "noindex" always;
     add_header X-Content-Type-Options nosniff always;
 }}
@@ -149,7 +180,7 @@ location = /{BRAND_JSON} {{
     root {folder};
     default_type application/json;
     add_header Cache-Control "no-store" always;
-    add_header X-XDC-Offline 1 always;
+    add_header X-XDC-Offline 1 always;{soon}
     add_header X-Robots-Tag "noindex" always;
     add_header X-Content-Type-Options nosniff always;
 }}
@@ -176,7 +207,11 @@ def prepare(site, b=None):
     if not site.get('offline') or not system.LINUX:
         return False
     b = b or brand()
-    _write_folder(PAGES / site['id'], PAGE, page(site, b=b), b)
+    mode = mode_of(site)
+    if mode == 'off':
+        shutil.rmtree(PAGES / site['id'], ignore_errors=True)        # desligado por completo: não há página para servir
+    else:
+        _write_folder(PAGES / site['id'], PAGE, page(site, b=b, mode=mode), b)
     SNIPPETS.mkdir(parents=True, exist_ok=True)
     conf = SNIPPETS / f"{site['id']}.conf"
     text = snippet(site)
@@ -249,7 +284,12 @@ def stop_processes(site, log=print):
         log('Processos do projeto parados (não gastam memória enquanto o site está desligado).')
 
 
-def switch(site_id, on, message, log=print):
+SAID = {'offline': ('Página «Offline» criada com a marca do painel.', 'Nginx: o domínio responde agora com a página «Offline» (HTTP 503).'),
+        'soon': ('Página «Em preparação» criada com a marca do painel.', 'Nginx: o domínio responde agora com a página «Em preparação» (HTTP 503).'),
+        'off': ('Desligado por completo: sem página.', 'Nginx: o domínio deixa de responder (a ligação fecha sem resposta).')}
+
+
+def switch(site_id, on, message, log=print, mode='offline'):
     system.require_linux()
     from . import deploy
     site = store.site(site_id)
@@ -257,15 +297,21 @@ def switch(site_id, on, message, log=print):
         raise RuntimeError('Site não encontrado.')
     if not site.get('deployed_at'):
         raise RuntimeError('O projeto ainda não foi publicado.')
-    before = {k: site.get(k) for k in ('offline', 'offline_message', 'offline_since')}
+    before = {k: site.get(k) for k in ('offline', 'offline_message', 'offline_since', 'offline_mode')}
     if on:
-        site.update(offline=True, offline_message=(message or '').strip()[:280], offline_since=time.time())
+        was_off = bool(site.get('offline'))
+        mode = mode if mode in MODES else 'offline'
+        site.update(offline=True, offline_mode=mode, offline_message=(message or '').strip()[:280], offline_since=site.get('offline_since') if was_off else time.time())
         store.save_site(site)
         try:
             prepare(site)
-            log('Página «site offline» criada com a marca do painel.')
+            log(SAID[mode][0])
             deploy.publish_nginx(site)
-            log('Nginx: o domínio responde agora com a página de site desligado (HTTP 503).')
+            log(SAID[mode][1])
+            if was_off:                    # só mudou a maneira de estar fora do ar: os processos já estão parados
+                store.audit('site.offline.mode', site_id, mode)
+                log('✓ Feito.')
+                return
         except Exception:
             site.update(before)
             store.save_site(site)
@@ -279,7 +325,7 @@ def switch(site_id, on, message, log=print):
         if site.get('runtime') in ('node', 'python', 'app', 'docker'):
             log('A arrancar os processos do projeto…')
             deploy.restart(site, log)
-        site.update(offline=False, offline_since=None)
+        site.update(offline=False, offline_since=None, offline_mode=None)
         store.save_site(site)
         try:
             deploy.publish_nginx(site)
@@ -297,6 +343,7 @@ def switch(site_id, on, message, log=print):
 class OfflineIn(BaseModel):
     offline: bool
     message: str = Field('', max_length=280)
+    mode: str = Field('offline', pattern='^(offline|soon|off)$')
 
 
 @router.post('/sites/{site_id}/offline')
@@ -310,9 +357,10 @@ def site_offline(site_id: str, data: OfflineIn, request: Request):
         raise HTTPException(409, 'Publica o projeto antes de o desligar.')
     if not data.offline and not site.get('offline'):
         raise HTTPException(409, 'O site já está ligado.')
-    if data.offline and site.get('offline') and (site.get('offline_message') or '') == data.message.strip():
-        raise HTTPException(409, 'O site já está desligado.')
-    if data.offline and site.get('offline'):
+    same_mode = mode_of(site) == data.mode
+    if data.offline and site.get('offline') and same_mode and (site.get('offline_message') or '') == data.message.strip():
+        raise HTTPException(409, 'O site já está assim.')
+    if data.offline and site.get('offline') and same_mode:
         # só muda a mensagem: não mexe em processos nem no Nginx
         site['offline_message'] = data.message.strip()[:280]
         store.save_site(site)
@@ -323,13 +371,13 @@ def site_offline(site_id: str, data: OfflineIn, request: Request):
     from . import deployhistory
     core = _core()
     return deployhistory.queue(core.enqueue, f'site.{site_id}.offline', site_id, 'offline' if data.offline else 'online',
-                               lambda log: switch(site_id, data.offline, data.message, log), core._actor(request), unique=True)
+                               lambda log: switch(site_id, data.offline, data.message, log, mode=data.mode), core._actor(request), unique=True)
 
 
 @router.get('/sites/{site_id}/offline/preview')
-def site_offline_preview(site_id: str, message: str | None = None):
+def site_offline_preview(site_id: str, message: str | None = None, mode: str = 'offline'):
     site = store.site(site_id)
     if not site:
         raise HTTPException(404, 'Site não encontrado.')
-    body = page(site, message=None if message is None else message[:280], preview=True)
+    body = page(site, message=None if message is None else message[:280], preview=True, mode='soon' if mode == 'soon' else 'offline')
     return HTMLResponse(body, headers={'Content-Security-Policy': PREVIEW_CSP, 'Cache-Control': 'no-store'})

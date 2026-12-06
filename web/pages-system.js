@@ -39,7 +39,7 @@ const Theme = {
     pop.dataset.side = beside ? 'side' : down ? 'down' : 'up';
   },
   /** Fundo do tema personalizado: escuro, claro ou como o sistema. */
-  setMode(mode) { localStorage.setItem('xdc-mode', mode); Theme.set('custom', Theme.accent()); $$('[data-mode]').forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); }); },
+  setMode(mode) { localStorage.setItem('xdc-mode', mode); const t = Theme.current(); Theme.set(t === 'claro' ? 'azul' : t, Theme.accent());$$('[data-mode]').forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); }); },
   modeSwitch() { return `<div class="mode-switch" role="group" aria-label="Fundo do tema">${[['dark', 'moon', 'Escuro'], ['light', 'sun', 'Claro'], ['auto', 'monitor', 'Automático']].map(([m, i, l]) => `<button type="button" data-mode="${m}" class="${XdcTheme.mode() === m ? 'active' : ''}" aria-pressed="${XdcTheme.mode() === m}">${icon(i)}<span>${l}</span></button>`).join('')}</div>`; },
   /** Janela de cor (paleta em hexágonos, espectro, recentes e código hex). Sem `opts` é a cor do tema do painel; com `opts`
    *  serve para outras cores (por exemplo a das páginas públicas): { id, title, note, value, mode: false, onPick(c), onClose() }. */
@@ -229,7 +229,7 @@ const BrandGallery = {
 
 /* ---------------- settings ---------------- */
 const SETTINGS = [['geral', 'Geral', 'settings'], ['aparencia', 'Aparência e marca', 'palette'], ['ecra', 'Ecrã do servidor', 'monitor'], ['atualizacoes', 'Atualizações do painel', 'download'], ['copias', 'Cópias do painel', 'archive'], ['github', 'GitHub', 'github'], ['seguranca', 'Segurança e sessões', 'lock'], ['logs', 'Logs do sistema', 'terminal'], ['auditoria', 'Auditoria', 'shield'], ['tarefas', 'Tarefas e operações', 'clock'], ['instalacao', 'Instalação', 'server']];
-const SETTINGS_GROUPS = [['Painel', ['geral', 'aparencia', 'ecra', 'atualizacoes', 'copias']], ['Acesso e segurança', ['utilizadores', 'seguranca', 'github']], ['Proteção e avisos', ['backups', 'alertas']], ['Sistema', ['logs', 'auditoria', 'tarefas', 'instalacao']]];
+const SETTINGS_GROUPS = [['Painel', ['geral', 'aparencia', 'ecra', 'atualizacoes', 'copias']], ['Acesso e segurança', ['utilizadores', 'seguranca', 'github']], ['Sistema', ['auditoria', 'instalacao']]];
 const SETTINGS_ABOUT = {
   geral: ['Idioma, sessão, certificados e monitorização.', 'slate'], aparencia: ['Tema de cor, marca do painel e movimento.', 'purple'], ecra: ['Página gráfica do monitor ligado ao servidor: vistas, tema e proteção do ecrã.', 'teal'],
   atualizacoes: ['Versão instalada, novidades e canal de atualização.', 'blue'], copias: ['Instantâneos das contas, definições e projetos do painel.', 'teal'],
@@ -291,10 +291,12 @@ const SettingsTabs = {
   },
   aparencia() {
     const cur = Theme.current(), b = Brand.data, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    return setCard('Tema de cor', [
+    return setCard('Aparência', [
+      setRow('Claro ou escuro', '«Automático» segue o sistema operativo (claro de dia, escuro à noite, se o tiveres assim). Vale para todas as cores.', Theme.modeSwitch()),
+    ], '')
+      + setCard('Cor de destaque', [
       `<div class="set-block"><div class="theme-grid">${THEMES.map(([id, l, c]) => `<button class="theme-card ${id === cur ? 'on' : ''}" data-action="theme" data-theme="${id}"><span class="prev ${id === 'claro' ? 'light' : ''}" data-sw="${c}"><i></i><b></b></span>${l}</button>`).join('')}<button class="theme-card ${cur === 'custom' ? 'on' : ''}" data-action="theme-custom"><span class="prev" data-sw="${esc(Theme.accent())}"><i></i><b></b></span>Personalizado…</button></div></div>`,
-      setRow('Fundo da cor personalizada', 'Escolhe se a tua cor assenta num painel escuro, claro ou conforme o sistema.', Theme.modeSwitch()),
-    ], '', 'O tema muda o acento e os gráficos. Também está disponível nos círculos do topo.')
+    ], '', 'A cor pinta ícones, seleção, botões e gráficos. Também está disponível nos círculos do topo.')
       + setCard('Movimento e desempenho', [
         setRow('Efeitos visuais', 'Em «Leve» o painel desliga animações e desfoques: ideal para computadores antigos ou acesso remoto lento.', seg([['auto', 'Automático'], ['full', 'Completos'], ['lite', 'Leve']], XdcTheme.effects(), 'fx', 'v')),
         setRow('Animações de gráficos e transições', '', `<span class="set-value">${reduced ? 'Reduzidas (definição do sistema)' : 'Segue os efeitos visuais'}</span>`),
@@ -365,7 +367,7 @@ const SettingsTabs = {
     return `<section class="panel pad stack"><div class="row"><div class="grow2"><h2>Estado da instalação</h2></div>${H.btn('Verificar agora', 'panel-check', 'refresh', 'sm')}</div>${kvRows([['Versão instalada', `<strong>v${esc(p.version)}</strong>` + (u.current ? ` <code>${esc(u.current.slice(0, 12))}</code>` : ' <span class="faint">sem registo de commit (instalação manual)</span>')], ['Repositório', `<a class="section-link" href="${esc(c.repository.replace(/\.git$/, ''))}" target="_blank" rel="noopener">${esc(c.repository.replace('https://github.com/', ''))} ${icon('external')}</a> · <code>${esc(c.branch)}</code>`], ['Última verificação', u.checked ? fmt.ago(u.checked) : '—'], ['Pasta do painel', `<code>${esc(u.root)}</code>`]])}</section>`
       + `<section class="panel pad stack">${status}</section>`
       + `<section class="panel pad stack"><div><h2>Canal de atualização</h2><p class="muted">O painel consulta o GitHub em segundo plano e propõe a atualização; nada é instalado sem a tua aprovação. Antes de instalar é feita uma cópia de segurança e, se a nova versão falhar a verificação, é reposta automaticamente.</p></div><form class="form-grid" id="update-form"><label class="field wide">Repositório<input name="repository" value="${esc(c.repository)}" spellcheck="false"></label><label class="field">Branch<input name="branch" value="${esc(c.branch)}" spellcheck="false"></label><label class="field">Conta GitHub<select name="credential"><option value="">Repositório público</option>${creds.map(x => `<option value="${esc(x.id)}" ${x.id === c.credential ? 'selected' : ''}>${esc(x.label)} · @${esc(x.login)}</option>`).join('')}</select></label><label class="field">Verificar a cada<select name="interval">${[[15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [360, '6 horas'], [1440, '1 dia']].map(([v, l]) => `<option value="${v}" ${c.interval === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="check field"><span class="switch"><input type="checkbox" name="auto_check" ${c.auto_check ? 'checked' : ''}><span></span></span><span>Verificar automaticamente e notificar</span></label><div class="wide row end">${H.btn('Guardar canal', 'update-config', 'check', 'primary')}</div></form></section>`
-      + `<section class="panel"><div class="panel-head"><div><h2>Cópias de segurança do painel</h2><p>Criadas antes de cada atualização (mantém as 5 mais recentes).</p></div></div>${UI.table({ id: 'panel-backups', rows: u.backups, search: false, footer: false, columns: [{ key: 'name', label: 'Cópia', render: b => `<code>${esc(b.name)}</code>` }, { key: 'size', label: 'Tamanho', align: 'right', render: b => fmt.bytes(b.size) }, { key: 'created', label: 'Criada', render: b => fmt.ago(b.created) }, { label: '', sort: false, align: 'right', render: b => `<button class="button tiny" data-action="panel-rollback" data-name="${esc(b.name)}" ${u.can_apply ? '' : 'disabled'}>${icon('refresh')}Repor</button>` }], empty: H.empty('Sem cópias', 'A primeira cópia é criada na próxima atualização.', 'download') })}</section>`;
+      + `<section class="panel"><div class="panel-head"><div><h2>Cópias de segurança do painel</h2><p>Criadas antes de cada atualização (mantém as 3 mais recentes).</p></div></div>${UI.table({ id: 'panel-backups', rows: u.backups, search: false, footer: false, columns: [{ key: 'name', label: 'Cópia', render: b => `<code>${esc(b.name)}</code>` }, { key: 'size', label: 'Tamanho', align: 'right', render: b => fmt.bytes(b.size) }, { key: 'created', label: 'Criada', render: b => fmt.ago(b.created) }, { label: '', sort: false, align: 'right', render: b => `<button class="button tiny" data-action="panel-rollback" data-name="${esc(b.name)}" ${u.can_apply ? '' : 'disabled'}>${icon('refresh')}Repor</button>` }], empty: H.empty('Sem cópias', 'A primeira cópia é criada na próxima atualização.', 'download') })}</section>`;
   },
   async github() {
     const creds = await GitCheck.load(true);
@@ -393,7 +395,7 @@ const SettingsTabs = {
     };
     const load = async () => { try { raw = (await api('/logs?service=' + encodeURIComponent($('#log-service').value), { force: true })).log || ''; show(); const pre = $('#system-log'); if (pre) pre.scrollTop = pre.scrollHeight; } catch (e) { UI.toast(e.message, { type: 'error' }); } };
     SettingsTabs.logState = { load, raw: () => raw };
-    $('#log-service').onchange = e => { history.replaceState(null, '', '#settings/logs?service=' + encodeURIComponent(e.target.value)); load(); };
+    $('#log-service').onchange = e => { history.replaceState(null, '', '#' + (App.page === 'monitoring' ? 'monitoring' : 'settings') + '/logs?service=' + encodeURIComponent(e.target.value)); load(); };
     $('#log-filter').oninput = debounce(show, 120);
     $$('[data-level]').forEach(b => b.onclick = () => { levelFilter = levelFilter === b.dataset.level ? '' : b.dataset.level; $$('[data-level]').forEach(x => x.classList.toggle('active', x.dataset.level === levelFilter)); show(); });
     ctx.every(10000, () => { if ($('#log-auto')?.checked) load(); });

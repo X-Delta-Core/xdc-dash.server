@@ -99,7 +99,7 @@ svg.x-mark { width: 24px; height: 24px; stroke: none; fill: var(--acc); }
 .nav-a.active svg { color: var(--acc2); }
 .nav-a svg { width: 17px; height: 17px; }
 .nav-a > span:first-of-type { flex: 1; }
-.nav-count { font-size: 10.5px; font-weight: 700; min-width: 20px; text-align: center; padding: 1px 6px; border-radius: 10px; background: rgba(255,255,255,.08); color: #c9ccd3; font-variant-numeric: tabular-nums; }
+.nav-count { font-size: 11px; font-weight: 700; min-width: 20px; text-align: center; padding: 1px 6px; border-radius: 10px; background: rgba(255,255,255,.08); color: #c9ccd3; font-variant-numeric: tabular-nums; }
 .nav-count.warn { background: rgba(255,181,71,.16); color: #ffb547; } .nav-count.bad { background: rgba(255,90,95,.16); color: #ff5a5f; } .nav-count.info { background: var(--brand-soft); color: var(--acc2); }
 .side-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--side-border); }
 .account { display: flex; align-items: center; gap: 10px; padding: 4px 4px 0; }

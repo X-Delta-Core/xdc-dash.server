@@ -6,6 +6,24 @@ XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
+## 0.9.0 · 2026-12-06
+
+**See the state and act without searching**
+- **New menu: Monitoring and Backups have their own entry.** *Monitoring* brings together uptime monitors, alerts and channels, system logs and panel operations; *Backups* is the page that used to be under Settings. Settings keeps only preferences, and the Server page only resources and the system. Old links (`#settings/backups`, `#settings/alertas`, `#settings/logs`, `#settings/tarefas`, `#server/uptime`) still work and redirect.
+- **«Server status» strip on the Overview.** Six cards answer «do I need to do anything?» in five seconds: backups, sites, certificates, updates, security and alerts, each with a colour and a link to where it is solved. A card that fails to read never hides the others.
+- **Destructive actions out of the way.** «Rollback» on a project and «Restart» on the Server move into a «More» (⋯) menu, keyboard friendly (arrows, Esc), and the main action stays alone.
+- **Backup recovery key.** While it is not saved outside the server, a warning appears in the notifications, the sidebar and the status strip.
+- **Project ports that skip Nginx.** When a project served by Nginx or the tunnel also listens on its internal port from the network, the firewall suggests closing it, and it now counts towards the protection score (the site keeps working: Nginx and the tunnel connect through 127.0.0.1).
+- **Numbers that add up.** Domains shows domains in use, how many have HTTPS and subdomains (no more «0» repeated); Databases names manual dumps «Manual dumps» and links to the automatic copies; without Docker, Containers no longer shows ten counters at zero.
+- **Interface (Apple HIG).** 44 px touch targets on touch screens, tabs that slide in a single row on the phone, three button heights (28 · 36 · 44), the same focus ring on text fields, the top bar search shrinks at medium widths, chart and table labels no smaller than 11 px.- **Three ways to take a site down.** In *Sites and apps → Take offline* you now choose: **Offline** (the «Offline» page with your message, HTTP 503), **In development** (the «In preparation · Project in development» page, HTTP 503) or **Switched off** (no page at all: the domain does not answer, the connection closes). Uptime monitoring shows a switched-off site as «Switched off on purpose», not as down. You can move between the three without starting the project. Sites switched off before 0.9 keep the «Offline» page.
+- **Public pages never reload themselves.** The «Offline» and «In preparation» pages check quietly every 30 seconds without reloading (the globe and the logo keep turning) and only open the site once it really answers, twice in a row. The page of domains without a project used to reload every 30 seconds because Nginx did not send `X-XDC-Soon` on `/`; the panel fixes that rule by itself after the update.
+- **Alerts to Discord, Slack, Microsoft Teams, ntfy, Gotify or any webhook.** New channel in *Settings → Alerts*, with «Send test». The generic webhook sends JSON and, with a secret, signs it (`X-XDC-Signature: sha256=…`). The address and the token are encrypted at rest and never go back to the browser.
+- **Require two-step verification.** *Settings → Users and 2FA*: don't require (default, as before), administrators or all accounts. An account it covers without 2FA signs in but can only turn it on (or sign out) until it does. Only an administrator who already has 2FA can switch the rule on, so nobody is locked out by mistake.
+- **Appearance separate from colour.** *Settings → Appearance*: Light, Dark or Automatic (follows the system) for every colour, not only the custom one. New installations open in Automatic; existing ones stay as they were.
+- **Sidebar counters that mean something.** *Sites* counts sites that failed, not the number of sites; every page shows how many warnings point to it (backups, domains, services…).
+- **Clearer states and texts.** A switched-off site no longer shows as «Published» on the Overview, and the Overview line reads «4 online · 1 switched off». «OK 0 days ago» becomes «today», and no more «task(s)» or «destination(s)».
+- **One number for panel code backups.** The copies kept before each panel update are now 3 everywhere (update, Maintenance, installer and the interface said 5 or 3).
+- **Safer forms.** Field errors are linked to their field (`aria-invalid`, `aria-describedby`) for screen readers, and in a destructive confirmation the focus starts on «Cancel», so a stray Enter does not confirm.
 ## 0.8.18 · 2026-12-06
 
 **Offline and «In preparation» pages that update live, the new DELTA CORE wordmark, and a better database explorer**

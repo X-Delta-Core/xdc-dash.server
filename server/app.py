@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, envfile, provenance, store, system
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.8.18'
+VERSION = '0.9.0'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}
@@ -380,6 +380,8 @@ async def security(request: Request, call_next):
         denied = accounts.forbidden_for((user or {}).get('role') or 'admin', request.method, path)
         if denied:
             return JSONResponse({'detail': denied}, status_code=403)
+        if accounts.must_set_up_2fa(user) and not accounts.allowed_before_2fa(path):
+            return JSONResponse({'detail': accounts.TWOFA_REQUIRED_HELP, 'twofa_required': True}, status_code=403)
         if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
             if not hmac.compare_digest(request.headers.get('x-csrf-token', ''), sessions[0]['csrf']):
                 return JSONResponse({'detail': 'Sessão inválida. Atualiza a página.'}, status_code=403)
@@ -1386,6 +1388,8 @@ app.include_router(favicons.router)
 app.include_router(deployhistory.router)
 from . import privateaccess  # noqa: E402  (acesso privado: fora dos caminhos públicos, só pelo túnel)
 app.include_router(privateaccess.router)
+from . import statusstrip  # noqa: E402  (0.9: faixa «Estado do servidor» da Visão geral)
+app.include_router(statusstrip.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 

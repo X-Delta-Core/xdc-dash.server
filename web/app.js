@@ -3,15 +3,16 @@
 /* Application shell: auth, routing with page lifecycle and DOM morphing, live SSE stream, theme circles,
    notification centre (alerts + activity), panel update banner, command palette, shortcuts, global actions. */
 
+// 0.9 · Backups e Monitorização com entrada própria (antes escondidos em Definições e no Servidor)
 const NAV = [
-  ['Monitorização', [['overview', 'Visão geral', 'grid'], ['ready', 'Servidor pronto', 'shield-check'], ['server', 'Servidor', 'server']]],
+  ['Estado', [['overview', 'Visão geral', 'grid'], ['monitoring', 'Monitorização', 'activity'], ['ready', 'Servidor pronto', 'shield-check'], ['server', 'Servidor', 'server']]],
   ['Aplicações', [['sites', 'Sites e aplicações', 'globe'], ['apis', 'APIs protegidas', 'plug'], ['databases', 'Bases de dados', 'database'], ['containers', 'Containers', 'box'], ['services', 'Serviços', 'layers']]],
   ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield']]],
-  ['Sistema', [['console', 'Consola', 'terminal'], ['settings', 'Definições', 'settings']]],
+  ['Sistema', [['backups', 'Backups', 'archive'], ['console', 'Consola', 'terminal'], ['settings', 'Definições', 'settings']]],
 ];
 const NAV_FLAT = NAV.flatMap(([, items]) => items);
-const ALIASES = { deploys: 'settings', logs: 'settings', audit: 'settings', install: 'settings', axon: 'overview' };
-const ALIAS_ID = { deploys: 'tarefas', logs: 'logs', audit: 'auditoria', install: 'instalacao' };
+const ALIASES = { deploys: 'monitoring', logs: 'monitoring', alerts: 'monitoring', uptime: 'monitoring', audit: 'settings', install: 'settings', axon: 'overview' };
+const ALIAS_ID = { deploys: 'operacoes', logs: 'logs', alerts: 'alertas', uptime: 'disponibilidade', audit: 'auditoria', install: 'instalacao' };
 
 const App = {
   live: null, history: [], sites: [], page: 'overview', paused: false, connected: false,
@@ -34,6 +35,8 @@ const App = {
   async navigate(opts = {}) {
     const [raw, query = ''] = location.hash.slice(1).split('?');
     const route = raw.split('/').map(decodeURIComponent), params = new URLSearchParams(query);
+    const moved = typeof movedRoute === 'function' && movedRoute(location.hash);
+    if (moved) { history.replaceState(null, '', '#' + moved); return App.navigate(opts); }      // endereço antigo de uma secção que mudou de sítio
     if (route[0] === 'new' || route[0] === 'new-api') { history.replaceState(null, '', route[0] === 'new' ? '#sites' : '#apis'); setTimeout(() => route[0] === 'new' ? SiteWizard.open() : ApiWizard.open(), 60); return App.navigate(opts); }
     let page = ALIASES[route[0]] || route[0], id = route[1] || ALIAS_ID[route[0]] || null;
     if (!Pages[page]) { page = 'overview'; id = null; }
@@ -140,7 +143,7 @@ const App = {
     setText('#server-name', data.host.hostname);
     setText('#crumb-server', data.host.hostname);
     setText('#server-stats', `CPU ${fmt.pct(m.cpu, 0)} · RAM ${fmt.pct(m.memory.percent, 0)} · Disco ${fmt.pct(m.disk.percent, 0)}`);
-    const c = $('#nav-count-sites'); if (c) { const n = (data.sites || []).length; c.textContent = n; c.hidden = !n; }
+    App.navCounts();
     if (data.version) setText('#app-version', 'v' + data.version);
     if (!App.history.length || m.time > App.history.at(-1).time) { App.history.push(m); if (App.history.length > 720) App.history.shift(); }
     App.liveListeners.forEach(fn => { try { fn(data); } catch (e) { console.error(e); } });
@@ -190,7 +193,21 @@ const App = {
 
   /* ---------- sidebar / theme ---------- */
   renderNav() {
-    $('#main-nav').innerHTML = NAV.map(([group, items]) => `<div class="nav-label">${group}</div>${items.map(([id, label, ico]) => `<a class="nav-a" href="#${id}" data-page="${id}">${icon(ico)}<span>${esc(label)}</span>${id === 'sites' ? '<span class="nav-count" id="nav-count-sites">0</span>' : id === 'overview' ? '<span class="nav-count warn" id="nav-count-overview" hidden title="Alertas">0</span>' : id === 'settings' ? '<span class="nav-count info" id="nav-count-settings" hidden title="Atualização disponível">1</span>' : ''}</a>`).join('')}`).join('');
+    $('#main-nav').innerHTML = NAV.map(([group, items]) => `<div class="nav-label">${group}</div>${items.map(([id, label, ico]) => `<a class="nav-a" href="#${id}" data-page="${id}">${icon(ico)}<span>${esc(label)}</span>${id === 'sites' ? '<span class="nav-count" id="nav-count-sites">0</span>' : id === 'overview' ? '<span class="nav-count warn" id="nav-count-overview" hidden title="Alertas">0</span>' : id === 'settings' ? '<span class="nav-count info" id="nav-count-settings" hidden title="Atualização disponível">1</span>' : `<span class="nav-count warn" data-nav-count="${id}" hidden></span>`}</a>`).join('')}`).join('');
+    App.navCounts();
+  },
+  /** 0.9 · contadores que pedem ação: em cada entrada, os alertas (aviso/crítico) que apontam para essa página; em Sites, os sites
+   *  com falha ou em baixo (e não o número de sites, que nunca muda). Sem nada para ver, a entrada fica limpa. */
+  navCounts() {
+    const by = {};
+    for (const i of Notify.items || []) {
+      if (!['warning', 'danger'].includes(i.level) || !i.href) continue;
+      const page = (movedRoute(i.href) || i.href.replace(/^#/, '')).split(/[/?]/)[0];
+      (by[page] = by[page] || { n: 0, bad: false }).n++; if (i.level === 'danger') by[page].bad = true;
+    }
+    $$('[data-nav-count]').forEach(el => { const c = by[el.dataset.navCount]; el.hidden = !c; if (c) { el.textContent = c.n; el.classList.toggle('bad', c.bad); el.title = `${c.n} ${c.n === 1 ? 'alerta' : 'alertas'}`; } });
+    const sites = App.sites || [], failed = sites.filter(s => !s.offline && s.status === 'failed').length + (by.sites?.n || 0);
+    const c = $('#nav-count-sites'); if (c) { c.textContent = failed; c.hidden = !failed; c.className = 'nav-count bad'; c.title = 'Sites com falha'; }
   },
   renderThemeDots() {
     const cur = Theme.current(), host = $('#theme-dots'); if (!host) return;
@@ -217,6 +234,7 @@ const Notify = {
     const alerts = Notify.items.filter(i => ['warning', 'danger'].includes(i.level)).length;
     const n = $('#nav-count-overview'); if (n) { n.hidden = !alerts; n.textContent = alerts; }
     const s = $('#nav-count-settings'); if (s) s.hidden = !Notify.panelUpdate;
+    App.navCounts();
     // os conselhos (nível «info») vêem-se no centro de notificações mas não acendem o contador: esse é para o que pede atenção
     const pending = Notify.items.filter(i => i.level !== 'info').length;
     const badgeEl = $('#notify-count'); if (badgeEl) { badgeEl.hidden = !pending; badgeEl.textContent = pending > 9 ? '9+' : pending; }
@@ -242,7 +260,7 @@ const Notify = {
       const alerts = Notify.items.length ? GROUPS.map(([title, own]) => { const rows = Notify.items.filter(own); return rows.length ? `<section class="notif-group"><h4 class="notif-title"><span>${title}</span> · ${rows.length}</h4>${rows.map(card).join('')}</section>` : ''; }).join('') : H.empty('Tudo em ordem', 'Sem alertas, falhas ou atualizações pendentes.', 'check-circle');
       const activity = (running.length ? H.notice(`<strong>${running.length}</strong> operação(ões) em curso. Recebes uma notificação quando terminarem.`, '', 'activity') : '') + (jobs.length ? `<div>${jobs.slice(0, 30).map(j => { const [label, ico] = jobKind(j.kind); return `<div class="activity-item" data-action="job" data-id="${esc(j.id)}" role="button" tabindex="0">${H.tile(ico, j.status === 'failed' ? 'bad' : j.status === 'success' ? 'ok' : 'info', 'sm')}<div class="grow"><strong>${esc(label)}</strong><small>${fmt.ago(j.created)} · ${jobDuration(j)}</small></div>${badge(j.status)}</div>`; }).join('')}</div>` : H.empty('Sem atividade', 'Deploys, instalações e backups aparecem aqui.', 'bell'));
       h.setBody(tabs + (current === 'alertas' ? alerts : activity));
-      h.setFooter(`<a class="button" href="#settings/tarefas" data-close>Histórico completo</a><button class="button primary" data-close>Fechar</button>`);
+      h.setFooter(`<a class="button" href="#monitoring/operacoes" data-close>Histórico completo</a><button class="button primary" data-close>Fechar</button>`);
     };
     h.el.addEventListener('click', e => { const t = e.target.closest('[data-ntab]'); if (t) { current = t.dataset.ntab; render(); } });
     render(); const t = setInterval(() => render().catch(() => { }), 5000); h.done.then(() => clearInterval(t));
@@ -396,6 +414,17 @@ document.addEventListener('keydown', e => {
 
 /* ---------- boot ---------- */
 Net.onUnauthorized = async () => { let info; try { info = await api('/auth/status'); } catch { } App.showAuth(false, info); };
+// 0.9 · o servidor exige 2FA a esta conta e ela ainda não o tem: um só diálogo, que não se fecha, até o segundo passo estar ativo
+Net.onTwofaRequired = () => {
+  if (Net.twofaAsked) return; Net.twofaAsked = true;
+  const h = UI.dialog({
+    title: 'Ativa a verificação em dois passos', icon: 'shield-check', size: 'sm', dismissible: false, eyebrow: 'Segurança',
+    body: `<p>Este servidor exige um segundo passo (código da aplicação de autenticação) a contas como a tua. Demora um minuto: lês um código QR com o telemóvel e escreves o código de 6 dígitos.</p>`,
+    footer: `<button type="button" class="button" data-twofa-out>Sair</button><button type="button" class="button primary" data-twofa-go>${icon('shield-check')}Ativar agora</button>`,
+  });
+  $('[data-twofa-out]', h.el).onclick = () => post('/auth/logout').finally(() => location.reload());
+  $('[data-twofa-go]', h.el).onclick = () => { Net.twofaReload = true; ACTIONS['2fa-setup'](); };
+};
 $('#auth-form').addEventListener('submit', async e => {
   e.preventDefault(); const form = e.target, btn = $('#auth-submit'), err = $('#auth-error');
   if (!form.checkValidity()) { const bad = form.querySelector(':invalid'); err.textContent = bad.name === 'password' ? 'A palavra-passe deve ter pelo menos 12 caracteres.' : bad.name === 'username' ? 'O utilizador deve ter pelo menos 3 caracteres.' : bad.name === 'confirm' ? 'Repete a palavra-passe.' : bad.name === 'otp' ? 'Escreve o código de verificação.' : 'Preenche a chave de instalação.'; bad.focus(); return; }

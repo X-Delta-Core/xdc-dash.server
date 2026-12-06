@@ -23,7 +23,7 @@ const PgUi = {
     if (!s.managed) notes.push(H.notice('A configuração do painel ainda não foi aplicada a este PostgreSQL (escuta, scram-sha-256 e memória).', 'info'));
     const facts = [['Versão', s.version || st.server_version || '—'], ['Estado', s.running ? 'A correr' : 'Parado'], ['Arranque automático', s.enabled == null ? '—' : s.enabled ? 'Sim' : 'Não'],
       ['Escuta em', st.listen_addresses || '—'], ['Palavras-passe', st.password_encryption || '—'], ['shared_buffers', `${st.shared_buffers || '—'} (recomendado ${s.recommended.shared_buffers})`],
-      ['work_mem', st.work_mem || '—'], ['Bases de aplicações', s.databases]];
+      ['work_mem', st.work_mem || '—'], ['Bases no PostgreSQL', s.databases]];
     const actions = `${s.running ? H.btn('Reiniciar', 'pg-service', 'play', 'sm', 'data-op="restart"') : H.btn('Iniciar', 'pg-service', 'play', 'sm primary', 'data-op="start"')}${H.btn(s.managed ? 'Reaplicar configuração' : 'Aplicar configuração recomendada', 'pg-configure', 'settings', s.managed ? 'sm' : 'sm primary')}`;
     return H.panel('PostgreSQL', `<div class="panel-body stack"><dl class="dbh-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(String(v))}</dd></div>`).join('')}</dl>${notes.join('')}</div>`, actions,
       `RAM ${fmt.bytes(s.ram)}${s.mariadb ? ' · MariaDB no mesmo servidor (memória repartida)' : ''}`);

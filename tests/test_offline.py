@@ -27,6 +27,31 @@ class ApplyTests(unittest.TestCase):
         self.assertIn('X-XDC-Offline 1', text)
         self.assertIn('root /var/lib/xdc-offline/loja;', text)
 
+    def test_switched_off_site_gets_no_page_at_all(self):
+        text = offline.snippet({'id': 'loja', 'offline_mode': 'off'})
+        self.assertIn('return 444;', text)                                  # o domínio não responde nada
+        self.assertNotIn('error_page', text)
+        self.assertNotIn('__xdc_offline.html', text)
+        self.assertIn('\\.well-known/', text)                               # os certificados continuam a renovar-se
+
+    def test_in_development_site_shows_the_soon_page(self):
+        text = offline.snippet({'id': 'loja', 'offline_mode': 'soon'})
+        self.assertIn('return 503;', text)
+        self.assertIn('X-XDC-Soon 1', text)
+        self.assertIn('X-XDC-Offline 1', text)                              # a monitorização sabe que é de propósito
+        self.assertNotIn('X-XDC-Soon', offline.snippet({'id': 'loja'}))
+        self.assertEqual(offline.mode_of({'offline_mode': 'qualquer'}), 'offline')
+
+    def test_monitor_of_a_switched_off_site_is_not_down(self):
+        sites = [{'id': 'loja', 'domain': 'loja.test', 'offline': True, 'offline_mode': 'off'}]
+        with mock.patch.object(offline.store, 'sites', return_value=sites):
+            self.assertTrue(offline.switched_off('https://www.loja.test/x'))
+            ok, _, detail = ops.check_monitor({'kind': 'http', 'target': 'https://loja.test'})
+        self.assertTrue(ok)
+        self.assertIn('Desligado', detail)
+        with mock.patch.object(offline.store, 'sites', return_value=[{**sites[0], 'offline_mode': 'offline'}]):
+            self.assertFalse(offline.switched_off('https://loja.test'))
+
     def test_nginx_text_of_an_offline_site_has_the_include(self):
         site = {'id': 'loja', 'runtime': 'static', 'public_dir': '.', 'build': 'none', 'domain': 'loja.test', 'access': 'domain', 'offline': True}
         with mock.patch('server.tunnel.covers', return_value=False):
@@ -73,6 +98,15 @@ class LiveBrandTests(unittest.TestCase):
         self.assertIn('if ($uri = /__xdc_brand.json) { set $xdc_offline 0; }', text)
         self.assertIn('__xdc_brand.json', deploy.DEFAULT_VHOST_TEXT)
         self.assertIn('X-XDC-Soon 1', deploy.DEFAULT_VHOST_TEXT)
+        # cada resposta da página «Em preparação» leva o cabeçalho, também a de `/` (sem ele a página recarregava de 30 em 30 s)
+        main = deploy.DEFAULT_VHOST_TEXT.split('location / {', 1)[1].split('}', 1)[0]
+        self.assertIn('X-XDC-Soon 1', main)
+        self.assertNotEqual(deploy.SOON_0818_DEFAULT_VHOST_TEXT, deploy.DEFAULT_VHOST_TEXT)
+
+    def test_page_never_reloads_itself(self):
+        html = offline.page({'id': 'x'}, b=BRAND)
+        self.assertNotIn('location.reload', html)                      # só abre o site (location.replace) quando ele voltou
+        self.assertIn('hits >= 2', html)
 
     def test_version_changes_with_colour_or_logo(self):
         a = offline.payload(BRAND)['v']

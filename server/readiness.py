@@ -120,10 +120,10 @@ def check_2fa(request):
 def check_alerts():
     from . import alerts
     cfg = alerts.config()
-    channels = [c for c in ('email', 'telegram') if cfg[c].get('enabled')]
+    channels = [c for c in alerts.CHANNELS if cfg[c].get('enabled')]
     tested = store.setting('alerts:tested') or {}
     if cfg['enabled'] and channels and any(tested.get(c) for c in channels):
-        return _step('alerts', 'ok', 'Alertas ligados por ' + ' e '.join(c if c == 'email' else 'Telegram' for c in channels) + ', com envio de teste confirmado.')
+        return _step('alerts', 'ok', 'Alertas ligados por ' + ' e '.join({'email': 'email', 'telegram': 'Telegram', 'webhook': 'webhook'}[c] for c in channels) + ', com envio de teste confirmado.')
     if cfg['enabled'] and channels:
         return _step('alerts', 'todo', 'Canal ligado, mas ainda sem um envio de teste bem-sucedido.', _link('#settings/alertas', 'Enviar um teste'))
     return _step('alerts', 'todo', 'Nenhum canal de alertas ligado.', _link('#settings/alertas', 'Ligar Telegram ou email'))

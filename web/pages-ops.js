@@ -2,7 +2,7 @@
 'use strict';
 /* Servidor → Manutenção, Tarefas agendadas (cron), Acessos (utilizadores Linux e chaves SSH) e Disponibilidade (uptime). */
 
-SERVER_TABS.push(['manutencao', 'Manutenção'], ['cron', 'Tarefas agendadas'], ['acessos', 'Acessos SSH'], ['uptime', 'Disponibilidade']);
+SERVER_TABS.push(['manutencao', 'Manutenção'], ['cron', 'Tarefas agendadas'], ['acessos', 'Acessos SSH']);   // Disponibilidade passou para Monitorização (0.9)
 const Maint = {
   keep: 3,
   row(i) {

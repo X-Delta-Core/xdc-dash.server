@@ -65,6 +65,45 @@ const icon = (name, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true"${c
 /* ---------------- formatting ---------------- */
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LOCALE = (() => { let l; try { l = localStorage.getItem('xdc-lang'); } catch { } return (l || navigator.language || '').toLowerCase() === 'pt-br' ? 'pt-BR' : 'pt-PT'; })();
+/** 0.9 · menu «Mais» (⋯): ações secundárias e destrutivas saem do cabeçalho, como pedem as HIG. Cada item é um botão com
+ *  data-action (o mesmo despachante global de sempre). Fecha com Esc, clique fora ou depois de escolher; devolve o foco ao botão. */
+const MoreMenu = {
+  button(items, label = 'Mais ações') {
+    const live = items.filter(Boolean); if (!live.length) return '';
+    const payload = esc(JSON.stringify(live));
+    return `<button type="button" class="button icon-only" data-more-menu="${payload}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(label)}" title="${esc(label)}">${icon('more')}</button>`;
+  },
+  open(btn) {
+    MoreMenu.close();
+    let items; try { items = JSON.parse(btn.dataset.moreMenu); } catch { return; }
+    const m = document.createElement('div'); m.className = 'popover more-menu'; m.setAttribute('role', 'menu');
+    m.innerHTML = items.map(i => `<button type="button" role="menuitem" class="more-item ${i.danger ? 'danger' : ''}" data-action="${esc(i.action)}" ${Object.entries(i.data || {}).map(([k, v]) => `data-${esc(k)}="${esc(v)}"`).join(' ')} ${i.disabled ? `disabled title="${esc(i.disabled)}"` : ''}>${i.icon ? icon(i.icon) : ''}<span>${esc(i.label)}</span></button>`).join('');
+    document.body.append(m);
+    const r = btn.getBoundingClientRect(), w = m.offsetWidth;
+    m.style.setProperty('top', (r.bottom + 6 + scrollY) + 'px'); m.style.setProperty('left', Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px');
+    btn.setAttribute('aria-expanded', 'true'); MoreMenu.current = { m, btn };
+    m.querySelector('button:not(:disabled)')?.focus();
+    m.addEventListener('click', e => { if (e.target.closest('.more-item')) setTimeout(() => MoreMenu.close(false), 0); });
+    m.addEventListener('keydown', e => {
+      const all = [...m.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); all[(i + 1) % all.length]?.focus(); } else if (e.key === 'ArrowUp') { e.preventDefault(); all[(i - 1 + all.length) % all.length]?.focus(); }
+    });
+  },
+  close(refocus = true) {
+    const c = MoreMenu.current; if (!c) return; MoreMenu.current = null;
+    c.m.remove(); c.btn.setAttribute('aria-expanded', 'false'); if (refocus) c.btn.focus();
+  },
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-more-menu]');
+  if (b) { e.preventDefault(); MoreMenu.current?.btn === b ? MoreMenu.close() : MoreMenu.open(b); return; }
+  if (MoreMenu.current && !e.target.closest('.more-menu')) MoreMenu.close(false);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && MoreMenu.current) { e.stopPropagation(); MoreMenu.close(); } }, true);
+addEventListener('hashchange', () => MoreMenu.close(false));
+
+/** «1 destino», «3 destinos»: sem «destino(s)» na interface. */
+const plural = (n, one, many) => `${fmt.num(n)} ${Number(n) === 1 ? one : many}`;
 const fmt = {
   bytes(n, d = 1) { if (n == null || !Number.isFinite(Number(n))) return '—'; n = Number(n); if (!n) return '0 B'; const i = Math.max(0, Math.min(5, Math.floor(Math.log(Math.abs(n)) / Math.log(1024)))); return `${(n / 1024 ** i).toLocaleString(LOCALE, { maximumFractionDigits: i ? d : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB', 'PB'][i]}`; },
   rate(n) { return fmt.bytes(n) + '/s'; },
@@ -427,6 +466,7 @@ async function api(url, options = {}) {
     try { data = await response.json(); } catch { data = {}; }
     if (!response.ok) {
       if (response.status === 401 && !url.startsWith('/auth/')) Net.onUnauthorized();
+      if (response.status === 403 && data?.twofa_required) Net.onTwofaRequired?.();
       const detail = typeof data?.detail === 'string' ? data.detail : Array.isArray(data?.detail) ? data.detail.map(d => `${(d.loc || []).slice(-1)[0] || 'campo'}: ${d.msg}`).join(' · ') : response.status >= 500 ? `O servidor encontrou um erro (${response.status}). Vê os detalhes em Definições → Logs do sistema → xdc-panel.` : 'Verifica os campos da operação.';
       const err = Error(detail); err.status = response.status; err.data = data; throw err;
     }
@@ -540,7 +580,8 @@ const UI = (() => {
       });
       const ok = $('[data-ok]', h.el), ttc = $('[data-ttc]', h.el), err = $('.form-error', h.el);
       ttc?.addEventListener('input', () => ok.disabled = ttc.value.trim() !== typeToConfirm);
-      if (!typeToConfirm) setTimeout(() => ok.focus(), 40);
+      // HIG: numa ação destrutiva o foco começa em «Cancelar», para um Enter por engano não confirmar
+      if (!typeToConfirm) setTimeout(() => (danger ? $('[data-close]', h.foot) || ok : ok).focus(), 40);
       ok.onclick = async () => {
         if (!action) { settled = true; resolve(true); h.close(true); return; }
         ok.classList.add('is-busy'); ok.disabled = true; err.hidden = true;
@@ -557,8 +598,9 @@ const UI = (() => {
     const id = 'f-' + f.name + '-' + Math.random().toString(36).slice(2, 7);
     const attrs = [f.required ? 'required' : '', f.placeholder ? `placeholder="${esc(f.placeholder)}"` : '', f.min != null ? `min="${f.min}"` : '', f.max != null ? `max="${f.max}"` : '', f.minlength ? `minlength="${f.minlength}"` : '', f.maxlength ? `maxlength="${f.maxlength}"` : '', f.autocomplete ? `autocomplete="${f.autocomplete}"` : 'autocomplete="off"', f.readonly ? 'readonly' : '', f.mono ? 'spellcheck="false"' : '', f.autofocus ? 'autofocus' : ''].filter(Boolean).join(' ');
     const label = f.label ? `<span class="field-label"><span>${esc(f.label)}${f.required ? '<span class="req">*</span>' : ''}</span>${f.aside || ''}</span>` : '';
-    const help = f.help ? `<span class="help">${f.help}</span>` : '';
-    const wrap = (control, extraCls = '') => `<div class="field ${f.wide ? 'wide' : ''} ${extraCls}" data-field="${f.name}">${label}${control}${help}<span class="field-error" hidden></span></div>`;
+    const help = f.help ? `<span class="help" id="${id}-help">${f.help}</span>` : '';
+    // o erro e a ajuda ficam ligados ao campo (aria-describedby), para o leitor de ecrã os ler com ele
+    const wrap = (control, extraCls = '') => `<div class="field ${f.wide ? 'wide' : ''} ${extraCls}" data-field="${f.name}">${label}${control.replace(` id="${id}"`, ` id="${id}" aria-describedby="${f.help ? id + '-help ' : ''}${id}-err"`)}${help}<span class="field-error" id="${id}-err" role="alert" hidden></span></div>`;
     switch (f.type) {
       case 'section': return `<div class="form-section">${esc(f.label)}</div>`;
       case 'html': return `<div class="${f.wide !== false ? 'wide' : ''}" data-field="${f.name || ''}">${f.html}</div>`;
@@ -598,7 +640,10 @@ const UI = (() => {
     const raw = el && 'value' in el ? String(el.value).trim() : '';
     if (!msg && f.pattern && raw && !new RegExp('^(?:' + f.pattern + ')$').test(raw)) msg = f.patternMessage || 'Formato inválido.';
     if (!msg && f.validate) msg = f.validate(data[f.name], data) || '';
-    if (show) { box.classList.toggle('invalid', !!msg); const e = $('.field-error', box); if (e) { e.textContent = msg; e.hidden = !msg; } }
+    if (show) {
+      box.classList.toggle('invalid', !!msg); const e = $('.field-error', box); if (e) { e.textContent = msg; e.hidden = !msg; }
+      $$('input,select,textarea', box).forEach(x => msg ? x.setAttribute('aria-invalid', 'true') : x.removeAttribute('aria-invalid'));
+    }
     return !msg;
   }
 
@@ -614,7 +659,7 @@ const UI = (() => {
     const total = steps.length + (hasReview ? 1 : 0);
     let current = 0;
     const stepsBar = total > 1 ? `<div class="steps">${[...steps.map(s => s.title), ...(hasReview ? ['Revisão'] : [])].map((t, i) => `<div class="step" data-step-ind="${i}">${esc(t)}</div>`).join('')}</div>` : '';
-    const body = `<form novalidate class="ui-form">${stepsBar}${opts.intro || ''}<p class="form-error" hidden></p>${steps.map((s, i) => `<div class="form-step" data-step="${i}" ${i ? 'hidden' : ''}>${s.description ? `<p class="muted mb">${s.description}</p>` : ''}<div class="form-grid">${s.fields.map(f => fieldHTML(f, values)).join('')}</div></div>`).join('')}${hasReview ? `<div class="form-step" data-step="${steps.length}" hidden><div class="review"></div></div>` : ''}</form>`;
+    const body = `<form novalidate class="ui-form">${stepsBar}${opts.intro || ''}<p class="form-error" role="alert" hidden></p>${steps.map((s, i) => `<div class="form-step" data-step="${i}" ${i ? 'hidden' : ''}>${s.description ? `<p class="muted mb">${s.description}</p>` : ''}<div class="form-grid">${s.fields.map(f => fieldHTML(f, values)).join('')}</div></div>`).join('')}${hasReview ? `<div class="form-step" data-step="${steps.length}" hidden><div class="review"></div></div>` : ''}</form>`;
     const footer = `<span class="left" data-step-label></span><button type="button" class="button" data-back>${total > 1 ? 'Anterior' : 'Cancelar'}</button><button type="button" class="button primary" data-next>${esc(opts.submitLabel || 'Guardar')}</button>`;
     const h = dialog({ ...opts, body, footer, size: opts.size || (steps.length > 1 ? 'lg' : '') });
     const f = $('form', h.el), back = $('[data-back]', h.el), next = $('[data-next]', h.el), err = $('.form-error', h.el);
