@@ -180,7 +180,17 @@ ICU_PACKAGES = {'dnf': 'libicu', 'apk': 'icu-libs', 'pacman': 'icu'}
 
 
 def icu_present():
-    return any(glob.glob(f'{base}/**/libicuuc.so*', recursive=True) for base in ICU_DIRS if Path(base).is_dir())
+    """Procura a libicuuc sem varrer o disco: primeiro a cache do ldconfig, depois as pastas de bibliotecas habituais
+    e as suas subpastas diretas (ex.: /usr/lib/x86_64-linux-gnu). Um glob recursivo em /usr/lib pode demorar horas."""
+    for ldconfig in ('ldconfig', '/sbin/ldconfig', '/usr/sbin/ldconfig'):
+        if shutil.which(ldconfig) or Path(ldconfig).is_file():
+            try:
+                if 'libicuuc.so' in system.run([ldconfig, '-p'], timeout=10, check=False):
+                    return True
+            except RuntimeError:
+                pass
+            break
+    return any(glob.glob(f'{base}/libicuuc.so*') or glob.glob(f'{base}/*/libicuuc.so*') for base in ICU_DIRS if Path(base).is_dir())
 
 
 def icu_package(manager):

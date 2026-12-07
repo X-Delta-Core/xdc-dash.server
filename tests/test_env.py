@@ -137,10 +137,29 @@ class RuntimeTests(unittest.TestCase):
                 raise RuntimeError('Unable to locate package')
 
         used = []
-        with patch.object(runtimes, 'dotnet_sdks', lambda: []), patch.object(system, 'package_manager', lambda: 'apt-get'), \
-                patch.object(system, 'run_stream', refuse), patch.object(runtimes, 'install_dotnet', lambda log, major: used.append(major)):
+        with patch.object(runtimes, 'ensure_icu', lambda log: None), patch.object(runtimes, 'dotnet_sdks', lambda: []), \
+                patch.object(system, 'package_manager', lambda: 'apt-get'), patch.object(system, 'run_stream', refuse), \
+                patch.object(runtimes, 'install_dotnet', lambda log, major: used.append(major)):
             runtimes.ensure_dotnet(lambda m: None, '<TargetFramework>net10.0</TargetFramework>')
         self.assertEqual(used, [10])
+
+    def test_icu_lookup_never_walks_the_whole_disk(self):
+        # um glob recursivo em /usr/lib e /usr/local/lib deixava os testes do CI presos até ao limite de 6 horas
+        real_glob, patterns = runtimes.glob.glob, []
+
+        def spy(pattern, **kwargs):
+            patterns.append((pattern, kwargs))
+            return real_glob(pattern, **kwargs)
+
+        with tempfile.TemporaryDirectory() as lib:
+            arch = Path(lib) / 'x86_64-linux-gnu'
+            arch.mkdir()
+            (arch / 'libicuuc.so.74').write_text('')
+            with patch.object(runtimes, 'ICU_DIRS', (lib,)), patch.object(runtimes.shutil, 'which', lambda name: None), \
+                    patch.object(runtimes.Path, 'is_file', lambda self: False), patch.object(runtimes.glob, 'glob', spy):
+                self.assertTrue(runtimes.icu_present())
+        self.assertTrue(patterns)
+        self.assertFalse([p for p, kwargs in patterns if '**' in p or kwargs.get('recursive')])
 
 
 class TunnelHostTests(unittest.TestCase):

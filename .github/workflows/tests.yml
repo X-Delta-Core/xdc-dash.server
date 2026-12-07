@@ -12,9 +12,11 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    # A full run takes about a minute: never let a stuck test hold the runner for GitHub's 6-hour limit.
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -22,10 +24,15 @@ jobs:
       - name: Author signatures
         run: python scripts/sign.py --check
       - name: Tests
+        timeout-minutes: 15
         run: |
           set +e
-          python -m unittest discover -s tests -v > test.log 2>&1
-          code=$?
+          # Each test name is printed as it runs (tee), so a stuck test is visible in the log instead of a silent wait.
+          timeout --kill-after=30s 12m python -u -m unittest discover -s tests -v 2>&1 | tee test.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "::error title=Tests timed out::The suite took more than 12 minutes. The last test started is at the end of the log."
+          fi
           tail -n 40 test.log
           if [ "$code" -ne 0 ]; then
             # GitHub logs require sign-in; annotations are public, so the error goes there too.
