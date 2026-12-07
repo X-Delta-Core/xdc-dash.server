@@ -310,7 +310,9 @@ class ApiTests(Clean):
         self.addCleanup(store.execute, 'DELETE FROM sites WHERE id=?', ('loja',))
 
     def test_create_list_and_revoke(self):
-        self.assertEqual(self.call('POST', '/api/sites/loja/staging/link', json={}).status_code, 400 if not system.LINUX else 200)
+        # fora de um servidor Linux o link é recusado; num CI Linux isto criava um segundo link e a lista abaixo falhava
+        with patch.object(system, 'LINUX', False):
+            self.assertEqual(self.call('POST', '/api/sites/loja/staging/link', json={}).status_code, 400)
         jobs = []
         with patch.object(system, 'LINUX', True), patch.object(staging, 'tunnel_zones', lambda: ['exemplo.pt']), \
                 patch('server.app.enqueue', lambda kind, work, unique=False: jobs.append(kind) or {'job_id': 'j1'}):

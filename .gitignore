@@ -10,7 +10,6 @@ graphify-out/
 setup-token
 
 # Ferramentas locais, ficheiros gerados e segredos: nunca no repositório
-.claude/
 .cursor/
 .codex/
 .gemini/

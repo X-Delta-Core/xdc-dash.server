@@ -170,13 +170,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(r.json()['on_calendar'], '*-*-* *:00/15:00')
         self.assertEqual(self.client.post('/api/schedules/check', json={'kind': 'cron', 'cron': 'x'}, headers=self.headers).status_code, 400)
         task = self.create(name='Correr agora').json()['task']
-        self.assertEqual(self.client.post(f"/api/sites/tasks-site/tasks/{task['id']}/run", headers=self.headers).status_code, 409)
-        log = self.client.get(f"/api/sites/tasks-site/tasks/{task['id']}/log")
-        self.assertIn('Linux', log.json()['log'])
+        self.addCleanup(self.client.delete, f"/api/sites/tasks-site/tasks/{task['id']}", headers=self.headers)
+        # modo de desenvolvimento (sem systemd): também num CI Linux, onde o systemctl e o journalctl são reais
+        with patch.object(system, 'LINUX', False):
+            self.assertEqual(self.client.post(f"/api/sites/tasks-site/tasks/{task['id']}/run", headers=self.headers).status_code, 409)
+            log = self.client.get(f"/api/sites/tasks-site/tasks/{task['id']}/log")
+            self.assertIn('Linux', log.json()['log'])
         self.assertEqual(self.client.get(f"/api/sites/tasks-site/tasks/{task['id']}/log?run=;rm").status_code, 400)
 
     def test_runs_are_recorded_from_the_unit_state_and_trimmed(self):
         task = self.create(name='Execuções').json()['task']
+        self.addCleanup(self.client.delete, f"/api/sites/tasks-site/tasks/{task['id']}", headers=self.headers)
+        # só esta tarefa conta: tarefas deixadas por outros testes não podem mudar o total
+        others = [t['id'] for t in schedules.tasks('tasks-site') if t['id'] != task['id']]
+        for other in others:
+            self.client.delete(f"/api/sites/tasks-site/tasks/{other}", headers=self.headers)
         state = {task['id']: {'active': 'inactive', 'result': 'success', 'started': 1000.0, 'finished': 1004.5, 'code': 0}}
         with patch.object(system, 'LINUX', True), patch.object(system, 'capabilities', return_value={'systemd': True, 'privileged': False}), \
                 patch.object(schedules, 'unit_states', return_value=state):

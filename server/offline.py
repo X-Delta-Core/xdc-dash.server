@@ -32,6 +32,7 @@ from . import store, system
 router = APIRouter(prefix='/api')
 WEB = Path(__file__).resolve().parents[1] / 'web'
 TEMPLATE = WEB / 'offline' / 'offline.html'
+SIGNATURE_JS = WEB / 'brand' / 'xdc-signature.js'
 BRAND_DIR = WEB / 'brand'
 PAGES = Path('/var/lib/xdc-offline')         # fora de /srv: legível pelo Nginx (www-data) e sem nada do projeto
 SNIPPETS = Path('/etc/nginx/xdc-offline')
@@ -104,7 +105,9 @@ def page(site=None, message=None, preview=False, b=None, mode='offline'):
               '__ACCENT__': b['accent'], '__ACCENT2__': b['accent2'], '__MODE__': mode,
               '__LOGO_SRC__': shape or '', '__MESSAGE__': html.escape(text[:280]), '__NAME__': name,
               '__NAME_JS__': name.replace('\\', '').replace("'", '’'), '__PREVIEW__': 'true' if preview else 'false',
-              '__BRAND_V__': payload(b)['v']}
+              '__BRAND_V__': payload(b)['v'],
+              # por último: o componente partilhado da assinatura X Delta Core, embutido (a página é um ficheiro único)
+              '__XDC_SIGNATURE_JS__': SIGNATURE_JS.read_text(encoding='utf-8').replace('</', '<\\/') if SIGNATURE_JS.is_file() else ''}
     out = TEMPLATE.read_text(encoding='utf-8')
     for key, value in values.items():
         out = out.replace(key, value)

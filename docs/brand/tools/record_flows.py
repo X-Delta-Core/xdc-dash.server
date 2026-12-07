@@ -1,0 +1,367 @@
+﻿"""Grava os fluxos do XDC Keel para a documentação, a partir do painel a correr localmente, só com dados de demonstração.
+
+- O painel arranca com uma pasta de dados temporária (nunca a de um servidor real) e uma conta de teste criada aqui.
+- Tudo o que identifica a máquina onde corre (nome, utilizador, IPs, MACs, emails) é trocado por valores de demonstração
+  duas vezes: nas respostas JSON da API (intercetadas pelo Playwright) e no DOM (scrub.js, que cobre também o fluxo SSE).
+- Cada fluxo dá um .webm; o ffmpeg (imageio-ffmpeg) converte-o em GIF otimizado e em MP4.
+
+Uso:
+    python docs/brand/tools/record_flows.py [fluxo ...]      sem argumentos grava todos
+Requisitos (fora do requirements.txt do painel): playwright, imageio-ffmpeg, e o Microsoft Edge ou o Chrome instalados.
+"""
+import getpass, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+# Código do painel a gravar: por omissão este repositório; KEEL_PANEL aponta para outra cópia (por exemplo um `git archive HEAD`).
+PANEL = Path(os.environ.get("KEEL_PANEL") or REPO)
+OUT = REPO / "docs" / "assets" / "v1" / "flows"
+WORK = Path(os.environ.get("KEEL_WORK") or Path(tempfile.gettempdir()) / "keel-rec")
+DATA = WORK / "data"
+PORT = 8777
+BASE = f"http://127.0.0.1:{PORT}"
+PW = "Demo-Keel-2026!x"          # conta de teste de uma instância descartável
+W, H = 1280, 800
+GIF_W, GIF_FPS = 960, 10
+
+# ------------------------------------------------------------------ anonimização
+HOST = socket.gethostname()
+USER = getpass.getuser()
+WORDS = [(HOST, "keel-demo"), (HOST.split("-")[-1], "keel-demo"), (USER, "demo")]
+KEEP = {"0.0.0.0", "127.0.0.1", "1.1.1.1"}
+_ipmap = {}
+
+
+def _fake4(m):
+    ip = m.group(0)
+    if ip in KEEP or ip.startswith(("255.", "0.", "10.0.0.", "203.0.113.")) or any(int(x) > 255 for x in ip.split(".")):
+        return ip
+    if ip not in _ipmap:
+        k = 10 + len(_ipmap)
+        private = re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.)", ip)
+        _ipmap[ip] = f"10.0.0.{k}" if private else f"203.0.113.{k}"
+        KEEP.add(_ipmap[ip])
+    return _ipmap[ip]
+
+
+def clean(s: str) -> str:
+    for a, b in WORDS:
+        s = re.sub(re.escape(a), b, s, flags=re.I)
+    s = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", lambda m: m.group(0) if m.group(0).endswith(("example.com", "example.org")) else "admin@example.com", s)
+    s = re.sub(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "02:00:00:00:00:01", s)
+    s = re.sub(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b", lambda m: "2001:db8::1" if ("::" in m.group(0) or m.group(0).count(":") > 2) else m.group(0), s)
+    return re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", _fake4, s)
+
+
+def scrub_route(route):
+    if "/api/stream" in route.request.url:
+        return route.continue_()            # SSE: limpo no DOM pelo scrub.js
+    try:
+        resp = route.fetch()
+    except Exception:
+        return route.abort()
+    ctype = resp.headers.get("content-type", "")
+    if "json" in ctype or "text" in ctype:
+        return route.fulfill(response=resp, body=clean(resp.text()))
+    return route.fulfill(response=resp)
+
+
+# ------------------------------------------------------------------ painel de demonstração
+def python_exe():
+    py = REPO / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return str(py if py.exists() else sys.executable)
+
+
+def env():
+    return dict(os.environ, XDC_DATA=str(DATA), XDC_DISABLE_WATCHER="1", XDC_NO_PUBLIC_LOOKUP="1", PYTHONPATH=str(PANEL))
+
+
+def start_server(fresh=False):
+    if fresh and DATA.exists():
+        shutil.rmtree(DATA)
+    DATA.mkdir(parents=True, exist_ok=True)
+    srv = subprocess.Popen([python_exe(), "-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning"], cwd=PANEL, env=env())
+    for _ in range(80):
+        try:
+            urllib.request.urlopen(BASE + "/api/health", timeout=1)
+            break
+        except Exception:
+            time.sleep(0.5)
+    else:
+        srv.terminate()
+        raise SystemExit("o painel não arrancou")
+    # A marca da instância (Definições → Aparência e marca): o nome XDC Keel com a marca X Delta Core.
+    subprocess.run([python_exe(), "-c", "from server import store; store.init(); store.set_setting('branding', {'name': 'XDC Keel', 'subtitle': '', 'preset': 'xdeltacore'})"], cwd=PANEL, env=env(), check=True)
+    return srv
+
+
+INIT = ("try{localStorage.setItem('xdc-tour-off','1');localStorage.setItem('xdc-mode','dark');"
+        "localStorage.setItem('xdc-lang','en');localStorage.setItem('xdc-lang-default','en');}catch(e){}")
+
+# Cursor visível na gravação (o vídeo headless não mostra o rato): um ponto dourado que segue o rato e pulsa ao clicar.
+CURSOR = """
+addEventListener('DOMContentLoaded', () => {
+  const c = document.createElement('div');
+  c.style.cssText = 'position:fixed;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:rgba(223,189,114,.85);box-shadow:0 0 0 2px rgba(7,9,10,.6),0 0 14px rgba(223,189,114,.6);z-index:2147483647;pointer-events:none;transition:transform .12s ease;transform:translate(-50px,-50px)';
+  document.body.appendChild(c);
+  let x = -50, y = -50, s = 1;
+  const put = () => c.style.transform = `translate(${x}px,${y}px) scale(${s})`;
+  addEventListener('mousemove', e => { x = e.clientX; y = e.clientY; put(); }, true);
+  addEventListener('mousedown', () => { s = .7; put(); }, true);
+  addEventListener('mouseup', () => { s = 1; put(); }, true);
+});
+"""
+
+
+def new_context(browser, video_dir=None, state=None):
+    opts = dict(viewport={"width": W, "height": H}, locale="en-US", color_scheme="dark", device_scale_factor=1)
+    if video_dir:
+        opts.update(record_video_dir=str(video_dir), record_video_size={"width": W, "height": H})
+    if state and Path(state).exists():
+        opts["storage_state"] = str(state)
+    ctx = browser.new_context(**opts)
+    ctx.add_init_script(INIT)
+    ctx.add_init_script("window.__SCRUB_CFG__ = " + json.dumps({"words": WORDS}) + ";")
+    ctx.add_init_script(path=str(HERE / "scrub.js"))
+    ctx.add_init_script(CURSOR)
+    ctx.route(re.compile(r".*/api/.*"), scrub_route)
+    return ctx
+
+
+# ------------------------------------------------------------------ gestos
+def wait(page, s):
+    page.wait_for_timeout(int(s * 1000))
+
+
+def move_to(page, locator, steps=18):
+    box = locator.bounding_box()
+    if not box:
+        return
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=steps)
+
+
+def click(page, locator, pause=0.5):
+    locator.scroll_into_view_if_needed()
+    move_to(page, locator)
+    wait(page, 0.25)
+    locator.click()
+    wait(page, pause)
+
+
+def type_in(page, locator, text, delay=45):
+    click(page, locator, 0.2)
+    locator.type(text, delay=delay)
+
+
+def scroll(page, dy, steps=12):
+    for _ in range(steps):
+        page.mouse.wheel(0, dy / steps)
+        wait(page, 0.06)
+
+
+def nav(page, name):
+    click(page, page.locator(f"#main-nav a[data-page={name}]").first, 2.5)
+
+
+def tab(page, text):
+    click(page, page.locator("#content .tabs a, #content .tabs button, #content [role=tab]").filter(has_text=re.compile("^\\s*" + re.escape(text))).first, 2)
+
+
+def sign_in(page):
+    page.goto(BASE + "/")
+    wait(page, 2)
+    if page.locator("#auth").is_visible():
+        page.fill("#auth-form [name=username]", "demo")
+        page.fill("#auth-form [name=password]", PW)
+        page.click("#auth-submit")
+        wait(page, 3)
+
+
+# ------------------------------------------------------------------ fluxos
+READY = {}
+
+
+def ready(page):
+    """Marca o momento em que a primeira página já está desenhada: o GIF começa aqui (sem o ecrã vazio do arranque)."""
+    READY["t"] = time.time()
+
+
+def flow_first_login(page):
+    page.goto(BASE + "/")
+    wait(page, 2.5)
+    ready(page)
+    page.mouse.move(640, 300)
+    type_in(page, page.locator("#auth-form [name=username]"), "admin")
+    type_in(page, page.locator("#auth-form [name=password]"), PW, 30)
+    type_in(page, page.locator("#auth-form [name=confirm]"), PW, 30)
+    field = page.locator("#auth-form [name=setup_token]")
+    click(page, field, 0.2)
+    field.fill((DATA / "setup-token").read_text().strip())      # colar a chave que o instalador mostrou
+    wait(page, 1)
+    click(page, page.locator("#auth-submit"), 4)
+    page.mouse.move(700, 450, steps=20)
+    wait(page, 3)
+
+
+def flow_overview(page):
+    page.goto(BASE + "/#overview")
+    wait(page, 4)
+    ready(page)
+    click(page, page.get_by_role("button", name="1 h").first, 3)
+    scroll(page, 480)
+    wait(page, 3)
+    scroll(page, 380)
+    wait(page, 2.5)
+    scroll(page, -860)
+    wait(page, 1.5)
+
+
+def flow_deploy(page):
+    page.goto(BASE + "/#sites")
+    wait(page, 3)
+    ready(page)
+    click(page, page.get_by_role("button", name=re.compile("New project")).first, 2)
+    dlg = page.locator("dialog.ui-dialog[open]").last
+    nxt = lambda: dlg.get_by_role("button", name=re.compile("^\\s*Continue"))
+    type_in(page, dlg.locator("[data-s=repository]"), "https://github.com/mdn/beginner-html-site", 35)
+    wait(page, 0.6)
+    click(page, dlg.locator("[data-git-verify]"), 0.5)
+    dlg.locator(".git-ok").wait_for(timeout=30000)
+    wait(page, 2.5)
+    click(page, nxt(), 3)                       # tipo de projeto detetado
+    click(page, nxt(), 2.5)                     # nome e acesso
+    click(page, dlg.locator("[data-pick=access][data-value=ip]"), 2.5)
+    click(page, nxt(), 2.5)                     # execução
+    click(page, nxt(), 3.5)                     # revisão (a gravação para antes de criar o projeto)
+
+
+def flow_domains(page):
+    page.goto(BASE + "/#domains")
+    wait(page, 3.5)
+    ready(page)
+    tab(page, "On this server")
+    tab(page, "Certificates")
+    tab(page, "Main domains")
+    click(page, page.get_by_role("button", name=re.compile("Connect main domain")).last, 3)
+    page.mouse.move(640, 420, steps=15)
+    wait(page, 3)
+    page.keyboard.press("Escape")
+    wait(page, 1)
+    click(page, page.get_by_role("button", name=re.compile("Create token")).first, 3.5)
+    page.keyboard.press("Escape")
+    wait(page, 1.5)
+
+
+def flow_firewall_docker(page):
+    page.goto(BASE + "/#network")
+    page.locator("#content .tabs").first.wait_for(timeout=30000)
+    wait(page, 1.5)
+    ready(page)
+    wait(page, 1.5)
+    scroll(page, 420)                           # ações recomendadas e superfície exposta
+    wait(page, 3)
+    scroll(page, 400)
+    wait(page, 3)
+    nav(page, "containers")
+    wait(page, 2.5)
+
+
+def flow_backups(page):
+    page.goto(BASE + "/#backups")
+    wait(page, 3.5)
+    ready(page)
+    scroll(page, 500)
+    wait(page, 2)
+    scroll(page, 400)
+    wait(page, 2)
+    btn = page.get_by_role("button", name=re.compile("destination", re.I)).first
+    if btn.count():
+        click(page, btn, 3.5)
+        page.mouse.move(640, 400, steps=15)
+        wait(page, 2.5)
+        page.keyboard.press("Escape")
+        wait(page, 1)
+
+
+FLOWS = {
+    "first-login": (flow_first_login, True),          # True: instância nova (ecrã de instalação)
+    "overview-monitoring": (flow_overview, False),
+    "deploy-github": (flow_deploy, False),
+    "domains-https": (flow_domains, False),
+    "firewall-docker": (flow_firewall_docker, False),
+    "backups": (flow_backups, False),
+}
+
+
+# ------------------------------------------------------------------ vídeo → GIF/MP4
+def ffmpeg():
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def convert(webm: Path, name: str, trim: float):
+    OUT.mkdir(parents=True, exist_ok=True)
+    gif, mp4 = OUT / f"{name}.gif", OUT / f"{name}.mp4"
+    vf = f"fps={GIF_FPS},scale={GIF_W}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
+    subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-ss", f"{trim:.2f}", "-i", str(webm), "-vf", vf, "-loop", "0", str(gif)], check=True)
+    subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-ss", f"{trim:.2f}", "-i", str(webm), "-vf", "scale=1280:-2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26", "-preset", "slow", "-movflags", "+faststart", "-an", str(mp4)], check=True)
+    return gif, mp4
+
+
+def record(names):
+    vids = WORK / "video"
+    shutil.rmtree(vids, ignore_errors=True)
+    state = WORK / "state.json"
+    srv = None
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(channel="msedge", headless=True)
+        except Exception:
+            browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            for name in names:
+                fn, fresh = FLOWS[name]
+                if srv is None or fresh:
+                    if srv:
+                        srv.terminate(); srv.wait()
+                    srv = start_server(fresh=True)
+                    state.unlink(missing_ok=True)
+                if not fresh:
+                    # sessão de teste fora da gravação
+                    ctx = new_context(browser, state=state)
+                    pg = ctx.new_page()
+                    sign_in(pg)
+                    if pg.locator("#setup-label").is_visible():
+                        pg.fill("#auth-form [name=username]", "demo"); pg.fill("#auth-form [name=password]", PW); pg.fill("#auth-form [name=confirm]", PW)
+                        pg.fill("#auth-form [name=setup_token]", (DATA / "setup-token").read_text().strip()); pg.click("#auth-submit"); wait(pg, 3)
+                    ctx.storage_state(path=str(state)); ctx.close()
+                ctx = new_context(browser, video_dir=vids / name, state=None if fresh else state)
+                page = ctx.new_page()
+                t0 = time.time()
+                READY.clear()
+                try:
+                    fn(page)
+                except Exception as e:              # não converte uma gravação incompleta
+                    page.screenshot(path=str(WORK / f"failed-{name}.png"))
+                    print(f"{name}: FALHOU ({type(e).__name__}: {str(e).splitlines()[0]})")
+                    ctx.close()
+                    continue
+                video = page.video
+                ctx.close()
+                gif, mp4 = convert(Path(video.path()), name, max(0.0, READY.get("t", t0) - t0 - 0.3))
+                if fresh:                           # a conta criada no fluxo passa a ser a de teste dos seguintes
+                    state.unlink(missing_ok=True)
+                    srv.terminate(); srv.wait(); srv = None
+                    shutil.rmtree(DATA, ignore_errors=True)
+                print(f"{name}: {gif.stat().st_size / 1e6:.1f} MB gif, {mp4.stat().st_size / 1e6:.1f} MB mp4")
+        finally:
+            browser.close()
+            if srv:
+                srv.terminate()
+
+
+if __name__ == "__main__":
+    record([a for a in sys.argv[1:] if a in FLOWS] or list(FLOWS))

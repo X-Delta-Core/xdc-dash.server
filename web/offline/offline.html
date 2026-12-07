@@ -67,6 +67,12 @@ h1 { font-size: clamp(36px, 6.6vw, 58px); line-height: 1.04; letter-spacing: -.0
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .credit.fade { transform: translate(-50%, 10px); animation-name: rise-x; }
 @keyframes rise-x { to { opacity: 1; transform: translate(-50%, 0); } }
+/* assinatura discreta no canto inferior direito, sem cápsula */
+.credit { left: auto; right: max(16px, env(safe-area-inset-right)); transform: none; padding: 0; background: none; border: 0;
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
+.credit.fade { transform: translateY(10px); animation-name: rise; }
+.credit .xdc-sign { color: var(--ink); --xdc-size: 8px; opacity: .6; transition: opacity .3s ease; }
+.credit .xdc-sign:hover, .credit .xdc-sign:focus-within { opacity: 1; }
 .credit a { color: var(--ink); font-weight: 650; text-decoration: none; letter-spacing: .04em; }
 .credit a:hover { color: var(--acc); }
 .credit a:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; border-radius: 4px; }
@@ -99,7 +105,8 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
     </div>
   </div>
 </main>
-<footer class="credit fade d3"><span id="credit-by">Desenvolvido por</span> <a href="https://xdeltacore.com" target="_blank" rel="noopener">X Delta Core</a></footer>
+<footer class="credit fade d3"><xdc-signature class="xdc-sign">Engineering by X Delta Core</xdc-signature></footer>
+<script>__XDC_SIGNATURE_JS__</script>
 <script>
 (function () {
   'use strict';
@@ -138,7 +145,6 @@ body[data-state="back"] .led::after { border-color: #22c55e; }
     $('badge').hidden = false; $('badge-text').textContent = MODE === 'offline' ? t.badge : MODE === 'denied' ? t.deniedBadge : t.soonBadge;
   }
   render();
-  $('credit-by').textContent = t.credit;
   var clock = $('clock');
   function tickClock() { var d = new Date(); clock.textContent = d.toLocaleTimeString(nav, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); clock.dateTime = d.toISOString(); }
   tickClock(); setInterval(tickClock, 1000);

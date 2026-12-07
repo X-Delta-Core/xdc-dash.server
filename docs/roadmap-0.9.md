@@ -1,8 +1,10 @@
-# XDC Control · Roadmap 0.9
+<img src="assets/v1/page-roadmap-pt.svg" width="100%" alt="XDC Keel · Roadmap 0.9 — o que vem a seguir. Trabalho planeado para a série 0.9."/>
+
+# XDC Keel · Roadmap 0.9
 
 Lista de novas funcionalidades e melhorias para a versão 0.9, escrita a partir do código (`server/`, `web/`), do README, do CHANGELOG (0.4 a 0.8.18) e de uma volta só de leitura pelo painel de uma instalação real em 0.8.18.
 
-**Regra desta lista:** o XDC Control é um painel genérico, instalado por qualquer pessoa no seu servidor. Tudo o que aqui está serve qualquer instalação e pode chegar por uma atualização normal do painel **sem mexer nos projetos, bases de dados, domínios ou definições já existentes**. Onde uma mudança tocar em algo já instalado (unidades systemd, Nginx), entra como opção que o utilizador liga, ou como reparação proposta com confirmação.
+**Regra desta lista:** o XDC Keel (antes XDC Control) é um painel genérico, instalado por qualquer pessoa no seu servidor. Tudo o que aqui está serve qualquer instalação e pode chegar por uma atualização normal do painel **sem mexer nos projetos, bases de dados, domínios ou definições já existentes**. Onde uma mudança tocar em algo já instalado (unidades systemd, Nginx), entra como opção que o utilizador liga, ou como reparação proposta com confirmação.
 
 **Legenda**
 
@@ -429,3 +431,5 @@ Feito na 0.9.1:
 - **8.4 Aviso antes de a sessão expirar** com «Continuar sessão» (limite 3× / 72 h).
 
 Fica para a 1.0 (por ordem): 4.3 restaurar uma base a partir do backup automático, 5.1 histórico de backups visível, 6.2 regras de alerta configuráveis por métrica, 8.1 passkeys, 1.5 paleta de comandos com ações, 3.3 atalhos por projeto, 10.1–10.3 canal estável, reparação e documentação com os mesmos números.
+
+<img src="assets/v1/footer-pt.svg" width="100%" alt="XDC Keel, da X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>

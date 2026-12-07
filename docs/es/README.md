@@ -1,10 +1,14 @@
-<p align="right"><a href="../../README.md">🇬🇧 English</a> · <a href="../pt-PT/README.md">🇵🇹 Português</a> · <a href="../pt-BR/README.md">🇧🇷 Português (BR)</a> · <b>🇪🇸 Español</b> · <a href="../fr/README.md">🇫🇷 Français</a> · <a href="../de/README.md">🇩🇪 Deutsch</a></p>
+<p align="right"><a href="../../README.md">English</a> · <a href="../pt-PT/README.md">Português</a> · <a href="../pt-BR/README.md">Português (BR)</a> · <b>Español</b> · <a href="../fr/README.md">Français</a> · <a href="../de/README.md">Deutsch</a></p>
 
-# XDC Control
+<img src="../assets/v1/page-translation-en.svg" width="100%" alt="XDC Keel — panel de administración para servidores Linux, instalado en el propio servidor."/>
+
+# XDC Keel
 
 **Panel de administración para servidores Linux, instalado en la propia máquina.** Observa el servidor en tiempo real, publica sitios y aplicaciones desde GitHub, gestiona dominios y HTTPS, bases de datos, contenedores y cortafuegos, con terminal y archivos en el navegador.
 
-![XDC Control](../screenshots/01-overview.jpg)
+<img src="../assets/v1/flows/overview-monitoring.gif" width="100%" alt="Vista general de XDC Keel con gráficos en vivo (datos de demostración)"/>
+
+> **Nuevo nombre:** XDC Keel es el nuevo nombre de XDC Control. El repositorio, el servicio (`xdc-panel`), las carpetas y los comandos mantienen sus nombres actuales.
 
 > Esta es una guía resumida. La documentación completa y de referencia está en [inglés](../../README.md).
 
@@ -37,7 +41,7 @@ Después abre **http://127.0.0.1:8095** y pega la clave de instalación que mues
 
 ¿Sin IP pública? Usa Tailscale, el **enlace público temporal** de cada proyecto o **Cloudflare Tunnel** en *Dominios y SSL* (token con Zone · DNS · Edit y Account · Cloudflare Tunnel · Edit). Los registros de correo nunca se tocan.
 
-![](../screenshots/13-how-to-access.jpg)
+![Cómo acceder a un proyecto](../screenshots/13-how-to-access.jpg)
 
 ## Actualizar y quitar
 
@@ -49,12 +53,14 @@ curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/s
 
 ## Variables .env, bases de datos y ASP.NET
 
-Cada proyecto tiene la pestaña **Entorno** para el `.env` (se queda solo en el servidor, permisos 600; los valores nunca vuelven al navegador), creación de una base MariaDB o PostgreSQL con cuenta propia e importación de `.sql`/`.sql.gz`. Los proyectos ASP.NET se publican con `dotnet publish`. Detalles en el [README en inglés](../../README.md#project-configuration-databases-and-aspnet).
+Cada proyecto tiene la pestaña **Entorno** para el `.env` (se queda solo en el servidor, permisos 600; los valores nunca vuelven al navegador), creación de una base MariaDB o PostgreSQL con cuenta propia e importación de `.sql`/`.sql.gz`. Los proyectos ASP.NET se publican con `dotnet publish`. Detalles en el [README en inglés](../guide.md#project-configuration-databases-and-aspnet).
 
-En la tarjeta del dominio, **Gestionar en Cloudflare** reúne token, seguridad, caché, DNS, bloqueos, estadísticas y acceso por correo. Los permisos del token están en el [README en inglés](../../README.md#managing-cloudflare-from-the-panel).
+En la tarjeta del dominio, **Gestionar en Cloudflare** reúne token, seguridad, caché, DNS, bloqueos, estadísticas y acceso por correo. Los permisos del token están en el [README en inglés](../guide.md#managing-cloudflare-from-the-panel).
 
 ## Licencia
 
 Código público y de uso gratuito bajo la [XDC Source-Available License 1.0](../../LICENSE): no se puede modificar, revender ni redistribuir.
 
 © 2026 X Delta Core
+
+<img src="../assets/v1/footer-en.svg" width="100%" alt="XDC Keel by X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>

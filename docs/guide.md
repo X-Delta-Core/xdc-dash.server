@@ -1,0 +1,232 @@
+<p align="right"><b>English</b> · <a href="pt-PT/GUIA.md">Português</a></p>
+
+<img src="assets/v1/page-guide-en.svg" width="100%" alt="XDC Keel · Guide — the complete guide: every area of the panel, its configuration and its commands."/>
+
+The [README](../README.md) is the short introduction: what XDC Keel is, the recordings, requirements, install, first steps and the security model. This guide is the reference for every area of the panel. The commands, service and folders keep their current names (`xdc-panel`, `/opt/xdc-panel`, `/etc/xdc-panel`).
+
+## Read token (private repositories only)
+
+If you use a private mirror or fork, create a read-only token: GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*, with *Only select repositories* and `Contents: Read-only`. The token is stored **encrypted** on the server, is only used for panel updates and never appears in the interface.
+
+## Useful commands
+
+| Situation | Command |
+|---|---|
+| **Install or update** (data, sites and settings stay intact) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
+| Pin a commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
+| Skip system optimisations | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
+| Another port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (first install only; afterwards edit `/etc/xdc-panel/panel.env`) |
+| Show the setup key (before creating the administrator) | `sudo cat /var/lib/xdc-panel/setup-token` |
+| Panel status | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
+| Remove the panel (keeps data and sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
+| **Remove everything** (server returns to its previous state) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
+
+`…/install.sh` is the full address from the first command. With the panel already installed you can also use the local file: `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall --purge`.
+
+`--purge` deletes the panel, its data, the sites and APIs it published (services, Nginx vhosts, `xdc-*` containers), the `xdc-*` and `xdcadmin` accounts, and the cron, sudo, SSH, Fail2ban and kernel settings it wrote. Packages (Nginx, Docker, PHP, Node…) and the firewall stay; to reset the firewall: `sudo ufw reset`.
+
+## Reach your server from anywhere
+
+A server at home or in an office usually has **no public IP** (it is behind a router or CGNAT), or you only reach it through Tailscale. A link like `http://192.168.1.20:8100` then works only on that network. XDC Keel shows every address of each project and who can open it, and gives you three ways out:
+
+| Way | What you need | Address | Good for |
+|---|---|---|---|
+| **Tailscale** | Tailscale on the server and on your device | `http://100.x.y.z:8100` | Private access for you and your team |
+| **Temporary public link** | Nothing: no account, no domain, no open ports | `https://random-words.trycloudflare.com` | Showing a project right now; the address changes after a restart |
+| **Cloudflare Tunnel** | A domain on Cloudflare | `https://shop.yourdomain.com` | Production: fixed addresses, HTTPS, any new subdomain online at once |
+
+![How to access a project](screenshots/13-how-to-access.jpg)
+
+### Cloudflare Tunnel in four steps
+
+1. In Cloudflare create an API token for your zone with **Zone · DNS · Edit**, **Zone · Zone · Read** and **Account · Cloudflare Tunnel · Edit**.
+2. In the panel: **Domains and SSL → Connect main domain → Cloudflare** and paste the token (stored encrypted on the server). Already connected? Use **Update token**.
+3. On the domain card press **Turn on tunnel**. The panel installs `cloudflared`, creates the tunnel, adds a proxied `*.yourdomain.com` CNAME and rewrites the Nginx hosts. Existing subdomains start working.
+4. To serve the **main domain and `www`** too, deploy that site here first, then press **Include main domain**. The panel lists the records it will replace before doing anything.
+
+Email records (MX, SPF) are never touched. Turning the tunnel off puts the replaced records back. HTTPS is handled by Cloudflare, so no certificate is issued on the server. Prefer to create the tunnel yourself in Cloudflare Zero Trust? Use **Paste tunnel token** and point `*.yourdomain.com` to `http://localhost:80`.
+
+> A private address (`192.168.x.x`, `10.x.x.x`, or a Tailscale `100.64.0.0/10` address) can never be used in public DNS: Cloudflare refuses it behind the proxy, and without the proxy nobody outside your network can open it.
+
+![Domains and Cloudflare Tunnel](screenshots/14-domains-tunnel.jpg)
+
+### Managing Cloudflare from the panel
+
+On the domain card, **Manage on Cloudflare** opens:
+
+| Tab | What you do there |
+|---|---|
+| **Overview** | A protection score, each weak point with a **Fix** button, and one-click profiles (recommended, everyday, under attack, developing) |
+| **Security** | HTTPS, TLS and performance settings, each explained and marked when it differs from the recommended value |
+| **Protection** | Firewall rules (block probes, protect an area, allow only some countries), a rate limit, IP and country blocks, and the latest security events with a **Block** button |
+| **Cache** | Purge, automatic purge after every deploy, and cache rules |
+| **DNS** | Create, edit and delete records |
+| **Certificates** | Edge certificates, DNSSEC and HSTS |
+| **Statistics** | 24 hours, 7 or 30 days: requests, visitors, traffic, threats, countries and response codes |
+| **Domain** | Zone status, name servers, tunnel health, registration expiry and a malicious content scan |
+| **Email login** | Cloudflare Access on private addresses |
+| **Token** | What the stored token can do and what is missing |
+
+**Domains and SSL → Create token** opens Cloudflare with the name and most permissions already selected, and lists what to add by hand. Account permissions go in a separate policy (**Add new policy → Account**).
+
+| Scope | Permission | Used for | Needed |
+|---|---|---|---|
+| Zone | Zone · Read | Finding the domain | Yes |
+| Zone | DNS · Edit | Subdomains, records, DNSSEC | Yes |
+| Account | Cloudflare Tunnel · Edit | Going online without a public IP | Yes |
+| Zone | Zone Settings · Edit | HTTPS, TLS, performance, HSTS | Optional |
+| Zone | Cache Purge · Purge | Purging the cache after a deploy | Optional |
+| Zone | Cache Rules · Edit | Cache rules | Optional |
+| Zone | Firewall Services · Edit | Blocking IPs and countries | Optional |
+| Zone | Zone WAF · Edit | Firewall rules and rate limit | Optional |
+| Zone | Analytics · Read | Statistics and security events | Optional |
+| Zone | SSL and Certificates · Edit | Certificates | Optional |
+| Account | Access: Apps and Policies · Edit | Email login on private areas | Optional |
+| Account | Registrar: Domains · Read | Domain expiry | Optional |
+| Account | URL Scanner · Edit | Scanning an address | Optional |
+
+Give the token nothing else: avoid Registrar **Admin** and Zone **Edit**, which can transfer or delete your domain. Limit it to your account and zone, give it an expiry date (the panel warns 15 days before) and paste it only in the panel. Limits of the free Cloudflare plan apply (for example 5 firewall rules and 1 rate limit).
+
+## What it does
+
+| Area | Features |
+|---|---|
+| **Overview** | CPU, memory, disk, network and load in smooth animated charts, alerts and recent activity. |
+| **Server** | Summary, CPU, memory, storage, network, processes, temperature, hardware and performance **Tuning**. Plus **Maintenance**, **Scheduled tasks**, **SSH access** and **Uptime**. Restart or shut down the server. |
+| **Sites and apps** | Static, Node.js, PHP, Python, Docker Compose and **full applications** (frontend + ASP.NET, Node or Python) from GitHub (or uploaded files). Shows what already runs on the server and can link an existing Docker Compose application to Git. Detects the stack (including Dockerfile-only repositories, monorepo subfolders, SPA routing and the Node version the project asks for), opens the firewall port when you ask, installs what is missing (Node.js, Nginx, PHP, Docker), releases with rollback, automatic deploys, environment variables, logs. Reach them by domain, subdomain or IP + port. |
+| **Protected APIs** | Gateway with keys, scopes, rate limits and per-user isolation. |
+| **Databases** | PostgreSQL and MariaDB (on the host or in Docker): a page per database with tables, editable data, structure, table designer, SQL console, users, and scheduled backups with retention, off-site copy and restore. |
+| **Containers and services** | Docker, Compose stacks, a **catalog of 16 ready-to-install containers**, deletion and cleanup; systemd services, catalog and system updates. |
+| **Domains and SSL** | Main domain (Cloudflare or wildcard), **Cloudflare Tunnel** for servers without a public IP, temporary public links, subdomains in one step, Let's Encrypt and wildcard. Shows and routes the domains of proxies already installed (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
+| **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
+| **Console** | A real terminal and an SFTP-style file browser. |
+| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
+
+### Interface
+
+Design inspired by Apple's guidelines (liquid glass on navigation, easy-to-read content). The sidebar collapses to icons, expands on hover or keyboard focus and can be pinned.
+
+### Languages
+
+The interface comes in **English (default), Portuguese (Portugal and Brazil), Spanish, French and German**. The installer asks for the language and each person can change it on the sign-in screen or in **Settings → General**; the choice stays in the browser, where the translation happens. English and Portuguese cover the whole panel; in the other languages, whatever is missing shows in English.
+
+### Live charts
+
+Curves are smooth, with gradient, grid and axes. When a new sample arrives the curve **slides** left and the tip grows, like a real-time monitor, without reloading or flicker.
+
+### Performance and security tuning
+
+Ready-made profiles (Balanced, Sites and APIs, Databases, Maximum security), search, filters and **values editable with a slider**. Each setting shows the current and recommended value, applies without a reboot and can be reverted individually.
+
+### Firewall with recommended setup
+
+A grade from A to D, the state of each layer (firewall, policy, SSH, panel, Fail2ban, ports and kernel) and recommendations by category. SSH is always guaranteed before blocking is enabled, and the panel refuses rules that would lock you out.
+
+### Console: terminal and SFTP
+
+A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and paste on right-click**. It asks for your password, opens as root or another user, is audited and closes by itself after 20 minutes without keystrokes. The **Files** tab browses every folder, creates folders, uploads, downloads, renames and deletes.
+
+### Maintenance, scheduled tasks, SSH access and uptime
+
+- **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images.
+- **Scheduled tasks:** cron with plain-language schedules and a log of every run.
+- **SSH access:** key-only users and turning off password login with anti-lockout safeguards.
+- **Uptime:** site and port monitor with email or Telegram alerts.
+
+### Panel access security
+
+In **Settings → Security** you choose how the panel is reached: **SSH tunnel only** (maximum security, port 8095 does not answer the network) or **Direct access**. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
+
+### Guided tour
+
+The compass button opens a **complete tour**: the whole panel, every page and sub-page, and every dialog (wizards, forms, firewall, console, operation log), with an animated highlight and an explanation of each button, icon and colour. Inside any dialog a **?** button explains what you are looking at.
+
+## Project configuration, databases and ASP.NET
+
+**Variables (.env).** Every project has an **Environment** tab: add a variable, paste or upload a `.env`, generate a secret on the server, delete or replace. You can also fill it in the creation wizard, before the first deploy. The file stays on the server (`shared/.env`, mode 600, owned by the project's isolated user) and values are never sent back to the browser. Builds only receive public frontend prefixes (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`); anything with those prefixes is visible to visitors. `PORT`, `HOST`, `NODE_ENV` and `ASPNETCORE_URLS` are set by the panel.
+
+**Database.** In the same tab, **Create database** sets up MariaDB or PostgreSQL with a dedicated account and writes `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` and `ConnectionStrings__Default`. Use a prefix (`TIM_`) for a second database. **Import .sql** accepts a `.sql` or `.sql.gz` export, or a SQL file from the repository.
+
+**ASP.NET.** A repository with a `.csproj` is published with `dotnet publish` and runs as a service behind Nginx, alone or next to a frontend (`frontend/` + `backend/`). The application listens on `ASPNETCORE_URLS`, reads secrets from the environment (`ConnectionStrings__Default`) and the SDK version the project targets is installed when missing.
+
+**Projects on the same server.** **Link to another project** writes another project's address into `.env`: use the public address for anything the browser runs, and the internal `http://127.0.0.1:port` one only for requests made server-side. **Test links** checks every address and database from the server. **Server → Maintenance → Check ASP.NET** builds and runs a trial app to prove the server is ready.
+
+**Moving a live domain here.** 1. Create the project and fill in its `.env`. 2. Create the database and import the data. 3. Deploy and check it. 4. Turn on the Cloudflare Tunnel, then **Domains and SSL → Records outside the tunnel → Move to this server** for that name (**Include main domain** for the main site). The previous record is saved and can be restored. No public IP and no open ports are needed: visitors reach the server only through Cloudflare.
+
+## Backups
+
+In **Settings → Backups** you connect one or more destinations, all from the panel:
+
+- **Cloud:** for **Google Drive, Dropbox, OneDrive and Box** you sign in on the provider's official page and pick the folder. **MEGA, Amazon S3 and compatibles, Backblaze B2, Nextcloud/WebDAV** and any rclone service are there too.
+- **Another disk:** the panel lists the server's disks, mounts the one you choose (again on every boot) and lets you pick the folder. It never formats disks.
+- **Another server:** over **SFTP**.
+
+Choose what goes in (databases, volumes, sites, panel data and folders), the schedule and retention, or back up on the spot. Only changes are sent, compressed and encrypted (restic). **Export the backup key and keep it off the server:** without it nothing can be restored. The panel has no access to `/home` or `/root`.
+
+## Domains, proxies and firewall
+
+**Domains and SSL → On this server** lists the domains the server already serves through Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy or a Cloudflare tunnel, with the target, the folder on the server, the certificate and the DNS state. **Route a domain** connects a domain to a container, a port, a folder or another address, through the system Nginx or Nginx Proxy Manager (with its account connected; the password is stored encrypted). Apache, Caddy and tunnels created outside the panel are read-only.
+
+In **Network and firewall → Firewall**, “Who can reach each service” shows every port in use and lets you open it to anyone, to the local network, to your address only, or close it. SSH and your own way into the panel are never cut. Ports published by Docker bypass the firewall and are flagged.
+
+## Fitting your server
+
+**Server → Hardware** shows what the panel recognised (distribution, virtual or physical machine, Docker, proxy, firewall, sensors, monitor) and what is missing. On Intel Macs with the T2 chip (such as the 2018 Mac mini) you need to allow external boot and relax Secure Boot from macOS Recovery; Wi-Fi, Bluetooth, sound and fans may need the [t2linux](https://t2linux.org) project. The installer blocks sleep on computers without a battery.
+
+If the server has no public IPv4 on a network card (behind a router), the panel finds it with a request to `https://1.1.1.1/cdn-cgi/trace` to check DNS. Set `XDC_NO_PUBLIC_LOOKUP=1` or `XDC_PUBLIC_IPS` to avoid it.
+
+## Status screen on the server's monitor
+
+With a monitor plugged straight into the server, a full-screen graphical page appears on every boot, with no sign-in, in the same look as the panel: **the logo and name you set in the panel**, clock, CPU, memory, disk and network with graphs, system health, disks, processes, sites and monitors, services, warnings, backups and how to reach the panel. It is a static, read-only page that refreshes every 2 seconds and scales to any resolution (1366×768 to 4K). It runs in a kiosk-mode Chromium (the `cage` compositor), both installed by the installer; if the distribution has no Chromium it falls back to the text console. The page is served on `127.0.0.1:8096` only, never on the network. Without a desktop it takes tty1 (`Alt+F2` opens a login prompt); with a desktop it uses tty11 (`Ctrl+Alt+F1` or `F2` returns to the desktop). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` or `status`; `enable window` opens a window after sign-in instead; `enable text` forces the text console; install without it using `XDC_SCREEN=0`. `sudo xdc-screen fit` fits the connected monitor (it runs by itself when you plug in or swap a monitor). Options in `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` and `XDC_KIOSK_FLAGS`.
+
+## Panel backups
+
+In **Settings → Panel backups** you create, download and restore copies of the panel database (accounts, settings, projects, domains), the encryption key and, optionally, the sites' shared files. They can be password-protected (encrypted). A copy is made automatically before every panel update and the 8 most recent are kept.
+
+## Panel updates
+
+The panel checks the public repository in the background: every 5 minutes without an account, every 30 seconds with a linked GitHub account (it uses ETag to save the GitHub rate limit). When there are new commits, **Panel update available** appears with the list of changes. When you accept:
+
+1. it downloads the exact commit and **refuses it if the author's signatures are missing**, touching nothing that is running;
+2. it copies the panel data and backs up the code;
+3. it replaces only `server/`, `web/`, `scripts/` and the licence and documentation files;
+4. it installs new dependencies, tests startup, restarts, and **if anything fails it restores the backup by itself**.
+
+**Data, sites, domains, databases and settings are never touched.** In *Settings → Panel updates* you can pick the channel (branch), require commits with a GitHub-verified signature, roll back to a previous version with one click or, on the server, run the install command again, which does the same.
+
+During the 0.x phase the panel follows the `main` branch: each accepted commit is a new version (the number shows in the footer and in *Settings → Panel updates*). Updating from the panel does not change the systemd unit or `panel.env`; if a version changes them, the [CHANGELOG](../CHANGELOG.md) says so and you only need to run the install command again.
+
+## Configuration
+
+File `/etc/xdc-panel/panel.env` (then: `sudo systemctl restart xdc-panel`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `XDC_PORT` | `8095` | Panel port. |
+| `XDC_BIND` | `0.0.0.0` | Listen address. Real access is controlled in Settings → Security (SSH tunnel only by default). |
+| `XDC_ORIGIN` / `XDC_SECURE_COOKIE` | — / `0` | To publish behind HTTPS (`scripts/nginx-panel.conf.example`). |
+| `XDC_DATA` | `/var/lib/xdc-panel` | Panel data (0700). |
+| `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Managed folders. |
+| `XDC_PUBLIC_IPS` | detected | Public IP, if behind NAT. |
+| `XDC_TRUSTED_PROXY` | — | `cloudflare` when the panel sits behind a Cloudflare Tunnel on this machine: uses `CF-Connecting-IP` as the visitor's address (only for requests that come from this machine). |
+| `XDC_CF_ACCESS_TEAM` / `XDC_CF_ACCESS_AUD` / `XDC_CF_ACCESS_USERS` | — | Sign in through **Cloudflare Access**: the panel verifies Cloudflare's signed token (signature, issuer, application and expiry) and opens the session of the panel user mapped to the e-mail (`email=user,*=user`). Off unless all three are set. |
+| `XDC_ORIGIN` | — | May list several origins separated by commas (for example the public address and `http://127.0.0.1:8095`). |
+| `XDC_SCREEN_SERVICES` | default list | Services on the monitor screen, grouped: `E-mail=postfix+dovecot,Tunnel=cloudflared`. Failed units always show. |
+| `XDC_SCREEN_DISK_LABELS` / `XDC_SCREEN_MAX_SITES` | — / 30 | Display names for mount points (`/srv/nas=NAS`) and how many domains the screen checks. |
+| `XDC_SCREEN_BACKUPS` / `XDC_SCREEN_TRAFFIC` | — | JSON files written by your own scripts: backups made outside the panel, and visits, security events, mail queue and disk health. With `XDC_SCREEN_TRAFFIC` the monitor gets a third page (visits, sensors, storage). |
+
+## Security
+
+- By default it only answers over an **SSH tunnel**; direct access is optional and requires your password.
+- HttpOnly cookie, CSRF, rate-limited attempts, 2FA and roles (admin, operator, read-only). Console, server files and restart are admin-only.
+- Commands are always argument lists (never a shell) and operations go through an audited queue. In *Settings → Audit log* you can export the full record (CSV) to keep off the server.
+- Per-version list of changes in [CHANGELOG.md](../CHANGELOG.md).
+- Sites and APIs run as isolated system users; builds never run as root.
+- Tokens, SMTP passwords and 2FA secrets are encrypted at rest; the key lives outside the database.
+- Operation errors are explained with the real cause and what to do.
+
+<br/>
+
+<img src="assets/v1/footer-en.svg" width="100%" alt="XDC Keel by X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>
+
+<p align="center"><sub><a href="../README.md">Back to the README</a> · © 2026 X Delta Core</sub></p>

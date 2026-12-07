@@ -1,8 +1,10 @@
-<p align="right"><a href="../../CHANGELOG.md">🇬🇧 English</a> · <b>🇵🇹 Português</b></p>
+<p align="right"><a href="../../CHANGELOG.md">English</a> · <b>Português</b></p>
+
+<img src="../assets/v1/page-changelog-pt.svg" width="100%" alt="XDC Keel · Changelog — o que mudou, versão a versão. A mais recente primeiro."/>
 
 # Alterações
 
-O XDC Control está em fase **0.x** (pré-1.0): já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. O número segue [SemVer](https://semver.org/lang/pt-BR/): `0.MINOR.PATCH`. Sobe o MINOR quando há funcionalidades novas ou mudanças que merecem atenção, o PATCH nas correções. A versão **1.0** chega quando o instalador e as atualizações estiverem validados em várias distribuições.
+O XDC Keel (antes XDC Control) está em fase **0.x** (pré-1.0): já funciona e é usado, mas ainda evolui depressa e pode mudar entre versões. O número segue [SemVer](https://semver.org/lang/pt-BR/): `0.MINOR.PATCH`. Sobe o MINOR quando há funcionalidades novas ou mudanças que merecem atenção, o PATCH nas correções. A versão **1.0** chega quando o instalador e as atualizações estiverem validados em várias distribuições.
 
 A versão instalada vê-se no rodapé do painel e em *Definições → Atualizações do painel*. O mais recente está primeiro.
 
@@ -463,3 +465,5 @@ Primeira versão do painel.
 - **Domínios e SSL:** domínio principal, subdomínios, Cloudflare e Let's Encrypt.
 - **Atualizações do painel** a partir do repositório, com cópia de segurança, teste de arranque e reversão automática.
 - Instalador `install.sh` idempotente (serviço systemd, ambiente Python, dados em `/var/lib/xdc-panel`), interface em português sem build, cookie HttpOnly, CSRF, tentativas limitadas e fila de operações auditada.
+
+<img src="../assets/v1/footer-pt.svg" width="100%" alt="XDC Keel, da X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>

@@ -1,8 +1,10 @@
-<p align="right"><b>🇬🇧 English</b> · <a href="docs/pt-PT/CHANGELOG.md">🇵🇹 Português</a></p>
+<p align="right"><b>English</b> · <a href="docs/pt-PT/CHANGELOG.md">Português</a></p>
+
+<img src="docs/assets/v1/page-changelog-en.svg" width="100%" alt="XDC Keel · Changelog — what changed, version by version. Latest first."/>
 
 # Changelog
 
-XDC Control is in the **0.x** phase (pre-1.0): it works and is in use, but it is still evolving quickly and may change between versions. Numbers follow [SemVer](https://semver.org/): `0.MINOR.PATCH`. MINOR goes up for new features or changes worth your attention, PATCH for fixes. **1.0** arrives once the installer and updates are validated on several distributions.
+XDC Keel (formerly XDC Control) is in the **0.x** phase (pre-1.0): it works and is in use, but it is still evolving quickly and may change between versions. Numbers follow [SemVer](https://semver.org/): `0.MINOR.PATCH`. MINOR goes up for new features or changes worth your attention, PATCH for fixes. **1.0** arrives once the installer and updates are validated on several distributions.
 
 The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
 
@@ -463,3 +465,5 @@ First version of the panel.
 - **Domains and SSL:** main domain, subdomains, Cloudflare and Let's Encrypt.
 - **Panel updates** from the repository, with backup, startup test and automatic rollback.
 - Idempotent `install.sh` installer (systemd service, Python environment, data in `/var/lib/xdc-panel`), build-free interface, HttpOnly cookie, CSRF, rate-limited attempts and an audited operation queue.
+
+<img src="docs/assets/v1/footer-en.svg" width="100%" alt="XDC Keel by X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>
