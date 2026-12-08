@@ -368,7 +368,11 @@ async def security(request: Request, call_next):
         peer = proxied
     # o túnel temporário que a aplicação Vigil abriu (com prazo) também conta como acesso autorizado
     vigil_tunnel = vigil.tunnel_host_allowed(request.headers.get('host', ''))
-    if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/') and not vigil_tunnel \
+    # o endereço da aplicação (vigil-<servidor>.<domínio>): só as rotas assinadas da Vigil, nunca o login nem o resto do painel
+    vigil_address = vigil.address_allowed(request.headers.get('host', ''), path)
+    if vigil.address_host() and request.headers.get('host', '').split(':')[0].lower() == vigil.address_host() and not vigil_address:
+        return JSONResponse({'detail': 'Não encontrado.'}, status_code=404)
+    if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/') and not vigil_tunnel and not vigil_address \
             and not (await asyncio.to_thread(cfaccess.username_for, request.headers, request.cookies))[0]:   # login Cloudflare Access válido também serve
         if path.startswith('/api/'):
             return JSONResponse({'detail': TUNNEL_HELP, 'tunnel_required': True}, status_code=403)

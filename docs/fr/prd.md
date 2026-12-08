@@ -134,6 +134,7 @@ Reste pour la 1.0, dans l'ordre : restaurer une base de données depuis la sauve
 | V8 | Les échecs sont audités et limités en débit par adresse |
 | V9 | Avant l'appairage, le panneau propose l'app elle-même : un QR code pour l'APK Android et les téléchargements pour Windows et macOS, directement depuis la dernière version de Vigil publiée sur GitHub ; l'iPhone viendra dans une phase ultérieure |
 | V10 | Keel indique à Vigil de quel type de machine il s'agit, détecté localement et corrigeable par l'administrateur |
+| V11 | L'administrateur ne saisit jamais d'adresse : Keel place dans le code une adresse que l'appareil peut joindre. Un panneau joignable uniquement par un tunnel SSH reçoit une adresse pour l'app sur son Cloudflare Tunnel, qui ne transporte que les routes signées de l'app ; la connexion et le reste du panneau y restent fermés |
 
 Le déroulement du protocole est illustré dans [Architecture → Appairage avec Vigil](architecture.md#appairage-avec-vigil).
 

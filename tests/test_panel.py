@@ -203,8 +203,10 @@ class PanelTests(unittest.TestCase):
                 deploy.switch(base / 'current', a)
                 deploy.switch(base / 'current', b)
             except OSError as exc:
-                if os.name == 'nt' and getattr(exc, 'winerror', None) == 1314:
-                    self.skipTest('O Windows requer permissão de symlink; executar também em Linux.')
+                # 1314: sem permissão de symlink. 5: com o Modo de Programador o symlink cria-se, mas o Windows não troca
+                # um symlink de pasta por outro de forma atómica (o painel corre em Linux, onde a troca é atómica).
+                if os.name == 'nt' and getattr(exc, 'winerror', None) in (1314, 5):
+                    self.skipTest('A troca atómica de symlinks só existe em Linux; o CI corre este teste em Linux.')
                 raise
             self.assertEqual((base / 'current').resolve(), b.resolve())
 

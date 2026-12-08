@@ -134,6 +134,7 @@ Für 1.0 bleibt, in dieser Reihenfolge: eine Datenbank aus dem automatischen Bac
 | V8 | Fehlschläge werden auditiert und pro Adresse begrenzt |
 | V9 | Vor der Kopplung bietet das Panel die App selbst an: einen QR-Code für die Android-APK und die Downloads für Windows und macOS, direkt aus dem neuesten Vigil-Release auf GitHub; das iPhone folgt in einer späteren Phase |
 | V10 | Keel teilt Vigil mit, welche Art von Maschine der Server ist, lokal erkannt und vom Administrator korrigierbar |
+| V11 | Der Administrator gibt nie eine Adresse ein: Keel legt eine, die das Gerät erreichen kann, in den Code. Ein Panel, das nur über einen SSH-Tunnel erreichbar ist, erhält auf seinem Cloudflare Tunnel eine App-Adresse, die nur die signierten Routen der App trägt; die Anmeldung und der Rest des Panels bleiben dort geschlossen |
 
 Wie das Protokoll abläuft, ist in [Architektur → Kopplung mit Vigil](architecture.md#kopplung-mit-vigil) gezeichnet.
 

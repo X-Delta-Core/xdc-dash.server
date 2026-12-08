@@ -134,6 +134,7 @@ Queda para la 1.0, por orden: restaurar una base de datos desde la copia automá
 | V8 | Los fallos se auditan y se limitan por dirección |
 | V9 | Antes del emparejamiento, el panel ofrece la propia app: un código QR para el APK de Android y las descargas para Windows y macOS, directamente desde la última versión de Vigil en GitHub; el iPhone llega en una fase posterior |
 | V10 | Keel le dice a Vigil qué tipo de máquina es el servidor, detectado localmente y corregible por el administrador |
+| V11 | El administrador nunca escribe una dirección: Keel pone en el código una a la que el dispositivo pueda llegar. Un panel al que solo se llega por un túnel SSH recibe una dirección para la app en su Cloudflare Tunnel que solo lleva las rutas firmadas de la app; el inicio de sesión y el resto del panel siguen cerrados en ella |
 
 Cómo funciona el protocolo está dibujado en [Arquitectura → Emparejamiento con Vigil](architecture.md#emparejamiento-con-vigil).
 

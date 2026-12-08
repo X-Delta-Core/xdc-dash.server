@@ -58,13 +58,13 @@ class Device:
         self.assertion = f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
         return r, body
 
-    def signed(self, method, path, body=None, who=None, stamp=None, nonce=None, key=None):
+    def signed(self, method, path, body=None, who=None, stamp=None, nonce=None, key=None, extra=None):
         data = json.dumps(body).encode() if body is not None else b''
         stamp = str(int(stamp if stamp is not None else time.time()))
         nonce = nonce or vigil.b64e(secrets.token_bytes(16))
         message = f'XDC-VIGIL-REQ-v1\n{method}\n{path}\n{stamp}\n{nonce}\n{hashlib.sha256(data).hexdigest()}'.encode()
         headers = {'x-vigil-device': who or self.id or self.public, 'x-vigil-time': stamp, 'x-vigil-nonce': nonce,
-                   'x-vigil-signature': vigil.b64e((key or self.key).sign(message)), 'content-type': 'application/json'}
+                   'x-vigil-signature': vigil.b64e((key or self.key).sign(message)), 'content-type': 'application/json', **(extra or {})}
         return self.client.request(method, path, content=data, headers=headers)
 
 
@@ -79,7 +79,8 @@ class VigilTests(unittest.TestCase):
         for table in ('vigil_offers', 'vigil_requests', 'vigil_devices', 'vigil_nonces', 'vigil_links'):
             store.execute(f'DELETE FROM {table}')
         vigil._attempts.clear()
-        store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%' OR key IN ('vigil:sessions', 'vigil:hardware')")
+        store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%' OR key IN ('vigil:sessions', 'vigil:hardware', 'vigil:address')")
+        vigil._address_cache['at'] = 0
         # A conta de teste passa a ter segundo passo: o emparelhamento exige-o (código de teste: OTP).
         real_admin = vigil._admin
         for p in (patch.object(vigil, '_admin', lambda request: {**real_admin(request), 'totp_enabled': 1}),
@@ -156,6 +157,45 @@ class VigilTests(unittest.TestCase):
         self.assertEqual(mac.signed('GET', '/api/vigil/v1/summary').status_code, 200)
         other = Device(self.client, 'windows')                                                 # e não autoriza outros computadores
         self.assertEqual(mac.signed('POST', '/api/vigil/v1/devices', {'device_key': other.public, 'name': 'PC', 'platform': 'windows'}).status_code, 403)
+
+    def test_app_address_reaches_only_the_signed_vigil_routes(self):
+        from server import app as module, nginx, tunnel
+        written = {}
+        with patch.object(vigil, 'tunnel_zones', lambda: ['example.com']), patch.object(tunnel, 'covers', lambda host: host.endswith('.example.com')), \
+                patch.object(vigil, 'address_slug', lambda: 'srv01'), patch.object(nginx, 'write', lambda name, text: written.update({name: text})):
+            r = self.client.post('/api/vigil/address', headers=self.headers, json={'zone': 'example.com'})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json()['url'], 'https://vigil-srv01.example.com')
+            self.assertEqual(self.client.post('/api/vigil/address', headers=self.headers, json={'zone': 'other.org'}).status_code, 400)
+        conf = written[vigil.ADDRESS_NGINX]
+        self.assertIn('location / { return 404; }', conf)                                       # o Nginx só deixa passar a Vigil
+        self.assertIn('pair/claim|pair/status|v1/', conf)
+        vigil._address_cache['at'] = 0
+        host = {'host': 'vigil-srv01.example.com', 'x-forwarded-for': '203.0.113.9'}
+        d = self.pair()
+        with patch.object(module, 'tunnel_only', lambda: True):
+            # por esse nome, a API assinada entra mesmo com o painel «só por túnel SSH»…
+            self.assertEqual(d.signed('GET', '/api/vigil/v1/summary', extra=host).status_code, 200)
+            message_ok = self.client.get('/api/vigil/v1/summary', headers=host)
+            self.assertEqual(message_ok.status_code, 401)                                      # sem assinatura: não autenticado, mas chegou
+            # …e tudo o resto dá 404, com ou sem sessão
+            self.assertEqual(self.client.get('/api/auth/status', headers=host).status_code, 404)
+            self.assertEqual(self.client.post('/api/auth/login', headers=host, json={'username': 'a', 'password': 'b'}).status_code, 404)
+            self.assertEqual(self.client.get('/api/vigil/devices', headers=host).status_code, 404)
+            self.assertEqual(self.client.get('/', headers=host).status_code, 404)
+            # por outro nome, de fora, continua fechado
+            self.assertEqual(self.client.get('/api/vigil/v1/summary', headers={'x-forwarded-for': '203.0.113.9'}).status_code, 403)
+        # sem XDC_ORIGIN, o código QR aponta para o endereço da aplicação
+        with patch.dict('os.environ', {'XDC_ORIGIN': ''}):
+            o = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP}).json()
+        self.assertEqual(o['url'], 'https://vigil-srv01.example.com')
+        reach = self.client.get('/api/vigil/devices').json()['reach']
+        self.assertEqual(reach['address']['host'], 'vigil-srv01.example.com')
+        with patch.object(nginx, 'remove', lambda name: written.pop(name, None)):
+            self.assertEqual(self.client.delete('/api/vigil/address', headers=self.headers).status_code, 200)
+        self.assertNotIn(vigil.ADDRESS_NGINX, written)
+        vigil._address_cache['at'] = 0
+        self.assertFalse(vigil.address_allowed('vigil-srv01.example.com', '/api/vigil/v1/summary'))
 
     def test_app_downloads_come_from_the_latest_release(self):
         class Reply:

@@ -145,6 +145,10 @@ function hydrate(root = document) {
 /* Código de verificação (2FA): seis cartões, um por dígito. Escrever passa ao seguinte, apagar volta ao anterior, colar um
    código preenche tudo e o sexto dígito envia o formulário sozinho. O campo original fica no formulário (é ele que vai no
    pedido e que a validação vê); quando aceita códigos de recuperação (mais de 6 caracteres) há uma ligação para os usar. */
+// Rede de segurança: num painel de página única um envio nativo de formulário recarrega a página e põe os campos (palavras-passe
+// incluídas) no endereço. O window ouve depois de todos os outros: se ninguém tratou o envio, cancela-o.
+window.addEventListener('submit', e => { if (!e.defaultPrevented) e.preventDefault(); });
+
 const Otp = {
   enhance(root = document) {
     if (!root.querySelectorAll) return;
@@ -661,7 +665,7 @@ const UI = (() => {
     const total = steps.length + (hasReview ? 1 : 0);
     let current = 0;
     const stepsBar = total > 1 ? `<div class="steps">${[...steps.map(s => s.title), ...(hasReview ? ['Revisão'] : [])].map((t, i) => `<div class="step" data-step-ind="${i}">${esc(t)}</div>`).join('')}</div>` : '';
-    const body = `<form novalidate class="ui-form">${stepsBar}${opts.intro || ''}<p class="form-error" role="alert" hidden></p>${steps.map((s, i) => `<div class="form-step" data-step="${i}" ${i ? 'hidden' : ''}>${s.description ? `<p class="muted mb">${s.description}</p>` : ''}<div class="form-grid">${s.fields.map(f => fieldHTML(f, values)).join('')}</div></div>`).join('')}${hasReview ? `<div class="form-step" data-step="${steps.length}" hidden><div class="review"></div></div>` : ''}</form>`;
+    const body = `<form novalidate class="ui-form" method="post" action="about:blank">${stepsBar}${opts.intro || ''}<p class="form-error" role="alert" hidden></p>${steps.map((s, i) => `<div class="form-step" data-step="${i}" ${i ? 'hidden' : ''}>${s.description ? `<p class="muted mb">${s.description}</p>` : ''}<div class="form-grid">${s.fields.map(f => fieldHTML(f, values)).join('')}</div></div>`).join('')}${hasReview ? `<div class="form-step" data-step="${steps.length}" hidden><div class="review"></div></div>` : ''}</form>`;
     const footer = `<span class="left" data-step-label></span><button type="button" class="button" data-back>${total > 1 ? 'Anterior' : 'Cancelar'}</button><button type="button" class="button primary" data-next>${esc(opts.submitLabel || 'Guardar')}</button>`;
     const h = dialog({ ...opts, body, footer, size: opts.size || (steps.length > 1 ? 'lg' : '') });
     const f = $('form', h.el), back = $('[data-back]', h.el), next = $('[data-next]', h.el), err = $('.form-error', h.el);
@@ -705,6 +709,9 @@ const UI = (() => {
       const r = e.target.closest('[data-reveal]'); if (r) { const input = r.previousElementSibling; input.type = input.type === 'password' ? 'text' : 'password'; r.innerHTML = icon(input.type === 'password' ? 'eye' : 'eye-off'); }
     });
     f.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); next.click(); } });
+    // O código de 6 dígitos envia o formulário sozinho (requestSubmit). Sem isto o navegador fazia um GET para a própria página,
+    // com a palavra-passe e o código no endereço, e nada acontecia no painel.
+    f.addEventListener('submit', e => { e.preventDefault(); if (!next.disabled) next.click(); });
     back.onclick = () => current === 0 ? h.close() : go(current - 1);
     next.onclick = async () => {
       err.hidden = true; refresh();

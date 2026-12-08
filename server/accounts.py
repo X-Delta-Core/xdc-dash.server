@@ -28,7 +28,7 @@ ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/
               '/api/localdns', '/api/heartbeat', '/api/ready', '/api/visits/counters', '/api/turn')
 # Áreas que nem sequer se podem ler sem ser administrador (consola e ficheiros do servidor).
 ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots', '/api/audit/export', '/api/dbhub/export',
-              '/api/vigil/devices', '/api/vigil/pair/offer', '/api/vigil/pair/pending', '/api/vigil/tunnel', '/api/vigil/hardware', '/api/vigil/app')
+              '/api/vigil/devices', '/api/vigil/pair/offer', '/api/vigil/pair/pending', '/api/vigil/tunnel', '/api/vigil/hardware', '/api/vigil/app', '/api/vigil/address')
 # Leituras com segredos (ficheiros .env, linhas das bases de dados, configuração de serviços, dumps): vedadas a «só leitura».
 VIEWER_HIDDEN = ('/api/files', '/api/db/', '/api/config', '/api/backups/')
 # Escritas permitidas a qualquer função autenticada (a sua própria sessão e 2FA).

@@ -48,6 +48,22 @@ The offer body takes `"target": "phone"` (default) or `"target": "desktop"`.
 - **Limits:** a computer paired this way is a top-level device. It cannot authorise other devices (`POST /api/vigil/v1/devices` stays phone-only). Revoking it in Keel works as for any device.
 - **The pasted code is a secret** for its 5 minutes. The panel warns not to send it by message or email; even if it leaks, nobody gets in without the administrator approving the 6-digit code in Keel.
 
+### 1.2 Panels reachable only through an SSH tunnel
+
+`u` must be an address the device can reach. Keel picks, in order:
+1. the public HTTPS origin in `XDC_ORIGIN`;
+2. the **app address**;
+3. the address the admin opened the panel on, if it is HTTPS and not loopback.
+
+The admin no longer types an address.
+
+- **What the app address is:** `vigil-<server>.<domain>`, created in **Settings → Vigil app** on a domain already served by Keel's Cloudflare Tunnel (`POST /api/vigil/address {"zone"}`, `DELETE /api/vigil/address`).
+- **What it lets through:**
+  - Nginx proxies only `/api/vigil/pair/claim`, `/api/vigil/pair/status` and `/api/vigil/v1/*` to the panel. Every other path answers 404.
+  - Keel accepts that host name, even when the panel is "SSH tunnel only", for those routes only. Everything else on that host is 404, including the login and the panel itself.
+  - The routes it accepts are either single-use (claim) or signed by a device key.
+- **Dashboard link:** `POST /api/vigil/v1/dashboard` answers `409` for a device paired through the app address while no temporary tunnel is open, because that address never serves the panel in a browser. Open the temporary tunnel first.
+
 ## Errors
 
 Errors are JSON `{"detail": "<message in Portuguese>"}` with these statuses: `400` malformed, `401` signature/time/nonce/device check failed (deliberately vague), `403` role too low, `404` unknown request, `409` already paired, `410` offer expired or used, `413` body over 64 KiB, `429` rate-limited.

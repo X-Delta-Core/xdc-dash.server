@@ -134,6 +134,7 @@ Left for 1.0, in order: restoring a database from the automatic backup, a visibl
 | V8 | Failures are audited and rate-limited per address |
 | V9 | Before pairing, the panel offers the app itself: a QR code for the Android APK and the Windows and macOS downloads, straight from the latest Vigil release on GitHub; iPhone comes in a later phase |
 | V10 | Keel tells Vigil what kind of machine the server is, detected locally and correctable by the administrator |
+| V11 | The administrator never types an address: Keel puts one the device can reach in the code. A panel reachable only through an SSH tunnel gets an app address on its Cloudflare Tunnel that carries only the app's signed routes; the sign-in and the rest of the panel stay closed there |
 
 How the protocol runs is drawn in [Architecture → Pairing with Vigil](architecture.md#pairing-with-vigil).
 

@@ -134,6 +134,7 @@ O **Vigil** é o app companheiro (em desenvolvimento): uma pequena visão de tod
 | V8 | As falhas são auditadas e têm limite de tentativas por endereço |
 | V9 | Antes do pareamento, o painel oferece o próprio app: um QR code para o APK de Android e os downloads para Windows e macOS, direto da versão mais recente do Vigil no GitHub; o iPhone vem em uma fase posterior |
 | V10 | O Keel informa ao Vigil que tipo de máquina o servidor é, detectado localmente e corrigível pelo administrador |
+| V11 | O administrador nunca digita um endereço: o Keel coloca no código um que o dispositivo consiga alcançar. Um painel acessível só por um túnel SSH recebe um endereço do app no Cloudflare Tunnel dele, que carrega só as rotas assinadas do app; o login e o resto do painel continuam fechados nele |
 
 Como o protocolo funciona está desenhado em [Arquitetura → Pareamento com o Vigil](architecture.md#pareamento-com-o-vigil).
 

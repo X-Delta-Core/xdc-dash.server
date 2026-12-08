@@ -178,12 +178,68 @@ def server_name():
     return (store.setting('branding', {}) or {}).get('server_name') or system.host().get('hostname') or 'servidor'
 
 
+# ---------------------------------------------------------------- endereço da aplicação (painel só por túnel SSH)
+# Um painel «só por túnel SSH» não tem endereço que o telemóvel alcance. O endereço da aplicação é um subdomínio servido pelo
+# Cloudflare Tunnel que o painel já gere (vigil-<servidor>.<domínio>): o Nginx só deixa passar as rotas assinadas da aplicação
+# e o painel só as aceita nesse nome. O login, o terminal e o resto continuam fechados.
+ADDRESS_NGINX = 'xdc-vigil-address'
+ADDRESS_ROUTES = re.compile(r'^/api/vigil/(pair/claim|pair/status|v1/[A-Za-z0-9/_-]*)$')
+_address_cache = {'at': 0.0, 'host': None}
+
+
+def address():
+    return store.setting('vigil:address') or None
+
+
+def address_host():
+    if time.time() - _address_cache['at'] > 2:
+        a = address() or {}
+        _address_cache.update(at=time.time(), host=(a.get('host') or '').lower() or None)
+    return _address_cache['host']
+
+
+def address_allowed(host, path):
+    """Pedido que chega pelo endereço da aplicação: só as rotas assinadas (ou com o código de uso único) da Vigil."""
+    wanted = address_host()
+    return bool(wanted) and (host or '').split(':')[0].lower() == wanted and bool(ADDRESS_ROUTES.match(path))
+
+
+def address_slug():
+    raw = (system.host().get('hostname') or server_name() or 'servidor').lower()
+    return (re.sub(r'[^a-z0-9-]+', '-', raw).strip('-') or 'servidor')[:40]
+
+
+def address_vhost(host):
+    port = int(os.environ.get('XDC_PORT', '8095'))
+    body = ('    client_max_body_size 64k;\n'
+            '    location ~ ^/api/vigil/(pair/claim|pair/status|v1/) {\n'
+            f'        proxy_pass http://127.0.0.1:{port};\n'
+            '        proxy_set_header Host $host;\n'
+            '        proxy_set_header X-Forwarded-For $remote_addr;\n'
+            '        proxy_set_header X-Forwarded-Proto $scheme;\n'
+            '        proxy_read_timeout 120s;\n'
+            '    }\n'
+            '    location / { return 404; }\n')
+    from . import nginx
+    return nginx.server([host], body, 'vigil-address')
+
+
+def tunnel_zones():
+    try:
+        from . import zones
+        return [z['name'] for z in zones.zones_all() if z.get('tunnel')]
+    except Exception:
+        return []
+
+
 def panel_url(request, override=None):
     """Endereço por onde o telemóvel chega ao painel. Nunca 127.0.0.1: esse só existe no túnel SSH de quem está ao computador."""
     if override:
         candidates = [override]            # o administrador indicou o endereço: ou serve esse, ou nenhum
     else:
-        candidates = [o.strip() for o in (os.environ.get('XDC_ORIGIN') or '').split(',') if o.strip()] + [str(request.base_url)]
+        a = address()
+        candidates = ([o.strip() for o in (os.environ.get('XDC_ORIGIN') or '').split(',') if o.strip()]
+                      + ([f"https://{a['host']}"] if a and a.get('host') else []) + [str(request.base_url)])
     for url in candidates:
         url = (url or '').strip().rstrip('/')
         if not re.fullmatch(r'https?://[A-Za-z0-9.\-\[\]:]+(?:/[A-Za-z0-9._~/-]*)?', url):
@@ -194,8 +250,8 @@ def panel_url(request, override=None):
         if url.startswith('http://') and not override:
             continue                       # sem HTTPS só se o administrador o pedir de propósito (rede privada)
         return url
-    raise HTTPException(409, 'O telemóvel não consegue chegar a este painel por 127.0.0.1. Abre o painel pelo seu endereço '
-                             'público (HTTPS) ou indica o endereço em «Endereço do painel» antes de gerar o código.')
+    raise HTTPException(409, 'Este painel ainda não tem um endereço que a aplicação consiga alcançar. Em Definições → Aplicação Vigil, '
+                             'cria o endereço da aplicação (usa o Cloudflare Tunnel de um domínio teu).')
 
 
 # ---------------------------------------------------------------- 1. oferta (administrador)
@@ -474,11 +530,15 @@ async def device_alerts(request: Request):
 async def dashboard_link(request: Request):
     """Link de uso único (60 s) que abre o painel no navegador com a sessão do administrador que emparelhou o dispositivo."""
     device, _ = await _verify(request)
+    tunnel_url = (tunnel_state() or {}).get('url')
+    if not tunnel_url and address_host() and (device['url'] or '').lower() == f'https://{address_host()}':
+        # o endereço da aplicação não serve o painel no navegador (só as rotas assinadas): é preciso o túnel temporário
+        raise HTTPException(409, 'Este painel só abre no navegador pelo túnel. Abre primeiro o túnel temporário na aplicação.')
     token = secrets.token_urlsafe(32)
     store.execute('DELETE FROM vigil_links WHERE expires<?', (time.time() - 3600,))
     store.execute('INSERT INTO vigil_links VALUES (?,?,?,?,NULL)', (hashlib.sha256(token.encode()).hexdigest(), device['id'], device['user_id'], time.time() + LINK_TTL))
     store.audit('vigil.dashboard.link', device['name'])
-    base = (tunnel_state() or {}).get('url') or device['url'] or ''
+    base = tunnel_url or device['url'] or ''
     return {'path': f'/api/vigil/open/{token}', 'url': f'{base}/api/vigil/open/{token}' if base else None, 'expires': time.time() + LINK_TTL}
 
 
@@ -690,7 +750,20 @@ def devices(request: Request):
     keel = identity_public()
     return {'devices': rows, 'fingerprint': fingerprint(keel), 'server': {'id': server_id(), 'name': server_name()}, 'tunnel': tunnel_state(),
             'hardware': {'detected': machine.detect(), 'chosen': machine.chosen_kind(), 'kinds': [[k, machine.LABELS[k]] for k in machine.KINDS]},
-            'two_factor': bool(accounts.current_user(request).get('totp_enabled'))}
+            'two_factor': bool(accounts.current_user(request).get('totp_enabled')),
+            'reach': reach(request)}
+
+
+def reach(request):
+    """Por onde a aplicação chega a este painel: o endereço público declarado, o endereço da aplicação ou nenhum (só túnel SSH)."""
+    origin = next((o.strip().rstrip('/') for o in (os.environ.get('XDC_ORIGIN') or '').split(',')
+                   if o.strip().startswith('https://') and '127.0.0.1' not in o and 'localhost' not in o), None)
+    a = address()
+    try:
+        url = panel_url(request)
+    except HTTPException:
+        url = None
+    return {'url': url, 'origin': origin, 'address': a, 'zones': tunnel_zones(), 'slug': address_slug()}
 
 
 # ---------------------------------------------------------------- descarregar a aplicação (antes do código QR)
@@ -741,6 +814,49 @@ def app_downloads(request: Request, refresh: bool = False):
     # O telemóvel lê este código com a câmara e descarrega o APK diretamente do GitHub (nunca passa pelo painel).
     value['android_qr'] = qr.data_uri(android['url'], scale=5) if android else None
     return value
+
+
+class AddressIn(BaseModel):
+    zone: str = Field(..., min_length=3, max_length=200)
+
+
+@router.post('/address')
+def address_create(data: AddressIn, request: Request):
+    """Cria o endereço da aplicação num domínio com Cloudflare Tunnel: vigil-<servidor>.<domínio>, só com as rotas da Vigil."""
+    user = _admin(request)
+    zone = data.zone.strip().lower()
+    if zone not in tunnel_zones():
+        raise HTTPException(400, 'Esse domínio não usa o Cloudflare Tunnel deste painel. Ativa o túnel em Domínios primeiro.')
+    host = f'vigil-{address_slug()}.{zone}'
+    from . import tunnel
+    if not tunnel.covers(host):
+        raise HTTPException(400, f'O túnel de {zone} não cobre {host}.')
+    try:
+        from . import nginx
+        nginx.write(ADDRESS_NGINX, address_vhost(host))
+    except Exception as exc:
+        raise HTTPException(502, f'Não foi possível configurar o Nginx: {str(exc)[:300]}')
+    store.set_setting('vigil:address', {'host': host, 'zone': zone, 'created': time.time()})
+    _address_cache['at'] = 0.0
+    store.audit('vigil.address', host, actor=user['username'])
+    return {'address': address(), 'url': f'https://{host}'}
+
+
+@router.delete('/address')
+def address_remove(request: Request):
+    user = _admin(request)
+    current = address()
+    if not current:
+        return {'address': None}
+    try:
+        from . import nginx
+        nginx.remove(ADDRESS_NGINX)
+    except Exception as exc:
+        raise HTTPException(502, f'Não foi possível retirar a configuração do Nginx: {str(exc)[:300]}')
+    store.execute("DELETE FROM settings WHERE key='vigil:address'")
+    _address_cache['at'] = 0.0
+    store.audit('vigil.address.removed', current.get('host') or '', actor=user['username'])
+    return {'address': None}
 
 
 class HardwareIn(BaseModel):
