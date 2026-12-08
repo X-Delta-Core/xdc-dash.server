@@ -757,7 +757,8 @@ def app_release(refresh=False):
             value['error'] = f'O GitHub respondeu {r.status_code}.'
     except Exception as exc:   # sem internet ou GitHub em baixo: o painel continua, só sem links
         value['error'] = str(exc)[:200]
-    _app_cache.update(at=time.time(), value=value)
+    # sem versão (ou sem resposta) volta a perguntar ao fim de 1 minuto: a primeira versão aparece logo depois de publicada
+    _app_cache.update(at=time.time() if value['available'] else time.time() - APP_CACHE + 60, value=value)
     return value
 
 
@@ -765,9 +766,10 @@ def app_release(refresh=False):
 def app_downloads(request: Request, refresh: bool = False):
     _admin(request)
     value = dict(app_release(refresh))
-    android = value['assets'].get('android')
+    # Links estáveis para a última versão: servem mesmo antes de o painel saber que ela existe (cache de 1 min).
+    value['links'] = {p: latest_url(name) for p, name in APP_DOWNLOADS.items()}
     # O telemóvel lê este código com a câmara e descarrega o APK diretamente do GitHub (nunca passa pelo painel).
-    value['android_qr'] = qr.data_uri(android['url'], scale=5) if android else None
+    value['android_qr'] = qr.data_uri(value['links']['android'], scale=5)
     return value
 
 

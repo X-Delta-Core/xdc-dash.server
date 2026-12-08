@@ -237,7 +237,9 @@ class VigilTests(unittest.TestCase):
         with patch.object(gitops, 'gh', lambda path, **kw: Reply(404)):
             none = self.client.get('/api/vigil/app?refresh=true').json()
         self.assertFalse(none['available'])
-        self.assertIsNone(none['android_qr'])
+        # sem versão conhecida, os links estáveis já existem (funcionam assim que a versão sair)
+        self.assertTrue(none['android_qr'].startswith('data:image/svg+xml'))
+        self.assertEqual(none['links']['windows'], 'https://github.com/X-Delta-Core/xdc-vigil.server/releases/latest/download/Vigil-Setup-x64.exe')
         with patch.object(gitops, 'gh', lambda path, **kw: (_ for _ in ()).throw(gitops.GitError('Sem ligação ao GitHub'))):
             offline = self.client.get('/api/vigil/app?refresh=true').json()
         self.assertIn('Sem ligação', offline['error'])
