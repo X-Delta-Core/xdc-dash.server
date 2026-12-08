@@ -188,10 +188,6 @@ Object.assign(ACTIONS, {
 });
 
 // Tipo de máquina mostrado na Vigil: grava logo ao escolher («» volta à deteção automática).
-App.rerender(); }
-  catch (err) { UI.toast(err.message, { type: 'error' }); }
-});
-
 document.addEventListener('change', async e => {
   const sel = e.target.closest?.('[data-vigil-hw]'); if (!sel) return;
   sel.disabled = true;
