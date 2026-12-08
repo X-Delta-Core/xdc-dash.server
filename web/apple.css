@@ -92,7 +92,7 @@ dialog.ui-dialog::backdrop { background: #00000052; backdrop-filter: blur(3px); 
   .theme-dots:hover, .theme-dots:focus-within { gap: 7px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 }
 
-/* ---------- barra lateral: recolhida a Ã­cones; ao abrir empurra o conteÃºdo ---------- */
+/* ---------- barra lateral: recolhida a ícones; ao abrir empurra o conteúdo ---------- */
 .sidebar, :root.t-claro .sidebar {
   inset: var(--inset) auto var(--inset) var(--inset); height: auto; padding: 12px 10px 10px; gap: 8px;
   background: color-mix(in srgb, var(--side-bg) 72%, transparent); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
@@ -120,10 +120,10 @@ dialog.ui-dialog::backdrop { background: #00000052; backdrop-filter: blur(3px); 
 
 @media (min-width: 861px) {
   :root { --side-t: .26s; --side-ease: cubic-bezier(.32, .72, 0, 1); --side-in: calc(var(--side-w) - 20px); }
-  /* A largura da barra e a margem do conteÃºdo andam juntas (mesma duraÃ§Ã£o e curva): o conteÃºdo encolhe, nunca fica tapado. */
+  /* A largura da barra e a margem do conteúdo andam juntas (mesma duração e curva): o conteúdo encolhe, nunca fica tapado. */
   .sidebar, :root.t-claro .sidebar { width: var(--rail-w); overflow: hidden; z-index: 40; transform: none; transition: width var(--side-t) var(--side-ease), box-shadow .2s; background: var(--side-bg); -webkit-backdrop-filter: none; backdrop-filter: none; contain: layout paint; }
   .main-wrap { margin-left: calc(var(--rail-w) + var(--inset)); }
-  /* Tudo tem a posiÃ§Ã£o final desde o inÃ­cio; a largura apenas esconde ou revela. Nada salta ao abrir. */
+  /* Tudo tem a posição final desde o início; a largura apenas esconde ou revela. Nada salta ao abrir. */
   .sidebar > :is(.brand, .server-row, .nav-scroll, .side-foot) { width: var(--side-in); flex-shrink: 0; align-self: flex-start; }
   .sidebar > .nav-scroll { flex: 1 1 0; }
   .sidebar > .server-row, .sidebar .nav-a { width: 100%; transition: width var(--side-t) var(--side-ease), background-color .2s, color .2s; }
@@ -133,7 +133,7 @@ dialog.ui-dialog::backdrop { background: #00000052; backdrop-filter: blur(3px); 
   .sidebar .brand-name, .sidebar .account > div { flex: none; width: calc(var(--side-in) - 130px); min-width: 0; }
   .sidebar .brand-name { width: calc(var(--side-in) - 100px); }
   .sidebar .nav-count { position: absolute; right: 10px; top: 50%; min-width: 20px; margin: 0; transform: translateY(-50%); transition: top var(--side-t) var(--side-ease), right var(--side-t) var(--side-ease), transform var(--side-t) var(--side-ease), font-size .2s, min-width .2s; }
-  /* o texto aparece depois de a barra comeÃ§ar a abrir: de ligeiramente desfocado para nÃ­tido, sem se deslocar */
+  /* o texto aparece depois de a barra começar a abrir: de ligeiramente desfocado para nítido, sem se deslocar */
   .sidebar :is(.brand-name, .server-row > div, .server-row > i, .nav-a > span:not(.nav-count), .account > div, .account > .icon-button, .side-pin) { transition: opacity .18s ease .05s, color .2s, background-color .2s; }
   .sidebar .nav-label { transition: color .18s ease .05s; }
   .sidebar .nav-label::after { content: ""; position: absolute; left: 12px; width: 24px; top: 50%; border-top: .5px solid #ffffff2e; opacity: 0; transition: opacity .15s ease; }

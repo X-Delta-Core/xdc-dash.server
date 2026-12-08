@@ -1,10 +1,34 @@
-"""Cada ficheiro JavaScript do painel tem de ter sintaxe válida: um erro num só ficheiro faz desaparecer páginas inteiras."""
+"""Os ficheiros do painel têm de chegar intactos ao navegador: um erro de sintaxe ou acentos estragados num só ficheiro
+fazem desaparecer páginas inteiras (foi assim que a página da Vigil sumiu duas vezes)."""
+import re
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / 'web'
+# UTF-8 lido como Windows-1252 e gravado outra vez: «ção» vira «Ã§Ã£o». Nunca há texto português assim.
+MOJIBAKE = re.compile('[ÃÂ][\u0080-¿]')
+
+
+class WebEncodingTests(unittest.TestCase):
+    def test_no_double_encoded_text_and_no_bom(self):
+        bad = []
+        for path in sorted(list(WEB.rglob('*.js')) + list(WEB.rglob('*.css')) + list(WEB.rglob('*.html'))):
+            raw = path.read_bytes()
+            if raw.startswith(b'\xef\xbb\xbf'):
+                bad.append(f'{path.relative_to(WEB)}: BOM no início')
+            text = raw.decode('utf-8', errors='replace')
+            found = MOJIBAKE.search(text)
+            if found:
+                line = text.count('\n', 0, found.start()) + 1
+                bad.append(f'{path.relative_to(WEB)}:{line}: acentos estragados ({found.group(0)!r})')
+        self.assertEqual(bad, [])
+
+    def test_vigil_and_private_network_tabs_join_their_group(self):
+        group = "'Acesso e segurança'"
+        for name in ('vigil.js', 'privatenet.js'):
+            self.assertIn(group, (WEB / name).read_text(encoding='utf-8'), f'{name} tem de se juntar ao grupo {group} (senão some do menu)')
 
 
 @unittest.skipUnless(shutil.which('node'), 'Node.js não está instalado (o CI tem-no)')
