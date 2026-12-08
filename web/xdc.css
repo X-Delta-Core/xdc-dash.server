@@ -1016,8 +1016,9 @@ table.db-data tbody tr.clickable:hover td { background:rgba(127,127,127,.13); }
 /* ---------- marca X Delta Core: preto, branco e dourado ---------- */
 :root[data-brand="xdeltacore"]:not([style*="--acc"]) { --acc: #c9a45c; --acc-ink: #141008; --acc2: #e2c385; --acc-solid: #b38d45;
   --acc-glow: color-mix(in srgb, #c9a45c 40%, transparent); --acc-line: color-mix(in srgb, #c9a45c 34%, transparent); --brand: #c9a45c; --brand-soft: color-mix(in srgb, #c9a45c 14%, transparent); }
-:root[data-brand="xdeltacore"].t-claro:not([style*="--acc"]) { --acc: #8a6a2c; --acc-ink: #ffffff; --acc2: #6f5420; --acc-solid: #8a6a2c; --brand: #8a6a2c;
-  --acc-line: color-mix(in srgb, #8a6a2c 34%, transparent); --brand-soft: color-mix(in srgb, #8a6a2c 12%, transparent); }
+/* #80622a: o dourado como texto chega a 4,5:1 também sobre --surface-3 (#8a6a2c ficava em 4,4:1). */
+:root[data-brand="xdeltacore"].t-claro:not([style*="--acc"]) { --acc: #80622a; --acc-ink: #ffffff; --acc2: #6f5420; --acc-solid: #80622a; --brand: #80622a;
+  --acc-line: color-mix(in srgb, #80622a 34%, transparent); --brand-soft: color-mix(in srgb, #80622a 12%, transparent); }
 /* O X é a primeira letra do nome: sem caixa, sem quadrado, seguido de «DELTA CORE» por extenso à mesma altura. */
 :root[data-brand="xdeltacore"] .brand-x.has-img { background: none; border-color: transparent; box-shadow: none; border-radius: 0; overflow: visible; }
 :root[data-brand="xdeltacore"] .brand-x .tl-mark { object-fit: contain; border-radius: 0; padding: 4px 2px; }

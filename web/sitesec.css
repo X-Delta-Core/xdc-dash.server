@@ -7,6 +7,15 @@
 /* Vigil: código de confirmação de 6 dígitos, grande para comparar com o ecrã do telemóvel */
 .vigil-sas { text-align: center; font-size: 40px; font-weight: 700; letter-spacing: .12em; margin: 14px 0 6px; color: var(--text); }
 .ui-dialog .center { text-align: center; }
+.vigil-code { display: grid; gap: 8px; justify-items: start; margin: 10px 0; }
+.vigil-code code { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
+.vigil-install { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); gap: 12px; }
+.vigil-install h3 { margin: 0; font-size: 13px; letter-spacing: .02em; color: var(--muted); font-weight: 600; }
+.vigil-install-qr { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.vigil-install-qr img { flex: none; border-radius: 12px; background: #fff; padding: 6px; }
+.vigil-install-qr > div { flex: 1 1 200px; min-width: 0; }
+.vigil-install-qr p { margin: 4px 0 8px; }
+.vigil-steps { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
 
 .audit-list { display: grid; gap: 10px; }
 .audit-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }

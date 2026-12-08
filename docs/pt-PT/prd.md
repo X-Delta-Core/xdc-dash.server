@@ -1,4 +1,4 @@
-<p align="center"><a href="../prd.md"><img src="../assets/v1/lang-en-off.svg" height="34" alt="English"/></a>&nbsp;<img src="../assets/v1/lang-pt-on.svg" height="34" alt="Português (current)"/></p>
+<p align="center"><a href="../prd.md"><img src="../assets/v1/lang-en-off.svg" height="34" alt="English"/></a>&nbsp;<img src="../assets/v1/lang-pt-on.svg" height="34" alt="Português (current)"/>&nbsp;<a href="../pt-BR/prd.md"><img src="../assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="../es/prd.md"><img src="../assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="../fr/prd.md"><img src="../assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<a href="../de/prd.md"><img src="../assets/v1/lang-de-off.svg" height="34" alt="Deutsch"/></a></p>
 
 <img src="../assets/v1/page-prd-pt.svg" width="100%" alt="XDC Keel · Requisitos de produto — para que serve, e o que tem de fazer. Problema, utilizadores, objetivos, requisitos, métricas e roadmap."/>
 
@@ -72,7 +72,7 @@ Funções no painel: **administrador** (tudo, incluindo a consola e as definiç�
 | **Domínios e SSL** | Domínios principais e subdomínios, Let's Encrypt, gestão na Cloudflare (DNS, cache, proteção, certificados, estatísticas), Cloudflare Tunnel, links públicos temporários, acesso privado por projeto, domínios já servidos por outros proxies |
 | **Rede e firewall** | UFW e firewalld, portas expostas com nota de proteção e ações recomendadas, Fail2ban e endereços bloqueados, servidor TURN para videochamadas |
 | **Consola** | Um terminal real e um navegador de ficheiros tipo SFTP no browser; só administradores, pede a palavra-passe, auditado, fecha ao fim de 20 minutos sem teclas |
-| **Backups** | restic e rclone para um disco local, outro servidor ou a nuvem; várias tarefas e destinos; cifrados e incrementais; chave de recuperação; teste de restauro automático mensal |
+| **Backups** | restic e rclone para um disco local, outro servidor ou a nuvem; várias tarefas e destinos; cifrados e incrementais; chave de recuperação; teste de restauro automático mensal; espaço usado e livre em cada destino |
 | **Contas e painel** | Funções, 2FA TOTP (que pode ser obrigatório), sessões, exportação da auditoria, seis idiomas na interface, marca própria, atualizações com rollback, visita guiada |
 
 <a name="requisitos-nao-funcionais"></a>
@@ -120,18 +120,20 @@ Fica para a 1.0, por esta ordem: restaurar uma base de dados a partir do backup 
 
 <img src="../assets/v1/vigil-pt.svg" width="100%" alt="Vigil — app desktop e mobile, em desenvolvimento. A app companheira do XDC Keel: os servidores sempre à vista no macOS, Windows e Android, com iOS mais tarde, por um canal cifrado."/>
 
-O **Vigil** é a app companheira (em desenvolvimento): uma vista pequena de cada servidor no computador e uma app no telemóvel com estado, alertas e ações rápidas. O lado do Keel segue o [vigil-pairing.md](../vigil-pairing.md) (em inglês) e vive no `server/vigil.py` e em *Definições → Vigil*; a app em si ainda não está disponível. Requisitos que o emparelhamento cumpre:
+O **Vigil** é a app companheira (em desenvolvimento): uma vista pequena de cada servidor no computador e uma app no telemóvel com estado, alertas e ações rápidas. O lado do Keel segue o [vigil-pairing.md](../vigil-pairing.md) (em inglês) e vive no `server/vigil.py` e em *Definições → Aplicação Vigil*; a app em si é um protótipo, em desenvolvimento. Requisitos que o emparelhamento cumpre:
 
 | # | Requisito |
 |---|---|
-| V1 | Um servidor só se acrescenta lendo o QR mostrado no seu próprio Keel, depois de o administrador voltar a introduzir a palavra-passe e, se estiver ligado, o código 2FA |
+| V1 | Um servidor só se acrescenta por um código mostrado no seu próprio Keel: um QR para um telemóvel (120 s), ou texto para colar na app do computador quando não há telemóvel (5 minutos). O administrador tem de ter a verificação em dois passos ligada e volta a introduzir a palavra-passe e o código 2FA; uma sessão aberta pela Vigil não pode emparelhar, e só o administrador que gerou o código pode aprovar |
 | V2 | Cada dispositivo tem a sua chave Ed25519 no armazenamento seguro da plataforma; o Keel guarda só chaves públicas |
 | V3 | O telemóvel fixa a chave pública do Keel a partir do QR e desiste se a resposta não estiver assinada por ela |
 | V4 | Cada emparelhamento acaba com o mesmo código de 6 dígitos nos dois ecrãs, confirmado no Keel |
 | V5 | Depois de emparelhado, cada pedido é assinado, limitado a uma janela de 60 s e usado uma só vez; sem tokens de portador |
 | V6 | Os dispositivos têm uma função (operador ou administrador); o que é só de administrador continua só de administrador |
-| V7 | Cada dispositivo aparece em *Definições → Vigil* e pode ser revogado de imediato; revogar um telemóvel revoga os computadores que ele delegou |
+| V7 | Cada dispositivo aparece em *Definições → Aplicação Vigil* e pode ser revogado de imediato; revogar um telemóvel revoga os computadores que ele delegou |
 | V8 | As falhas ficam auditadas e com limite de pedidos por endereço |
+| V9 | Antes de emparelhar, o painel propõe a própria app: um código QR para o APK de Android e as transferências para Windows e macOS, diretamente da versão mais recente da Vigil no GitHub; o iPhone chega numa fase posterior |
+| V10 | O Keel diz à Vigil que tipo de máquina é o servidor, detetado localmente e corrigível pelo administrador |
 
 Como o protocolo decorre está desenhado em [Arquitetura → Emparelhamento com o Vigil](arquitetura.md#emparelhamento-com-o-vigil).
 

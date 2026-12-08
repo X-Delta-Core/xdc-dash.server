@@ -4,8 +4,8 @@ This is the contract between **XDC Keel** (the server panel, this repository) an
 
 ## Principles
 
-- A server is only ever added from a **phone**, by scanning the QR code that Keel shows. There is no manual URL entry, no shared password and no "add by token" path.
-- Keel shows the QR code only to a signed-in administrator who has just re-entered their password and, when enabled, their 2FA code.
+- A server is added from a **phone**, by scanning the QR code that Keel shows, or, for someone without a phone, on a **computer**, by pasting the same code as text (section 1.1). There is no manual URL entry and no shared password. Either way the code carries Keel's key, is single-use and short-lived, and ends with the administrator approving a 6-digit code in Keel.
+- Keel shows the QR code only to a signed-in administrator whose account has **two-step verification turned on**, who has just re-entered their password **and** their 6-digit code, in a session that was not opened by a Vigil dashboard link.
 - Each device holds its own **Ed25519** key pair, generated on the device and kept in the platform keystore (Secure Enclave, StrongBox/Android Keystore, TPM/DPAPI). The private key never leaves the device. Keel stores only public keys.
 - Keel holds its own Ed25519 **identity key**. Its public key travels inside the QR code, so the phone pins it before any network traffic: a TLS-intercepting proxy cannot impersonate Keel.
 - Every pairing ends with a **human confirmation in Keel**: the administrator compares a 6-digit code shown on both screens and approves the device.
@@ -13,7 +13,9 @@ This is the contract between **XDC Keel** (the server panel, this repository) an
 
 ## 1. Offer (Keel)
 
-`POST /api/vigil/pair/offer` — administrator session, body `{password, code?, role}` where `role` is `operator` or `admin`.
+`POST /api/vigil/pair/offer` — administrator session, body `{"password", "otp", "role", "url"?}` where `role` is `operator` or `admin` and `otp` is the 6-digit code (or a recovery code).
+
+Keel refuses with `409` if the account has no two-step verification, `400` without `otp`, `403` for a wrong password or code (failures lock the account for 15 minutes after a few tries), and `403` when the session was opened by a Vigil dashboard link (a paired device cannot use its own session to pair more devices).
 
 Keel returns:
 
@@ -33,6 +35,18 @@ vigil://pair?v=1&u=<panel base URL, percent-encoded>&t=<token, base64url>&k=<Kee
 - The URI is kept under 213 bytes so the code fits QR version 10 (error correction M). The server name is not in the QR code; it arrives in the `approved` answer.
 - At most 3 open offers per panel; creating offers is rate-limited.
 - base64url is always **without padding** everywhere in this protocol.
+
+### 1.1 Computer without a phone
+
+The offer body takes `"target": "phone"` (default) or `"target": "desktop"`.
+
+- **Desktop offers:** valid for **300 seconds** instead of 120. They answer `"qr": null` and `"target": "desktop"`. The administrator copies `uri` (the same `vigil://pair?v=1&u&t&k` text) and pastes it into the desktop app ("Adicionar com código").
+- **Claim:** exactly as in section 2, with `platform` `windows`, `macos` or `linux`.
+  - A phone offer only accepts `android` or `ios`, and a desktop offer only `windows`, `macos` or `linux`.
+  - A mismatch answers `403`, and the token is spent anyway.
+- **What does not change:** everything after the claim (transcript, `keel_sig`, the 6-digit code, approval, signed requests) is the same. Because `k` travels inside the pasted text, the computer pins Keel's key the same way the phone does from the QR code.
+- **Limits:** a computer paired this way is a top-level device. It cannot authorise other devices (`POST /api/vigil/v1/devices` stays phone-only). Revoking it in Keel works as for any device.
+- **The pasted code is a secret** for its 5 minutes. The panel warns not to send it by message or email; even if it leaks, nobody gets in without the administrator approving the 6-digit code in Keel.
 
 ## Errors
 
@@ -63,7 +77,7 @@ The phone recomputes `transcript`, verifies `keel_sig` against `k` from the QR c
 
 ## 3. Confirmation (Keel)
 
-Keel shows the pending device (name, platform, `sas`) to the administrator who created the offer. The administrator checks that the code on the phone matches and clicks **Approve** (or **Reject**). Pending requests expire after **5 minutes**.
+Keel shows the pending device (name, platform, `sas`) to the administrator who created the offer. The administrator checks that the code on the phone matches and clicks **Approve** (or **Reject**). Only that same administrator can decide (`403` for anyone else). Pending requests expire after **5 minutes**.
 
 - `GET /api/vigil/pair/pending` — administrator session.
 - `POST /api/vigil/pair/pending/{request}` — body `{"approve": true|false}`.
@@ -74,7 +88,18 @@ The phone polls `POST {u}/api/vigil/pair/status` with a **signed request** (sect
 
 - `{"state": "pending"}` — keep polling (every 2 s, up to 5 min).
 - `{"state": "rejected"}` or `{"state": "expired"}` — stop.
-- `{"state": "approved", "device": "<device id>", "server": {"id": "<server id>", "name": "…", "url": "…"}, "role": "operator"}` — paired.
+- `{"state": "approved", "device": "<device id>", "server": {"id": "<server id>", "name": "…", "url": "…", "hardware": {…}}, "role": "operator"}` — paired.
+
+`server.hardware` (also in `GET /api/vigil/v1/summary`) tells the app what kind of machine this is, so it can show the right photo:
+
+```json
+{"kind": "mac-mini", "vendor": "Apple", "model": "Macmini8,1", "provider": null}
+```
+
+- `kind` is one of `mac-mini`, `mac-studio`, `mac-pro`, `imac`, `macbook`, `laptop`, `desktop`, `mini-pc`, `raspberry-pi`, `nas`, `vps`, `cloud`, `container`, `phone`, `unknown`.
+- `vendor`, `model` and `provider` are strings or `null`. `provider` names a known host such as `hetzner`, `aws`, `digitalocean`, `hostinger`, `ovh`, `google`, `azure`, `oracle`, `contabo`, `linode`, `vultr`.
+- Keel detects it from DMI, the device tree, `systemd-detect-virt` and `hostnamectl`. A virtual machine at a large cloud is `cloud`; any other virtual machine is `vps`. The administrator can override `kind` in **Settings → Vigil app**.
+- An app must accept a missing `hardware` (older Keel) and unknown `kind` values as `unknown`.
 
 ## 5. Signed requests
 

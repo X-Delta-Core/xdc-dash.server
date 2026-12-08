@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE))
 from build_docs_assets import (IC, PAGES, SHINE, _count, icon, keel_title, mark, page_header,  # noqa: E402
                                t, write, OUT)
 from build_assets import FADE, fade  # noqa: E402
+from docs_i18n import available, extra, pick  # noqa: E402
 from xdc_style import (BG, CARD, CARD2, EDGE, EDGE2, GOLD, GOLD_D, GREEN, MONO, MUTED, SANS, SERIF, SOFT,  # noqa: E402
                        TXT, anim, card, doc, esc, gold_defs, n, pill, text_w)
 
@@ -224,7 +225,7 @@ CONTRIB = {
 def build_contributing():
     for lang, c in CONTRIB.items():
         if lang not in PAGES:
-            PAGES[lang] = {}
+            PAGES[lang] = dict(extra(lang).get("PAGES", {}))
         PAGES[lang]["contributing2"] = c["page"]
         page_header(lang, "contributing2")
         sections("contrib", lang, c["secs"])
@@ -351,8 +352,8 @@ def cl_timeline(lang, versions):
     keys = sorted(series, key=lambda s: int(s.split(".")[1]))
     x0, x1 = 80, 1000
     step_x = (x1 - x0) / (len(keys) - 1)
-    s = {"en": ("RELEASE LINE", "release", "releases", "1.0", "after validation on", "several distributions"),
-         "pt": ("LINHA DE VERSÕES", "versão", "versões", "1.0", "depois de validada em", "várias distribuições")}[lang]
+    s = pick({"en": ("RELEASE LINE", "release", "releases", "1.0", "after validation on", "several distributions"),
+         "pt": ("LINHA DE VERSÕES", "versão", "versões", "1.0", "depois de validada em", "várias distribuições")}, lang, "cl_timeline")
     parts = [f'<text x="40" y="44" font-family="{SANS}" font-size="12" font-weight="700" letter-spacing="3" fill="{GOLD}">{esc(s[0])}</text>',
              f'<line x1="{x0}" y1="120" x2="{x1}" y2="120" stroke="{EDGE2}" stroke-width="2"/>',
              f'<line x1="{x0}" y1="120" x2="{x1}" y2="120" stroke="url(#goldH)" stroke-width="2">'
@@ -423,11 +424,13 @@ NEW_SECTIONS = {
 
 
 def build_new_headers():
-    for lang, pages in NEW_PAGES.items():
-        for key, val in pages.items():
-            PAGES[lang][key] = val
+    for lang in available():
+        pages = PAGES.setdefault(lang, dict(extra(lang).get("PAGES", {})))
+        for key, val in pick(NEW_PAGES, lang, "NEW_PAGES").items():
+            pages[key] = val
             page_header(lang, key)
-            sections(key, lang, NEW_SECTIONS[key][lang])
+            sections(key, lang, pick(NEW_SECTIONS[key], lang, f"NEW_SECTIONS.{key}"))
+        page_header(lang, "security")
 
 
 # ═════════════════════════ design system ═════════════════════════
@@ -439,8 +442,8 @@ TOKENS = [("--bg", "#0b0c0f", "#f2f4f7"), ("--surface", "#121419", "#ffffff"), (
 
 def ds_palette(lang):
     W, H = 1200, 600
-    s = {"en": ("BASE TOKENS", "Dark (:root)", "Light (:root.t-claro)", "web/style.css · lines 6–44"),
-         "pt": ("TOKENS DE BASE", "Escuro (:root)", "Claro (:root.t-claro)", "web/style.css · linhas 6–44")}[lang]
+    s = pick({"en": ("BASE TOKENS", "Dark (:root)", "Light (:root.t-claro)", "web/style.css · lines 6–44"),
+         "pt": ("TOKENS DE BASE", "Escuro (:root)", "Claro (:root.t-claro)", "web/style.css · linhas 6–44")}, lang, "ds_palette")
     parts = [t(40, 46, s[0], 12, 700, GOLD, extra=' letter-spacing="3"'), t(W - 40, 46, s[3], 12, 500, MUTED, family=MONO, extra=' text-anchor="end"')]
     for col, (title, idx, bg, fg, line) in enumerate([(s[1], 1, "#0b0c0f", "#f2f4f0", "#23262e"), (s[2], 2, "#f2f4f7", "#141a22", "#e1e5ec")]):
         x0 = 40 + col * 570
@@ -463,10 +466,10 @@ ACCENTS = [("t-azul", "#3d7bff"), ("t-indigo", "#7c6cff"), ("t-esmeralda", "#10b
 
 def ds_accents(lang):
     W, H = 1200, 330
-    s = {"en": ("ACCENT PRESETS", "web/theme.js:20 · style.css:31–35", "X DELTA CORE BRAND", "html[data-brand=xdeltacore] · xdc.css:1017–1020",
+    s = pick({"en": ("ACCENT PRESETS", "web/theme.js:20 · style.css:31–35", "X DELTA CORE BRAND", "html[data-brand=xdeltacore] · xdc.css:1017–1021",
                 "dark", "light", "CHART SERIES", "--c1 … --c4 (dark)", "custom: default when you pick your own colour"),
-         "pt": ("CORES DE DESTAQUE", "web/theme.js:20 · style.css:31–35", "MARCA X DELTA CORE", "html[data-brand=xdeltacore] · xdc.css:1017–1020",
-                "escuro", "claro", "SÉRIES DOS GRÁFICOS", "--c1 … --c4 (escuro)", "custom: valor inicial quando escolhes a tua cor")}[lang]
+         "pt": ("CORES DE DESTAQUE", "web/theme.js:20 · style.css:31–35", "MARCA X DELTA CORE", "html[data-brand=xdeltacore] · xdc.css:1017–1021",
+                "escuro", "claro", "SÉRIES DOS GRÁFICOS", "--c1 … --c4 (escuro)", "custom: valor inicial quando escolhes a tua cor")}, lang, "ds_accents")
     p = [t(40, 46, s[0], 12, 700, GOLD, extra=' letter-spacing="3"'), t(40, 66, s[1], 11.5, 500, MUTED, family=MONO)]
     for i, (name, c) in enumerate(ACCENTS):
         x = 40 + i * 104
@@ -480,7 +483,7 @@ def ds_accents(lang):
     p.append(t(714, 60, s[2], 12, 700, GOLD, extra=' letter-spacing="3"'))
     p.append(t(714, 80, s[3], 11, 500, MUTED, family=MONO))
     for i, (lab, items) in enumerate([(s[4], [("--acc", "#c9a45c"), ("--acc-2", "#e2c385"), ("--acc-solid", "#b38d45")]),
-                                      (s[5], [("--acc", "#8a6a2c"), ("--acc-2", "#6f5420")])]):
+                                      (s[5], [("--acc", "#80622a"), ("--acc-2", "#6f5420")])]):
         y = 108 + i * 58
         p.append(t(714, y + 22, lab, 13, 700, SOFT))
         for k, (nm, c) in enumerate(items):
@@ -497,12 +500,12 @@ def ds_accents(lang):
         p.append(f'<path d="{path}" stroke="{c}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="900" stroke-dashoffset="900">'
                  f'<animate attributeName="stroke-dashoffset" values="900;0" dur="2.4s" begin="{k * 0.3:.1f}s" fill="freeze"/></path>')
     body = defs(frame(W, H)) + card(W, H, 20, BG) + '<g clip-path="url(#frame)">' + "".join(p) + "</g>"
-    write(f"ds-accents-{lang}.svg", doc(W, H, f"{s[0]}: " + ", ".join(f"{a} {b}" for a, b in ACCENTS) + f". {s[2]}: #c9a45c / #8a6a2c.", body))
+    write(f"ds-accents-{lang}.svg", doc(W, H, f"{s[0]}: " + ", ".join(f"{a} {b}" for a, b in ACCENTS) + f". {s[2]}: #c9a45c / #80622a.", body))
 
 
 def ds_type(lang):
     W, H = 1200, 500
-    s = {"en": ("TYPE SCALE", "--font: the system's own font (apple.css:9) · body 13.5 px on a 16 px root",
+    s = pick({"en": ("TYPE SCALE", "--font: the system's own font (apple.css:9) · body 13.5 px on a 16 px root",
                 [("Page title", 28, 750, ".page-head h1 · 28 px / 750", "Sites and apps"),
                  ("Heading 1", 28, 700, "h1 · 1.75rem / 700 / -0.022em", "Server ready"),
                  ("Metric", 32, 680, ".metric value · 2rem / 680", "42.7 %"),
@@ -519,7 +522,7 @@ def ds_type(lang):
                  ("Título 3", 14, 600, "h3 · .875rem / 600", "Certificados"),
                  ("Corpo", 13.5, 400, "body · 13.5 px / -0.006em", "O painel nunca altera nada sem a tua confirmação."),
                  ("Etiqueta", 11.5, 600, "label · 11.5 px / 600", "DOMÍNIO"),
-                 ("Mono", 13, 500, "--mono · ui-monospace, SF Mono, Cascadia Code", "ssh -L 8095:127.0.0.1:8095 demo@203.0.113.10")])}[lang]
+                 ("Mono", 13, 500, "--mono · ui-monospace, SF Mono, Cascadia Code", "ssh -L 8095:127.0.0.1:8095 demo@203.0.113.10")])}, lang, "ds_type")
     p = [t(40, 46, s[0], 12, 700, GOLD, extra=' letter-spacing="3"'), t(40, 68, s[1], 12, 500, MUTED)]
     y = 92
     for name, size, weight, spec, sample in s[2]:
@@ -536,14 +539,14 @@ def ds_type(lang):
 
 def ds_shape(lang):
     W, H = 1200, 360
-    s = {"en": ("CORNER RADII", "apple.css:13 · nested panels 13 px keep corners concentric", "CONTROL HEIGHTS", "pointer: fine · apple.css:767–773",
+    s = pick({"en": ("CORNER RADII", "apple.css:13 · nested panels 13 px keep corners concentric", "CONTROL HEIGHTS", "pointer: fine · apple.css:767–773",
                 "Touch screens (pointer: coarse) raise every control to 44 px (small ones to 40).",
                 [("window / dialog", 24), ("card", 18), ("nested", 13), ("field", 11), ("control", 999)],
                 [("small", 28), ("default", 36), ("large", 44)]),
          "pt": ("RAIOS DE CANTO", "apple.css:13 · painéis dentro de painéis com 13 px mantêm os cantos concêntricos", "ALTURAS DOS CONTROLOS", "pointer: fine · apple.css:767–773",
                 "Em ecrãs táteis (pointer: coarse) todos os controlos sobem para 44 px (os pequenos para 40).",
                 [("janela / diálogo", 24), ("cartão", 18), ("encaixado", 13), ("campo", 11), ("controlo", 999)],
-                [("pequeno", 28), ("normal", 36), ("grande", 44)])}[lang]
+                [("pequeno", 28), ("normal", 36), ("grande", 44)])}, lang, "ds_shape")
     p = [t(40, 46, s[0], 12, 700, GOLD, extra=' letter-spacing="3"'), t(40, 66, s[1], 11.5, 500, MUTED)]
     for i, (nm, r) in enumerate(s[5]):
         x = 40 + i * 132
@@ -577,14 +580,14 @@ def ds_shape(lang):
 def ds_components(lang):
     W, H = 1200, 560
     A, AI, A2 = "#c9a45c", "#141008", "#e2c385"
-    s = {"en": ("COMPONENTS", "Drawn with the X Delta Core preset, dark mode", "Deploy", "Cancel", "Delete", "More",
+    s = pick({"en": ("COMPONENTS", "Drawn with the X Delta Core preset, dark mode", "Deploy", "Cancel", "Delete", "More",
                 [("ok", "Online"), ("warn", "Expiring"), ("bad", "Failed"), ("info", "Preview"), ("mute", "Off")],
                 ["Summary", "Metrics", "Domains", "Tasks"], "Domain", "app.example.com", "Use a valid domain name.", "Two-factor code",
                 "Backup finished", "3 destinations · 41 s", ".button · .badge · .tabs · .field · .switch-btn · .otp · .toast"),
          "pt": ("COMPONENTES", "Desenhados com a predefinição X Delta Core, modo escuro", "Publicar", "Cancelar", "Apagar", "Mais",
                 [("ok", "Online"), ("warn", "A expirar"), ("bad", "Falhou"), ("info", "Pré-visualização"), ("mute", "Desligado")],
                 ["Resumo", "Métricas", "Domínios", "Tarefas"], "Domínio", "app.exemplo.pt", "Usa um nome de domínio válido.", "Código de dois passos",
-                "Backup concluído", "3 destinos · 41 s", ".button · .badge · .tabs · .field · .switch-btn · .otp · .toast")}[lang]
+                "Backup concluído", "3 destinos · 41 s", ".button · .badge · .tabs · .field · .switch-btn · .otp · .toast")}, lang, "ds_components")
     st = {"ok": "#4ade80", "warn": "#ffb547", "bad": "#ff5a5f", "info": A2, "mute": "#8a8f99"}
     p = [t(40, 46, s[0], 12, 700, GOLD, extra=' letter-spacing="3"'), t(40, 66, s[1], 12, 500, MUTED),
          t(W - 40, 46, s[14], 11.5, 500, MUTED, family=MONO, extra=' text-anchor="end"')]
@@ -666,10 +669,10 @@ def ds_components(lang):
 def ds_states(lang):
     W, H = 1200, 220
     A, AI = "#c9a45c", "#141008"
-    s = {"en": ("STATES", ["Rest", "Hover", "Pressed", "Focus", "Busy", "Disabled"],
+    s = pick({"en": ("STATES", ["Rest", "Hover", "Pressed", "Focus", "Busy", "Disabled"],
                 ["", "", "scale .97 · brightness .94", "3 px ring · offset 2", ".is-busy", "opacity .5"], "Deploy"),
          "pt": ("ESTADOS", ["Repouso", "Cursor por cima", "Premido", "Foco", "Ocupado", "Desativado"],
-                ["", "", "scale .97 · brightness .94", "anel 3 px · offset 2", ".is-busy", "opacity .5"], "Publicar")}[lang]
+                ["", "", "scale .97 · brightness .94", "anel 3 px · offset 2", ".is-busy", "opacity .5"], "Publicar")}, lang, "ds_states")
     p = [t(40, 46, s[0], 12, 700, GOLD, extra=' letter-spacing="3"')]
     for i, (name, note) in enumerate(zip(s[1], s[2])):
         cx = 40 + i * 190
@@ -735,7 +738,7 @@ def diagram(name, lang, W, H, title, parts, alt):
 
 
 def arch_overview(lang):
-    s = {"en": dict(title="SYSTEM OVERVIEW", you="Your computer", browser="Browser", ssh="SSH tunnel (default)", direct="Direct access (opt-in)",
+    s = pick({"en": dict(title="SYSTEM OVERVIEW", you="Your computer", browser="Browser", ssh="SSH tunnel (default)", direct="Direct access (opt-in)",
                     cfa="Cloudflare Access (optional)", server="Linux server", svc="xdc-panel · systemd · uvicorn + FastAPI",
                     mw="Middleware", mw2="proxy · gzip · security", routes="Routers", routes2="server/*.py, one per area", queue="Job queue",
                     queue2="audited, serialised", run="system.run", run2="argument lists, no shell", web="Interface", web2="web/: HTML, CSS, JS, no build",
@@ -748,7 +751,7 @@ def arch_overview(lang):
                     queue2="auditada, em série", run="system.run", run2="listas de argumentos, sem shell", web="Interface", web2="web/: HTML, CSS, JS, sem build",
                     os="Gerido no sistema", data="Dados e definições", gh="GitHub", gh2="código, deploys, atualizações do painel", screen="Ecrã do monitor",
                     screen2="xdc-screen · quiosque em 127.0.0.1:8096", sse="SSE /api/stream a cada 5 s",
-                    alt="Visão geral: o browser do teu computador chega ao serviço xdc-panel no servidor Linux por túnel SSH (por omissão), por acesso direto quando ligado, ou pelo Cloudflare Access. Lá dentro, middleware, routers, uma fila de operações auditada e o system.run comandam Nginx, Docker, systemd, firewall, bases de dados, backups e cloudflared. Os dados ficam em /var/lib/xdc-panel e /etc/xdc-panel; o GitHub fornece código, deploys e atualizações; o xdc-screen mostra o estado no monitor do servidor.")}[lang]
+                    alt="Visão geral: o browser do teu computador chega ao serviço xdc-panel no servidor Linux por túnel SSH (por omissão), por acesso direto quando ligado, ou pelo Cloudflare Access. Lá dentro, middleware, routers, uma fila de operações auditada e o system.run comandam Nginx, Docker, systemd, firewall, bases de dados, backups e cloudflared. Os dados ficam em /var/lib/xdc-panel e /etc/xdc-panel; o GitHub fornece código, deploys e atualizações; o xdc-screen mostra o estado no monitor do servidor.")}, lang, "arch_overview")
     W, H = 1200, 640
     p = []
     p.append(f'<rect x="36" y="80" width="290" height="290" rx="16" fill="{CARD}" stroke="{EDGE2}"/>')
@@ -789,7 +792,7 @@ def arch_overview(lang):
 
 
 def arch_request(lang):
-    s = {"en": ("REQUEST FLOW", ["TrustedProxy", "Compress", "Local proxy?", "Tunnel only", "Public path?", "Session", "Role", "2FA required", "CSRF", "Origin", "Router", "Job queue"],
+    s = pick({"en": ("REQUEST FLOW", ["TrustedProxy", "Compress", "Local proxy?", "Tunnel only", "Public path?", "Session", "Role", "2FA required", "CSRF", "Origin", "Router", "Job queue"],
                 ["Cloudflare client IP", "gzip ≥ 800 B", "forwarding headers", "403 off loopback", "auth, health, hooks", "xdc_session · SHA-256", "forbidden_for", "set up 2FA first",
                  "x-csrf-token", "XDC_ORIGIN", "server/*.py", "≤ 8 queued · audited"],
                 "Every response: nosniff · X-Frame-Options DENY · CSP · no-store on /api",
@@ -798,14 +801,14 @@ def arch_request(lang):
                 ["IP real da Cloudflare", "gzip ≥ 800 B", "cabeçalhos de reencaminhamento", "403 fora do loopback", "auth, health, hooks", "xdc_session · SHA-256", "forbidden_for", "configurar 2FA primeiro",
                  "x-csrf-token", "XDC_ORIGIN", "server/*.py", "≤ 8 em fila · auditada"],
                 "Todas as respostas: nosniff · X-Frame-Options DENY · CSP · no-store em /api",
-                "Fluxo de um pedido: TrustedProxy, Compress, deteção de proxy local, verificação só por túnel, caminhos públicos, cookie de sessão, função, 2FA obrigatório, token CSRF, verificação da origem e depois o router; as operações longas vão para a fila auditada.")}[lang]
+                "Fluxo de um pedido: TrustedProxy, Compress, deteção de proxy local, verificação só por túnel, caminhos públicos, cookie de sessão, função, 2FA obrigatório, token CSRF, verificação da origem e depois o router; as operações longas vão para a fila auditada.")}, lang, "arch_request")
     W, H = 1200, 360
     p = []
     for i, (lab, sub) in enumerate(zip(s[1], s[2])):
         row, col = divmod(i, 6)
         x = 36 + col * 190 if row == 0 else 36 + (5 - col) * 190
         y = 74 + row * 130
-        hi = lab in ("Router", "Job queue", "Fila", "Tunnel only", "Só por túnel")
+        hi = i in (3, 10, 11)          # só por túnel, router, fila
         p.append(f'<rect x="{x}" y="{y}" width="170" height="78" rx="14" fill="{CARD2}" stroke="{GOLD if hi else EDGE2}" stroke-opacity="{0.75 if hi else 1}"/>')
         p.append(t(x + 14, y + 24, f"{i + 1:02d}", 10.5, 700, GOLD, extra=' letter-spacing="2"'))
         p.append(t(x + 14, y + 46, lab, 14.5, 800, TXT))
@@ -823,16 +826,16 @@ def arch_request(lang):
 
 
 def arch_update(lang):
-    s = {"en": ("PANEL UPDATE", ["Check", "Confirm", "Re-read head", "Download", "Extract", "Signatures", "Snapshot", "Back up code", "Replace", "Dependencies", "Start test", "Restart"],
+    s = pick({"en": ("PANEL UPDATE", ["Check", "Confirm", "Re-read head", "Download", "Extract", "Signatures", "Snapshot", "Back up code", "Replace", "Dependencies", "Start test", "Restart"],
                 ["GitHub · ETag · 30 s / 5 min", "you accept the commit", "must equal the sha", "exact commit · ≤ 80 MB", "safe paths only", "XDC-SIG · verified commit (opt.)",
                  "panel data", "panel-backups/ (3)", "server/ web/ scripts/ docs", "pip if needed", "import server.app", "systemd-run · 1 s"],
                 "fails → restore the backup, the running version stays", "Data, sites, domains, databases and settings are never touched.",
                 "Panel update: check GitHub, confirm, re-read the head, download the exact commit, extract safely, check signatures, snapshot data, back up code, replace files, install dependencies if needed, start test (restore on failure), restart."),
          "pt": ("ATUALIZAÇÃO DO PAINEL", ["Verificar", "Confirmar", "Reler a ponta", "Descarregar", "Extrair", "Assinaturas", "Snapshot", "Cópia do código", "Substituir", "Dependências", "Teste de arranque", "Reiniciar"],
-                ["GitHub · ETag · 30 s / 5 min", "aceitas o commit", "tem de ser o mesmo sha", "commit exato · ≤ 80 MB", "só caminhos seguros", "XDC-SIG · commit verificado (opc.)",
+                ["GitHub · ETag · 30 s / 5 min", "aceitas o commit", "tem de ser o mesmo sha", "commit exato · ≤ 80 MB", "só caminhos seguros", "XDC-SIG · commit verif. (opc.)",
                  "dados do painel", "panel-backups/ (3)", "server/ web/ scripts/ docs", "pip se preciso", "import server.app", "systemd-run · 1 s"],
                 "falha → repõe a cópia, a versão em uso mantém-se", "Dados, sites, domínios, bases de dados e definições nunca são tocados.",
-                "Atualização do painel: verificar no GitHub, confirmar, reler a ponta, descarregar o commit exato, extrair com segurança, verificar assinaturas, snapshot dos dados, cópia do código, substituir ficheiros, dependências se preciso, teste de arranque (repõe em caso de falha), reiniciar.")}[lang]
+                "Atualização do painel: verificar no GitHub, confirmar, reler a ponta, descarregar o commit exato, extrair com segurança, verificar assinaturas, snapshot dos dados, cópia do código, substituir ficheiros, dependências se preciso, teste de arranque (repõe em caso de falha), reiniciar.")}, lang, "arch_update")
     W, H = 1200, 400
     p = []
     for i, (lab, sub) in enumerate(zip(s[1], s[2])):
@@ -856,7 +859,7 @@ def arch_update(lang):
 
 
 def arch_pairing(lang):
-    s = {"en": dict(title="VIGIL PAIRING · PROTOCOL V1", pill="KEEL SIDE IN server/vigil.py · APP IN DEVELOPMENT", admin="Administrator (Keel UI)", keel="XDC Keel server", phone="Vigil (phone)",
+    s = pick({"en": dict(title="VIGIL PAIRING · PROTOCOL V1", pill="KEEL SIDE IN server/vigil.py · APP IN DEVELOPMENT", admin="Administrator (Keel UI)", keel="XDC Keel server", phone="Vigil (phone)",
                     m=["password + 2FA → POST /api/vigil/pair/offer", "QR: vigil://pair?v=1&u&t&k  (t: 16 bytes, 120 s, single use)", "scan QR",
                        "POST /pair/claim {token, device_key, nonce}", "{request, sas, keel_sig}  · Ed25519 over the transcript",
                        "verify keel_sig with k · show 6-digit SAS", "pending request with the same SAS", "approve", "signed POST /pair/status every 2 s → approved",
@@ -867,7 +870,7 @@ def arch_pairing(lang):
                        "POST /pair/claim {token, device_key, nonce}", "{request, sas, keel_sig}  · Ed25519 sobre a transcrição",
                        "verifica keel_sig com k · mostra o SAS de 6 dígitos", "pedido pendente com o mesmo SAS", "aprovar", "POST /pair/status assinado a cada 2 s → aprovado",
                        "pedidos assinados: chave do dispositivo · hora ± 60 s · nonce · SHA-256 do corpo"],
-                    alt="Emparelhamento Vigil, protocolo v1 (lado do Keel em server/vigil.py, app em desenvolvimento): o administrador volta a introduzir a palavra-passe e o 2FA para criar uma oferta; o Keel mostra um QR com o endereço, um token de uso único válido 120 segundos e a sua chave pública; o telemóvel lê-o e reclama com a chave do dispositivo e um nonce; o Keel responde com o id do pedido, um SAS de 6 dígitos e uma assinatura Ed25519 sobre a transcrição; o telemóvel verifica-a e mostra o SAS; o administrador aprova o pedido pendente com o mesmo SAS; o telemóvel consulta um estado assinado até ser aprovado; depois, cada pedido é assinado com a chave do dispositivo, limitado no tempo e de uso único.")}[lang]
+                    alt="Emparelhamento Vigil, protocolo v1 (lado do Keel em server/vigil.py, app em desenvolvimento): o administrador volta a introduzir a palavra-passe e o 2FA para criar uma oferta; o Keel mostra um QR com o endereço, um token de uso único válido 120 segundos e a sua chave pública; o telemóvel lê-o e reclama com a chave do dispositivo e um nonce; o Keel responde com o id do pedido, um SAS de 6 dígitos e uma assinatura Ed25519 sobre a transcrição; o telemóvel verifica-a e mostra o SAS; o administrador aprova o pedido pendente com o mesmo SAS; o telemóvel consulta um estado assinado até ser aprovado; depois, cada pedido é assinado com a chave do dispositivo, limitado no tempo e de uso único.")}, lang, "arch_pairing")
     W, H = 1200, 640
     lanes = [(200, s["admin"], "users"), (600, s["keel"], "server"), (1000, s["phone"], "phone")]
     p = []
@@ -909,14 +912,14 @@ def prd_roadmap(lang):
             continue
         items = re.findall(r"(?m)^### .*·\s*([SML])\s*·\s*(P\d)\s*$", body)
         areas.append((int(m.group(1)), m.group(2).strip(), len(items), sum(1 for _, pr in items if pr == "P1")))
-    s = {"en": ("ROADMAP 0.9 · FROM docs/roadmap-0.9.md", "items", "P1", "1.0: installer and updates validated on several distributions"),
-         "pt": ("ROADMAP 0.9 · DE docs/roadmap-0.9.md", "itens", "P1", "1.0: instalador e atualizações validados em várias distribuições")}[lang]
+    s = pick({"en": ("ROADMAP 0.9 · FROM docs/roadmap-0.9.md", "items", "P1", "1.0: installer and updates validated on several distributions"),
+         "pt": ("ROADMAP 0.9 · DE docs/roadmap-0.9.md", "itens", "P1", "1.0: instalador e atualizações validados em várias distribuições")}, lang, "prd_roadmap")
     W, H = 1200, 420
     p = []
     for i, (num, name, cnt, p1) in enumerate(areas):
         col, row = i % 4, i // 4
         x, y = 36 + col * 284, 70 + row * 100
-        label = AREA_EN[num - 1] if lang == "en" else name
+        label = name if lang == "pt" else (AREA_EN[num - 1] if lang == "en" else extra(lang)["prd_areas"][num - 1])
         p.append(f'<rect x="{x}" y="{y}" width="268" height="86" rx="14" fill="{CARD2}" stroke="{EDGE2}"/>')
         p.append(t(x + 16, y + 26, f"{num:02d}", 11, 700, GOLD, extra=' letter-spacing="2"'))
         for k, ln in enumerate(wrap(label, 14, 236)[:2]):
@@ -925,7 +928,7 @@ def prd_roadmap(lang):
         p.append(f'<rect x="{x + 16}" y="{y + 76}" width="236" height="3" rx="1.5" fill="{EDGE2}"/>')
         p.append(f'<rect x="{x + 16}" y="{y + 76}" width="{n(236 * p1 / max(cnt, 1))}" height="3" rx="1.5" fill="{GOLD}"/>')
     p.append(t(36, 396, s[3], 12.5, 600, SOFT))
-    alt = s[0] + ": " + "; ".join(f"{(AREA_EN[a - 1] if lang == 'en' else b)} {c} {s[1]}, {d} P1" for a, b, c, d in areas)
+    alt = s[0] + ": " + "; ".join(f"{(b if lang == 'pt' else (AREA_EN[a - 1] if lang == 'en' else extra(lang)['prd_areas'][a - 1]))} {c} {s[1]}, {d} P1" for a, b, c, d in areas)
     diagram("prd-roadmap", lang, W, H, s[0], p, alt)
 
 
@@ -937,7 +940,7 @@ if __name__ == "__main__":
     build_contributing()
     build_changelog()
     build_new_headers()
-    for lang in ("en", "pt"):
+    for lang in available():
         ds_palette(lang); ds_accents(lang); ds_type(lang); ds_shape(lang); ds_components(lang); ds_states(lang)
         arch_overview(lang); arch_request(lang); arch_update(lang); arch_pairing(lang)
         prd_roadmap(lang)

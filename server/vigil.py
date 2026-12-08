@@ -25,11 +25,12 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, qr, store, system, vault
+from . import accounts, machine, qr, store, system, vault
 
 router = APIRouter(prefix='/api/vigil')
 VERSION = 1
 OFFER_TTL = 120
+DESKTOP_OFFER_TTL = 300   # copiar, mudar de janela e colar demora mais do que apontar a câmara
 TOKEN_BYTES = 16          # 128 bits, 120 s, uso único e tentativas limitadas: chega, e mantém o QR pequeno
 REQUEST_TTL = 300
 CLOCK_SKEW = 60
@@ -84,6 +85,9 @@ def _ensure():
         CREATE TABLE IF NOT EXISTS vigil_nonces(nonce TEXT PRIMARY KEY, seen REAL);
         CREATE TABLE IF NOT EXISTS vigil_links(token_hash TEXT PRIMARY KEY, device_id TEXT, user_id INTEGER, expires REAL, used REAL);
         ''')
+        # 1.1: o código também pode ser para um computador sem telemóvel (copiado e colado em vez de lido pela câmara)
+        if 'target' not in {r[1] for r in db.execute('PRAGMA table_info(vigil_offers)')}:
+            db.execute("ALTER TABLE vigil_offers ADD COLUMN target TEXT DEFAULT 'phone'")
 
 
 _ready = {'done': False}
@@ -207,12 +211,21 @@ class OfferIn(BaseModel):
     otp: str = Field('', max_length=20)
     role: str = Field('operator', pattern='^(operator|admin)$')
     url: str = Field('', max_length=200)
+    target: str = Field('phone', pattern='^(phone|desktop)$')
 
 
 @router.post('/pair/offer')
 def offer(data: OfferIn, request: Request):
     ready()
     user = _admin(request)
+    # Um telemóvel emparelhado abre o painel e o terminal: só com palavra-passe E segundo passo, nunca só com a palavra-passe.
+    if not user.get('totp_enabled'):
+        raise HTTPException(409, 'Ativa primeiro a verificação em dois passos na tua conta. '
+                                 'Sem ela, quem soubesse a palavra-passe podia emparelhar um telemóvel.')
+    if not (data.otp or '').strip():
+        raise HTTPException(400, 'Indica o código da aplicação de autenticação.')
+    if _session_from_vigil(request):
+        raise HTTPException(403, 'Uma sessão aberta pela aplicação Vigil não pode emparelhar outros dispositivos. Entra no painel com a palavra-passe.')
     accounts.confirm_identity(user, data.password, data.otp)
     _throttle('offer:' + str(user['id']), limit=10)
     url = panel_url(request, data.url.strip() or None)
@@ -225,11 +238,14 @@ def offer(data: OfferIn, request: Request):
     uri = pair_uri(url, token, keel)
     if len(uri.encode()) > qr.capacity(10):
         raise HTTPException(400, 'O endereço do painel é demasiado longo para caber no código QR.')
-    store.execute('INSERT INTO vigil_offers(id,token_hash,user_id,role,url,created,expires) VALUES (?,?,?,?,?,?,?)',
-                  (offer_id, hashlib.sha256(token).hexdigest(), user['id'], data.role, url, now, now + OFFER_TTL))
-    store.audit('vigil.offer', f'{offer_id} ({data.role})', actor=user['username'])
-    return {'id': offer_id, 'expires': now + OFFER_TTL, 'uri': uri, 'qr': qr.data_uri(uri, scale=6), 'url': url,
-            'fingerprint': fingerprint(keel)}
+    desktop = data.target == 'desktop'
+    ttl = DESKTOP_OFFER_TTL if desktop else OFFER_TTL
+    store.execute('INSERT INTO vigil_offers(id,token_hash,user_id,role,url,created,expires,target) VALUES (?,?,?,?,?,?,?,?)',
+                  (offer_id, hashlib.sha256(token).hexdigest(), user['id'], data.role, url, now, now + ttl, data.target))
+    store.audit('vigil.offer', f'{offer_id} ({data.role}, {data.target})', actor=user['username'])
+    # Para o computador o código é o mesmo URI, em texto para copiar e colar: a chave do painel vai fixada nele, como no QR.
+    return {'id': offer_id, 'expires': now + ttl, 'uri': uri, 'qr': None if desktop else qr.data_uri(uri, scale=6), 'url': url,
+            'fingerprint': fingerprint(keel), 'target': data.target}
 
 
 # ---------------------------------------------------------------- 2. reclamação (telemóvel, sem sessão)
@@ -238,7 +254,7 @@ class ClaimIn(BaseModel):
     token: str = Field(..., max_length=64)
     device_key: str = Field(..., max_length=64)
     name: str = Field(..., min_length=1, max_length=60)
-    platform: str = Field(..., pattern='^(android|ios)$')
+    platform: str = Field(..., pattern='^(android|ios|windows|macos|linux)$')
     nonce: str = Field(..., max_length=40)
 
 
@@ -260,6 +276,11 @@ def claim(data: ClaimIn, request: Request):
             raise HTTPException(410, 'Código expirado ou já usado. Gera um novo código no painel.')
         store.execute('UPDATE vigil_offers SET used=? WHERE id=?', (now, rows[0]['id']))
     o = rows[0]
+    # Um código QR (telemóvel) só serve a telemóveis; um código para colar só serve a computadores. O código já ficou gasto.
+    wanted = DESKTOPS if (o.get('target') or 'phone') == 'desktop' else PHONES
+    if data.platform not in wanted:
+        store.audit('vigil.claim.refused', f'{ip} · plataforma {data.platform} num código para {o.get("target") or "phone"}')
+        raise HTTPException(403, 'Este código é para ' + ('um computador.' if wanted is DESKTOPS else 'um telemóvel.') + ' Gera um novo código no painel.')
     name = re.sub(r'[\x00-\x1f<>]', '', data.name).strip()[:60] or 'Dispositivo'
     if store.query('SELECT id FROM vigil_devices WHERE public_key=? AND revoked IS NULL', (b64e(device_key),)):
         raise HTTPException(409, 'Este dispositivo já está emparelhado com este painel.')
@@ -314,6 +335,8 @@ def decide(request_id: str, data: DecisionIn, request: Request):
         if not rows:
             raise HTTPException(404, 'Pedido não encontrado ou já expirou.')
         r = rows[0]
+        if r['user_id'] != user['id']:
+            raise HTTPException(403, 'Só o administrador que gerou o código QR pode aprovar este pedido.')
         if not data.approve:
             store.execute("UPDATE vigil_requests SET state='rejected' WHERE id=?", (request_id,))
             store.audit('vigil.rejected', f"{r['name']} ({r['platform']})", actor=user['username'])
@@ -410,7 +433,7 @@ async def pair_status(request: Request):
         return {'state': r['state']}
     url = (store.query('SELECT url FROM vigil_devices WHERE id=?', (r['device_id'],)) or [{'url': ''}])[0]['url']
     return {'state': 'approved', 'device': r['device_id'], 'role': r['role'],
-            'server': {'id': server_id(), 'name': server_name(), 'url': url}}
+            'server': {'id': server_id(), 'name': server_name(), 'url': url, 'hardware': machine.hardware()}}
 
 
 def server_id():
@@ -429,7 +452,7 @@ async def summary(request: Request):
         notes = features.notifications()
     except Exception:
         notes = []
-    return {'server': {'id': server_id(), 'name': server_name(), 'keel': core.VERSION, 'host': system.host()},
+    return {'server': {'id': server_id(), 'name': server_name(), 'keel': core.VERSION, 'host': system.host(), 'hardware': machine.hardware()},
             'metrics': metric, 'sites': {'total': len(sites), 'published': sum(1 for s in sites if s.get('deployed_at'))},
             'alerts': {'danger': sum(1 for n in notes if n.get('level') == 'danger'), 'warning': sum(1 for n in notes if n.get('level') == 'warning')},
             'device': {'id': device['id'], 'role': device['role']}, 'tunnel': tunnel_state()}
@@ -475,12 +498,36 @@ def open_link(token: str, request: Request):
         return HTMLResponse(_page('Dispositivo revogado', 'Este dispositivo já não tem acesso a este painel.'), status_code=403)
     store.audit('session.login', f"{_ip(request)} (Vigil: {devices[0]['name']})", actor=(store.query('SELECT username FROM users WHERE id=?', (rows[0]['user_id'],)) or [{'username': 'admin'}])[0]['username'])
     issued = _core().session_response(request, rows[0]['user_id'])
+    _remember_vigil_session(issued.headers['set-cookie'])
     # A navegação veio de outra aplicação: o cookie SameSite=Strict só segue numa navegação iniciada por esta página,
     # por isso a página abre o painel com um refresh em vez de um redirecionamento.
     response = HTMLResponse(_page('A abrir o painel…', 'Sessão iniciada pela aplicação Vigil.', refresh=True))
     response.headers.append('set-cookie', issued.headers['set-cookie'])
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+VIGIL_SESSION_TTL = 72 * 3600
+
+
+def _remember_vigil_session(set_cookie):
+    """Marca a sessão aberta por um link do Vigil: essa sessão usa o painel, mas não emparelha novos dispositivos."""
+    found = re.search(r'xdc_session=([^;]+)', set_cookie or '')
+    if not found:
+        return
+    now = time.time()
+    with _lock:
+        marked = {k: v for k, v in (store.setting('vigil:sessions', {}) or {}).items() if v > now}
+        marked[hashlib.sha256(found[1].encode()).hexdigest()] = now + VIGIL_SESSION_TTL
+        store.set_setting('vigil:sessions', marked)
+
+
+def _session_from_vigil(request):
+    token = request.cookies.get('xdc_session', '')
+    if not token:
+        return False
+    marked = store.setting('vigil:sessions', {}) or {}
+    return marked.get(hashlib.sha256(token.encode()).hexdigest(), 0) > time.time()
 
 
 def _page(title, text, refresh=False):
@@ -641,7 +688,74 @@ def devices(request: Request):
     _admin(request)
     rows = store.query('SELECT id,name,platform,role,parent,created,last_seen,last_ip FROM vigil_devices WHERE revoked IS NULL ORDER BY created')
     keel = identity_public()
-    return {'devices': rows, 'fingerprint': fingerprint(keel), 'server': {'id': server_id(), 'name': server_name()}, 'tunnel': tunnel_state()}
+    return {'devices': rows, 'fingerprint': fingerprint(keel), 'server': {'id': server_id(), 'name': server_name()}, 'tunnel': tunnel_state(),
+            'hardware': {'detected': machine.detect(), 'chosen': machine.chosen_kind(), 'kinds': [[k, machine.LABELS[k]] for k in machine.KINDS]},
+            'two_factor': bool(accounts.current_user(request).get('totp_enabled'))}
+
+
+# ---------------------------------------------------------------- descarregar a aplicação (antes do código QR)
+APP_REPOSITORY = 'X-Delta-Core/xdc-vigil.server'
+APP_DOWNLOADS = {   # nomes estáveis das versões publicadas (xdc-vigil.server/.github/workflows/release.yml)
+    'android': 'vigil-android.apk',
+    'windows': 'Vigil-Setup-x64.exe',
+    'macos': 'Vigil-macOS.dmg',
+}
+APP_CACHE = 1800
+_app_cache = {'at': 0.0, 'value': None}
+
+
+def latest_url(name):
+    return f'https://github.com/{APP_REPOSITORY}/releases/latest/download/{name}'
+
+
+def app_release(refresh=False):
+    """Última versão publicada da Vigil no GitHub (guardada 30 min). Sem versão publicada, diz isso em vez de dar links partidos."""
+    if not refresh and _app_cache['value'] and time.time() - _app_cache['at'] < APP_CACHE:
+        return _app_cache['value']
+    value = {'available': False, 'version': None, 'published': None, 'page': f'https://github.com/{APP_REPOSITORY}/releases',
+             'repository': f'https://github.com/{APP_REPOSITORY}', 'assets': {}, 'error': None}
+    try:
+        from . import gitops
+        r = gitops.gh(f'/repos/{APP_REPOSITORY}/releases/latest', timeout=8)
+        if r.status_code == 200:
+            release = r.json()
+            names = {a.get('name'): a for a in release.get('assets') or []}
+            for platform, name in APP_DOWNLOADS.items():
+                if name in names:
+                    value['assets'][platform] = {'name': name, 'url': latest_url(name), 'size': names[name].get('size')}
+            value.update(available=bool(value['assets']), version=str(release.get('tag_name') or '').lstrip('v') or None,
+                         published=release.get('published_at'), page=release.get('html_url') or value['page'])
+        elif r.status_code != 404:
+            value['error'] = f'O GitHub respondeu {r.status_code}.'
+    except Exception as exc:   # sem internet ou GitHub em baixo: o painel continua, só sem links
+        value['error'] = str(exc)[:200]
+    _app_cache.update(at=time.time(), value=value)
+    return value
+
+
+@router.get('/app')
+def app_downloads(request: Request, refresh: bool = False):
+    _admin(request)
+    value = dict(app_release(refresh))
+    android = value['assets'].get('android')
+    # O telemóvel lê este código com a câmara e descarrega o APK diretamente do GitHub (nunca passa pelo painel).
+    value['android_qr'] = qr.data_uri(android['url'], scale=5) if android else None
+    return value
+
+
+class HardwareIn(BaseModel):
+    kind: str = Field('', max_length=20)
+
+
+@router.post('/hardware')
+def hardware_choose(data: HardwareIn, request: Request):
+    """O administrador corrige o tipo de máquina que o Vigil mostra («» volta à deteção automática)."""
+    user = _admin(request)
+    if data.kind and data.kind not in machine.KINDS:
+        raise HTTPException(400, 'Tipo de máquina desconhecido.')
+    store.set_setting('vigil:hardware', {'kind': data.kind} if data.kind else {})
+    store.audit('vigil.hardware', data.kind or 'automático', actor=user['username'])
+    return {'chosen': machine.chosen_kind(), 'hardware': machine.hardware()}
 
 
 @router.delete('/devices/{device_id}')

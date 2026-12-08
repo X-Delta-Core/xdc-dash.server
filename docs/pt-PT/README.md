@@ -92,11 +92,12 @@ Cada área, com as opções, limites e capturas, está no **[guia completo](GUIA
 | Documento | O que tem |
 |---|---|
 | **[Guia](GUIA.md)** | Cada área do painel, a configuração e os comandos |
-| **[Arquitetura](arquitetura.md)** | Componentes, fluxo de pedidos, dados, segurança e assinaturas, atualizações do painel, túneis e o protocolo de emparelhamento do Vigil, com diagramas |
+| **[Arquitetura](arquitetura.md)** | Componentes, fluxo de pedidos, dados, segurança e assinaturas, atualizações do painel, túneis e o protocolo de emparelhamento do [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), com diagramas |
 | **[Design system](design-system.md)** | Cor, tipografia, forma, componentes, ícones, estados e movimento, tirados do código da interface |
 | **[Requisitos de produto](prd.md)** | Problema, utilizadores, objetivos, funcionalidades por área, requisitos não funcionais, métricas e roadmap |
-| **[Protocolo de emparelhamento do Vigil](../vigil-pairing.md)** | O contrato entre o painel e a app Vigil, em inglês: oferta por QR, reclamação, confirmação de 6 dígitos, pedidos assinados e a API dos dispositivos |
+| **[Protocolo de emparelhamento do Vigil](../vigil-pairing.md)** | O contrato entre o painel e a app [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), em inglês: oferta por QR, reclamação, confirmação de 6 dígitos, pedidos assinados e a API dos dispositivos |
 | **[Changelog](CHANGELOG.md)** · **[Contribuir](CONTRIBUTING.md)** | Todas as versões desde a 0.1.0 · como propor uma melhoria |
+| **[Política de segurança](SECURITY.md)** | Como comunicar uma vulnerabilidade em privado, o que acontece a seguir e o que está abrangido |
 
 <a name="requisitos"></a>
 <img src="../assets/v1/sec-04-pt.svg" width="100%" alt="04 — Requisitos"/>
@@ -158,7 +159,7 @@ Preferes abrir o painel sem túnel? Em **Definições → Segurança → Acesso 
 | Firewall | O SSH é garantido antes de ativar o bloqueio, e o painel recusa regras que te deixariam sem acesso |
 | Atualizações | O commit exato é recusado se faltarem as assinaturas do autor; se algo falhar depois de instalar, a versão anterior é reposta sozinha |
 
-Encontraste uma vulnerabilidade? Não abras uma issue pública: escreve ao autor por mensagem privada no GitHub ([@Leonwardo](https://github.com/Leonwardo)).
+Encontraste uma vulnerabilidade? Não abras uma issue pública: escreve ao autor por mensagem privada no GitHub ([@Leonwardo](https://github.com/Leonwardo)) ou segue a [política de segurança](SECURITY.md).
 
 <a name="atualizar-e-desinstalar"></a>
 <img src="../assets/v1/sec-08-pt.svg" width="100%" alt="08 — Atualizar e desinstalar"/>
@@ -231,9 +232,9 @@ Não. O código é público para ler e grátis para usar, incluindo dentro de um
 <a name="vigil"></a>
 <img src="../assets/v1/sec-10-pt.svg" width="100%" alt="10 — Vigil, em desenvolvimento"/>
 
-<img src="../assets/v1/vigil-pt.svg" width="100%" alt="Vigil — app desktop e mobile, em desenvolvimento. A app companheira do XDC Keel: os servidores sempre à vista no macOS, Windows e Android, com iOS mais tarde, por um canal cifrado."/>
+<a href="https://github.com/X-Delta-Core/xdc-vigil.server"><img src="../assets/v1/vigil-pt.svg" width="100%" alt="Vigil — app desktop e mobile, em desenvolvimento. A app companheira do XDC Keel: os servidores sempre à vista no macOS, Windows e Android, com iOS mais tarde, por um canal cifrado."/></a>
 
-**Vigil (em desenvolvimento)** é a app companheira do XDC Keel: uma vista discreta de todos os servidores no computador e uma app no telemóvel com estado, alertas e ações rápidas. Um servidor só se adiciona lendo o QR code mostrado no seu próprio XDC Keel (*Definições → Vigil*), e cada pedido a partir daí é assinado pelo dispositivo. O lado do painel já existe; a app ainda não está disponível. Como funciona o emparelhamento: [Arquitetura → Emparelhamento com o Vigil](arquitetura.md#emparelhamento-com-o-vigil); o protocolo completo, partilhado pelo painel e pela app: [docs/vigil-pairing.md](../vigil-pairing.md) (em inglês).
+**[Vigil](https://github.com/X-Delta-Core/xdc-vigil.server) (em desenvolvimento)** é a app companheira do XDC Keel: uma vista discreta de todos os servidores no computador e uma app no telemóvel com estado, alertas e ações rápidas. Em *Definições → Aplicação Vigil* o painel começa por propor a instalação: um código QR descarrega a app para Android a partir da versão mais recente da Vigil no GitHub, com as transferências para Windows e macOS ao lado; o iPhone chega numa fase posterior. Depois, um servidor só se adiciona lendo o código QR mostrado no seu próprio XDC Keel ou, num computador sem telemóvel, colando um código válido durante 5 minutos. Os dois pedem um administrador com verificação em dois passos, que escreve a palavra-passe e o código de 6 dígitos e depois aprova o dispositivo, e cada pedido a partir daí é assinado pelo dispositivo. O painel também diz à Vigil que tipo de máquina é o servidor, para a app o mostrar. O lado do painel já existe; a app é um protótipo, ainda em desenvolvimento, e o código dela é público em [X-Delta-Core/xdc-vigil.server](https://github.com/X-Delta-Core/xdc-vigil.server). Passo a passo: [Guia → Aplicação Vigil](GUIA.md#aplicação-vigil); como funciona o emparelhamento: [Arquitetura → Emparelhamento com o Vigil](arquitetura.md#emparelhamento-com-o-vigil); o protocolo completo, partilhado pelo painel e pela app: [docs/vigil-pairing.md](../vigil-pairing.md) (em inglês).
 
 <a name="licenca"></a>
 <img src="../assets/v1/sec-11-pt.svg" width="100%" alt="11 — Licença"/>

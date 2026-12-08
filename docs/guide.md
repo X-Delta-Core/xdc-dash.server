@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="pt-PT/GUIA.md"><img src="assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a></p>
+<p align="center"><img src="assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="pt-PT/GUIA.md"><img src="assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a>&nbsp;<a href="pt-BR/guide.md"><img src="assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="es/guide.md"><img src="assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="fr/guide.md"><img src="assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<a href="de/guide.md"><img src="assets/v1/lang-de-off.svg" height="34" alt="Deutsch"/></a></p>
 
 <img src="assets/v1/page-guide-en.svg" width="100%" alt="XDC Keel · Guide — the complete guide: every area of the panel, its configuration and its commands."/>
 
@@ -6,7 +6,13 @@ The [README](../README.md) is the short introduction: what XDC Keel is, the reco
 
 ## Read token (private repositories only)
 
-If you use a private mirror or fork, create a read-only token: GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*, with *Only select repositories* and `Contents: Read-only`. The token is stored **encrypted** on the server, is only used for panel updates and never appears in the interface.
+If you use a private mirror or fork, create a read-only token:
+
+1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
+2. **Resource owner:** the account or organisation that owns the repository. **Repository access:** *Only select repositories* → your repository.
+3. **Permissions:** `Contents: Read-only`. Choose any expiry you like.
+
+The token is stored **encrypted** on the server, is only used for panel updates and never appears in the interface. Revoke it on GitHub if you ever paste it somewhere you should not.
 
 ## Useful commands
 
@@ -19,7 +25,7 @@ If you use a private mirror or fork, create a read-only token: GitHub → Settin
 | Show the setup key (before creating the administrator) | `sudo cat /var/lib/xdc-panel/setup-token` |
 | Panel status | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
 | Remove the panel (keeps data and sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
-| **Remove everything** (server returns to its previous state) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
+| **Remove everything** (server returns to its previous state, without the panel) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
 
 `…/install.sh` is the full address from the first command. With the panel already installed you can also use the local file: `sudo bash /opt/xdc-panel/scripts/install.sh --uninstall --purge`.
 
@@ -100,7 +106,7 @@ Give the token nothing else: avoid Registrar **Admin** and Zone **Edit**, which 
 | **Domains and SSL** | Main domain (Cloudflare or wildcard), **Cloudflare Tunnel** for servers without a public IP, temporary public links, subdomains in one step, Let's Encrypt and wildcard. Shows and routes the domains of proxies already installed (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
 | **Console** | A real terminal and an SFTP-style file browser. |
-| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
+| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, the **Vigil app** (install and pairing), and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
 
 ### Interface
 
@@ -118,28 +124,40 @@ Curves are smooth, with gradient, grid and axes. When a new sample arrives the c
 
 Ready-made profiles (Balanced, Sites and APIs, Databases, Maximum security), search, filters and **values editable with a slider**. Each setting shows the current and recommended value, applies without a reboot and can be reverted individually.
 
+![Earlier version: the server Tuning tab with the optimisation score, the four profiles and the settings with sliders](screenshots/02-ajustes.jpg)
+
 ### Firewall with recommended setup
 
 A grade from A to D, the state of each layer (firewall, policy, SSH, panel, Fail2ban, ports and kernel) and recommendations by category. SSH is always guaranteed before blocking is enabled, and the panel refuses rules that would lock you out.
+
+![Earlier version: the recommended firewall setup dialog with its grade, the state of each layer and the recommended rules](screenshots/04-firewall-recomendada.jpg)
 
 ### Console: terminal and SFTP
 
 A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and paste on right-click**. It asks for your password, opens as root or another user, is audited and closes by itself after 20 minutes without keystrokes. The **Files** tab browses every folder, creates folders, uploads, downloads, renames and deletes.
 
+![Earlier version: the server console with a terminal open on a test virtual machine](screenshots/10-consola.jpg)
+
+![Earlier version: the server file browser listing the root folders](screenshots/11-ficheiros.jpg)
+
 ### Maintenance, scheduled tasks, SSH access and uptime
 
-- **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images.
-- **Scheduled tasks:** cron with plain-language schedules and a log of every run.
-- **SSH access:** key-only users and turning off password login with anti-lockout safeguards.
-- **Uptime:** site and port monitor with email or Telegram alerts.
+| | |
+|---|---|
+| ![Earlier version: the Maintenance tab](screenshots/05-manutencao.jpg) **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images. | ![Earlier version: the Scheduled tasks tab](screenshots/06-tarefas.jpg) **Scheduled tasks:** cron with plain-language schedules and a log of every run. |
+| ![Earlier version: the SSH access tab](screenshots/07-acessos.jpg) **SSH access:** key-only users and turning off password login with anti-lockout safeguards. | ![Earlier version: the Uptime tab](screenshots/08-disponibilidade.jpg) **Uptime:** site and port monitor with email or Telegram alerts. |
 
 ### Panel access security
 
 In **Settings → Security** you choose how the panel is reached: **SSH tunnel only** (maximum security, port 8095 does not answer the network) or **Direct access**. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
 
+![Earlier version: Settings, Security and sessions, with the SSH tunnel only and direct access options](screenshots/09-acesso-painel.jpg)
+
 ### Guided tour
 
-The compass button opens a **complete tour**: the whole panel, every page and sub-page, and every dialog (wizards, forms, firewall, console, operation log), with an animated highlight and an explanation of each button, icon and colour. Inside any dialog a **?** button explains what you are looking at.
+The compass button at the top opens a **complete tour**: the whole panel, every page and sub-page, and every dialog (wizards, forms, firewall, console, operation log), with an animated highlight and an explanation of each button, icon and colour. Inside any dialog a **?** button explains what you are looking at.
+
+![Earlier version: a step of the guided tour highlighting the live CPU indicator on the overview](screenshots/12-tour.jpg)
 
 ## Project configuration, databases and ASP.NET
 
@@ -162,6 +180,18 @@ In **Settings → Backups** you connect one or more destinations, all from the p
 - **Another server:** over **SFTP**.
 
 Choose what goes in (databases, volumes, sites, panel data and folders), the schedule and retention, or back up on the spot. Only changes are sent, compressed and encrypted (restic). **Export the backup key and keep it off the server:** without it nothing can be restored. The panel has no access to `/home` or `/root`.
+
+Each destination card shows its space: the size of this server's copies, how much of the account is used in total and how much is free. It is read with `rclone about` and `rclone size`, kept for an hour and measured again after every successful copy, and the card warns when the account is over 90% full. A slow cloud does not fail a copy: the first check of the destination retries, and restic waits up to 5 minutes for rclone (Google Drive can take that long to list a large folder).
+
+## Vigil app
+
+In **Settings → Vigil app** you pair this server with [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), the companion app for the desktop and the phone (a prototype, in development). Only administrators can pair devices, and only with two-step verification turned on for their account.
+
+1. **Install the app.** Pairing starts by asking whether the phone already has Vigil. If not, the install dialog shows a QR code that downloads the Android APK straight from the latest Vigil release on GitHub (the file never goes through the panel), and download buttons for Windows (`Vigil-Setup-x64.exe`) and macOS (`Vigil-macOS.dmg`). These are unsigned prototypes: on Windows choose *More info → Run anyway*; on macOS drag Vigil to Applications and open it the first time with right-click → *Open*. iPhone comes in a later phase. If no release is published yet, the panel says so instead of showing broken links.
+2. **Pair a phone.** Type your password and the 6-digit two-step code, choose the device's access (operator, or administrator, which can also open temporary tunnels and authorise computers) and the panel address the phone will use, then scan the QR code with Vigil. The code is single-use and valid for 120 seconds. Both screens then show the same 6-digit code, and you approve it in the panel. Only the administrator who made the code can approve it, and a session opened from Vigil cannot pair more devices.
+3. **Pair a computer without a phone.** Choose the computer option: after the same checks the panel shows the pairing code as text to copy and paste into the Vigil desktop app, valid for 5 minutes, followed by the same 6-digit approval.
+
+Paired devices are listed on the same page and can be revoked at once; revoking a phone also revokes the computers it authorised. **Machine type** sets the picture Vigil shows for this server (Mac mini, iMac, laptop, mini PC, Raspberry Pi, NAS, VPS, cloud and more): the panel detects it from what the system already exposes, nothing leaves the machine, and you can correct it. Every Vigil action is in the audit log. The full protocol is in [vigil-pairing.md](vigil-pairing.md).
 
 ## Domains, proxies and firewall
 

@@ -62,6 +62,15 @@ O XDC Keel (antes XDC Control) está na fase **0.x**: já funciona e é usado, m
 - **O que a app pode fazer:** ver o resumo e os alertas do servidor, abrir o painel por um link de uso único e, para administradores, abrir um túnel de acesso temporário.
 - **Revogação em cascata:** revogar um telemóvel revoga também os computadores que ele autorizou. Cada ação da Vigil fica na auditoria.
 - O contrato partilhado pelo painel e pela app está em [docs/vigil-pairing.md](../vigil-pairing.md) (em inglês).
+- **Os computadores autorizados pelo telemóvel** recebem o servidor pela rede local numa entrega selada, e o painel assina cada autorização para o computador a poder verificar (secção 6.1 do contrato).
+- **Código QR mais exigente.** Só um administrador com a verificação em dois passos ligada o pode mostrar, depois de escrever a palavra-passe e o código de 6 dígitos. Uma sessão aberta pela app não pode emparelhar mais dispositivos, e só o administrador que gerou o código pode aprovar o telemóvel.
+- **Emparelhar um computador sem telemóvel.** O painel pode mostrar o código de emparelhamento em texto, para copiar e colar na app Vigil do computador ("Adicionar com código"), válido durante 5 minutos, com as mesmas verificações do código QR e a mesma aprovação de 6 dígitos (secção 1.1 do contrato).
+- **Instalar a Vigil a partir do painel.** Antes do código QR, o painel pergunta se o telemóvel já tem a app. Se não tiver, mostra um código QR que descarrega o APK de Android diretamente da versão mais recente da Vigil no GitHub, e as transferências para Windows e macOS com os passos para o protótipo sem assinatura. O iPhone chega numa fase posterior.
+- **A app mostra uma fotografia da máquina.** O painel diz à Vigil o que é este servidor (Mac mini, iMac, portátil, mini PC, Raspberry Pi, VPS, nuvem e mais, `server/machine.py`), e o administrador pode corrigi-lo em *Definições → Aplicação Vigil*.
+
+**Backups**
+- **As cópias para o Google Drive já não falham quando o Drive demora a responder.** A primeira verificação do destino volta a tentar, e o restic espera até 5 minutos pelo rclone em vez de 1 minuto. Antes, uma única listagem lenta fazia falhar a tarefa toda com «Client.Timeout exceeded while awaiting headers».
+- **Cada destino mostra o seu espaço:** o tamanho das cópias deste servidor, quanto da conta está usado no total e quanto está livre. É lido com `rclone about` e `rclone size`, guardado durante uma hora e medido outra vez depois de cada cópia bem-sucedida. Avisa quando a conta passa dos 90% de ocupação.
 
 <a name="v0-9-1"></a>
 

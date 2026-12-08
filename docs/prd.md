@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="pt-PT/prd.md"><img src="assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a></p>
+<p align="center"><img src="assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="pt-PT/prd.md"><img src="assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a>&nbsp;<a href="pt-BR/prd.md"><img src="assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="es/prd.md"><img src="assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="fr/prd.md"><img src="assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<a href="de/prd.md"><img src="assets/v1/lang-de-off.svg" height="34" alt="Deutsch"/></a></p>
 
 <img src="assets/v1/page-prd-en.svg" width="100%" alt="XDC Keel · Product requirements — what it is for, and what it must do. Problem, users, goals, requirements, metrics and roadmap."/>
 
@@ -72,7 +72,7 @@ Roles in the panel: **administrator** (everything, including the console and acc
 | **Domains and SSL** | Main domains and subdomains, Let's Encrypt, Cloudflare management (DNS, cache, protection, certificates, statistics), Cloudflare Tunnel, temporary public links, private access per project, domains already served by other proxies |
 | **Network and firewall** | UFW and firewalld, exposed ports with a protection score and recommended actions, Fail2ban and blocked addresses, a TURN server for video calls |
 | **Console** | A real terminal and an SFTP-style file browser in the browser; administrators only, password required, audited, closes after 20 minutes without keystrokes |
-| **Backups** | restic and rclone to a local disk, another server or the cloud; several tasks and destinations; encrypted, incremental; recovery key; monthly automatic restore test |
+| **Backups** | restic and rclone to a local disk, another server or the cloud; several tasks and destinations; encrypted, incremental; recovery key; monthly automatic restore test; space used and free on each destination |
 | **Accounts and panel** | Roles, TOTP 2FA (optionally required), sessions, audit export, six interface languages, branding, self-updates with rollback, guided tour |
 
 <a name="non-functional-requirements"></a>
@@ -120,18 +120,20 @@ Left for 1.0, in order: restoring a database from the automatic backup, a visibl
 
 <img src="assets/v1/vigil-en.svg" width="100%" alt="Vigil — desktop and mobile app, in development. The companion app for XDC Keel: servers always in view on macOS, Windows and Android, with iOS later, over an encrypted channel."/>
 
-**Vigil** is the companion app (in development): a small view of every server on the desktop and a phone app with status, alerts and quick actions. Keel's side follows [vigil-pairing.md](vigil-pairing.md) and lives in `server/vigil.py` and *Settings → Vigil*; the app itself is not available yet. Requirements the pairing meets:
+**Vigil** is the companion app (in development): a small view of every server on the desktop and a phone app with status, alerts and quick actions. Keel's side follows [vigil-pairing.md](vigil-pairing.md) and lives in `server/vigil.py` and *Settings → Vigil app*; the app itself is a prototype, in development. Requirements the pairing meets:
 
 | # | Requirement |
 |---|---|
-| V1 | A server is added only by scanning a QR shown in its own Keel, after the administrator re-enters the password and, when on, the 2FA code |
+| V1 | A server is added only through a code shown in its own Keel: a QR for a phone (120 s), or text to paste into the desktop app when there is no phone (5 minutes). The administrator must have two-step verification on and re-enters the password and the 2FA code; a session opened from Vigil cannot pair, and only the administrator who made the code can approve |
 | V2 | Each device has its own Ed25519 key in the platform's secure store; Keel keeps only public keys |
 | V3 | The phone pins Keel's public key from the QR and aborts if the reply is not signed by it |
 | V4 | Every pairing ends with the same 6-digit code on both screens, confirmed in Keel |
 | V5 | After pairing, every request is signed, bound to a time window of 60 s and used once; no bearer tokens |
 | V6 | Devices get a role (operator or administrator); administrator-only actions stay administrator-only |
-| V7 | Every device is listed in *Settings → Vigil* and can be revoked at once; revoking a phone revokes the desktops it delegated |
+| V7 | Every device is listed in *Settings → Vigil app* and can be revoked at once; revoking a phone revokes the desktops it delegated |
 | V8 | Failures are audited and rate-limited per address |
+| V9 | Before pairing, the panel offers the app itself: a QR code for the Android APK and the Windows and macOS downloads, straight from the latest Vigil release on GitHub; iPhone comes in a later phase |
+| V10 | Keel tells Vigil what kind of machine the server is, detected locally and correctable by the administrator |
 
 How the protocol runs is drawn in [Architecture → Pairing with Vigil](architecture.md#pairing-with-vigil).
 

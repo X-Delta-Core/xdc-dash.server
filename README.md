@@ -92,11 +92,12 @@ Every area, with its options, limits and screenshots, is described in the **[com
 | Document | What is in it |
 |---|---|
 | **[Guide](docs/guide.md)** | Every area of the panel, its configuration and its commands |
-| **[Architecture](docs/architecture.md)** | Components, request flow, data, security and signatures, panel updates, tunnels and the Vigil pairing protocol, with diagrams |
+| **[Architecture](docs/architecture.md)** | Components, request flow, data, security and signatures, panel updates, tunnels and the [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server) pairing protocol, with diagrams |
 | **[Design system](docs/design-system.md)** | Colour, type, shape, components, icons, states and motion, taken from the interface code |
 | **[Product requirements](docs/prd.md)** | Problem, users, goals, features by area, non-functional requirements, metrics and roadmap |
-| **[Vigil pairing protocol](docs/vigil-pairing.md)** | The contract between the panel and the Vigil app: QR offer, claim, 6-digit confirmation, signed requests and the device API |
+| **[Vigil pairing protocol](docs/vigil-pairing.md)** | The contract between the panel and the [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server) app: QR offer, claim, 6-digit confirmation, signed requests and the device API |
 | **[Changelog](CHANGELOG.md)** · **[Contributing](CONTRIBUTING.md)** | Every version since 0.1.0 · how to propose an improvement |
+| **[Security policy](SECURITY.md)** | How to report a vulnerability privately, what happens next and what is in scope |
 
 <a name="requirements"></a>
 <img src="docs/assets/v1/sec-04-en.svg" width="100%" alt="04 — Requirements"/>
@@ -158,7 +159,7 @@ Prefer to open the panel without the tunnel? In **Settings → Security → Pane
 | Firewall | SSH is guaranteed before blocking is enabled, and the panel refuses rules that would lock you out |
 | Updates | The exact commit is refused if the author's signatures are missing; if anything fails after installing, the previous version is restored by itself |
 
-Found a vulnerability? Do not open a public issue: send a private message to the author on GitHub ([@Leonwardo](https://github.com/Leonwardo)).
+Found a vulnerability? Do not open a public issue: send a private message to the author on GitHub ([@Leonwardo](https://github.com/Leonwardo)) or follow the [security policy](SECURITY.md).
 
 <a name="update-and-uninstall"></a>
 <img src="docs/assets/v1/sec-08-en.svg" width="100%" alt="08 — Update and uninstall"/>
@@ -231,9 +232,9 @@ No. The code is public to read and free to use, including inside a company, unde
 <a name="vigil"></a>
 <img src="docs/assets/v1/sec-10-en.svg" width="100%" alt="10 — Vigil, in development"/>
 
-<img src="docs/assets/v1/vigil-en.svg" width="100%" alt="Vigil — desktop and mobile app, in development. The companion app for XDC Keel: servers always in view on macOS, Windows and Android, with iOS later, over an encrypted channel."/>
+<a href="https://github.com/X-Delta-Core/xdc-vigil.server"><img src="docs/assets/v1/vigil-en.svg" width="100%" alt="Vigil — desktop and mobile app, in development. The companion app for XDC Keel: servers always in view on macOS, Windows and Android, with iOS later, over an encrypted channel."/></a>
 
-**Vigil (in development)** is the companion app of XDC Keel: a small view of every server on the desktop and a phone app with status, alerts and quick actions. A server is added only by scanning the QR code shown in its own XDC Keel (*Settings → Vigil*), and every request after that is signed by the device. The panel side is in place; the app is not available yet. How the pairing works: [Architecture → Pairing with Vigil](docs/architecture.md#pairing-with-vigil); the full protocol shared by the panel and the app: [docs/vigil-pairing.md](docs/vigil-pairing.md).
+**[Vigil](https://github.com/X-Delta-Core/xdc-vigil.server) (in development)** is the companion app of XDC Keel: a small view of every server on the desktop and a phone app with status, alerts and quick actions. In *Settings → Vigil app* the panel first offers to install it: a QR code downloads the Android app from the latest Vigil release on GitHub, with Windows and macOS downloads next to it; iPhone comes in a later phase. A server is then added only by scanning the QR code shown in its own XDC Keel or, for a computer without a phone, by pasting a code valid for 5 minutes. Both need an administrator with two-step verification, who types the password and the 6-digit code and then approves the device, and every request after that is signed by the device. The panel also tells Vigil what kind of machine the server is, so the app can show it. The panel side is in place; the app is a prototype, still in development, and its code is public at [X-Delta-Core/xdc-vigil.server](https://github.com/X-Delta-Core/xdc-vigil.server). Step by step: [Guide → Vigil app](docs/guide.md#vigil-app); how the pairing works: [Architecture → Pairing with Vigil](docs/architecture.md#pairing-with-vigil); the full protocol shared by the panel and the app: [docs/vigil-pairing.md](docs/vigil-pairing.md).
 
 <a name="licence"></a>
 <img src="docs/assets/v1/sec-11-en.svg" width="100%" alt="11 — Licence"/>

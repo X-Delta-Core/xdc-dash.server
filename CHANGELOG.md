@@ -63,6 +63,10 @@ XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use,
 - **Revocation cascades:** revoking a phone also revokes the computers it authorised. Every Vigil action is in the audit log.
 - The contract shared by the panel and the app is [docs/vigil-pairing.md](docs/vigil-pairing.md).
 - **Computers authorised by the phone** receive the server over the local network in a sealed hand-off, and the panel signs each authorisation so the computer can check it (contract section 6.1).
+- **Stricter QR code.** Only an administrator with two-step verification on can show it, after typing both the password and the 6-digit code. A session opened from the app cannot pair more devices, and only the administrator who made the code can approve the phone.
+- **Pair a computer without a phone.** The panel can show the pairing code as text to copy and paste into the Vigil desktop app ("Adicionar com código"), valid for 5 minutes, with the same checks as the QR code and the same 6-digit approval (contract section 1.1).
+- **Install Vigil from the panel.** Before the QR code, the panel asks whether the phone already has the app. If not, it shows a QR code that downloads the Android APK straight from the latest Vigil release on GitHub, plus Windows and macOS downloads with the steps for the unsigned prototype. iPhone comes in a later phase.
+- **The app shows a photo of the machine.** The panel tells Vigil what this server is (Mac mini, iMac, laptop, mini PC, Raspberry Pi, VPS, cloud and more, `server/machine.py`), and the administrator can correct it in *Settings → Vigil app*.
 
 **Backups**
 - **Copies to Google Drive no longer fail when the Drive is slow to answer.** The first check of the destination now retries, and restic waits up to 5 minutes for rclone instead of 1 minute. Before, a single slow listing failed the whole task with «Client.Timeout exceeded while awaiting headers».

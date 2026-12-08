@@ -22,6 +22,7 @@ sys.path.insert(0, str(HERE))
 
 from build_assets import (FADE, TAU, bob, fade, icosahedron, iso_slab, octahedron,  # noqa: E402
                           orbit_lines, wireframe, emblem_radar)
+from docs_i18n import available, pick  # noqa: E402
 from xdc_style import (BG, CARD, CARD2, EDGE, EDGE2, GOLD, GOLD_D, GOLD_L, GREEN, MUTED,  # noqa: E402
                        SANS, SERIF, MONO, SOFT, TXT, anim, card, doc, esc, gold_defs, n, n2, pill, text_w)
 
@@ -163,13 +164,15 @@ PAGES = {  # cabeçalhos dos outros documentos: (kicker, título, palavra em it�
            "cla": ("XDC KEEL · CLA", "Contributor", "agreement.", "Sign it once, in the pull request itself."),
            "roadmap": ("XDC KEEL · ROADMAP 0.9", "What comes", "next.", "Planned work for the 0.9 series."),
            "guide": ("XDC KEEL · GUIDE", "The complete", "guide.", "Every area of the panel, its configuration and its commands."),
-           "translation": ("XDC KEEL · DOCUMENTATION", "Management panel", "for Linux.", "Installed on the server itself. Never changes anything without you.")},
+           "translation": ("XDC KEEL · DOCUMENTATION", "Management panel", "for Linux.", "Installed on the server itself. Never changes anything without you."),
+           "security": ("XDC KEEL · SECURITY", "Report it", "privately.", "How to disclose a vulnerability, and what happens next.")},
     "pt": {"changelog": ("XDC KEEL · CHANGELOG", "O que mudou,", "versão a versão.", "A mais recente primeiro. SemVer 0.MINOR.PATCH na fase 0.x."),
            "contributing": ("XDC KEEL · CONTRIBUIR", "Propor uma", "melhoria.", "Pull requests, o CLA, testes automáticos e a revisão do autor."),
            "cla": ("XDC KEEL · CLA", "Acordo de", "contribuição.", "Assina-se uma vez, no próprio pull request."),
            "roadmap": ("XDC KEEL · ROADMAP 0.9", "O que vem", "a seguir.", "Trabalho planeado para a série 0.9."),
            "guide": ("XDC KEEL · GUIA", "O guia", "completo.", "Cada área do painel, a configuração e os comandos."),
-           "translation": ("XDC KEEL · DOCUMENTAÇÃO", "Painel de gestão", "para Linux.", "Instalado no próprio servidor. Nunca altera nada sem ti.")},
+           "translation": ("XDC KEEL · DOCUMENTAÇÃO", "Painel de gestão", "para Linux.", "Instalado no próprio servidor. Nunca altera nada sem ti."),
+           "security": ("XDC KEEL · SEGURANÇA", "Reporta em", "privado.", "Como comunicar uma vulnerabilidade, e o que acontece a seguir.")},
 }
 
 
@@ -200,7 +203,7 @@ SHINE = (f'<linearGradient id="shine" x1="0" x2="1" gradientUnits="objectBoundin
 
 # ───────────────────────── header ─────────────────────────
 def header(lang):
-    s = L[lang]
+    s = pick(L, lang, "L")
     W, H = 1200, 460
     cx, cy = 930, 226
     iv, ie = icosahedron()
@@ -238,7 +241,7 @@ def header(lang):
 
 # ───────────────────────── botões ─────────────────────────
 def button(lang, key, ic, primary=False):
-    label = L[lang]["btn"][key]
+    label = pick(L, lang, "L")["btn"][key]
     size, H = 15, 52
     w = int(text_w(label, size, 0.3) + 86)
     fill, col, stroke = (GOLD, "#14110A", GOLD) if primary else (CARD, TXT, EDGE2)
@@ -285,8 +288,8 @@ def feature(lang, i, key, ic, title, lines):
 # ───────────────────────── legenda de cada GIF ─────────────────────────
 def flow_caption(lang, i, key, title, desc, state):
     W, H = 1200, 96
-    tag = {"en": {"yes": "RECORDED", "replay": "INSTALLER REPLAY · LOGIN RECORDED", "stills": "SCREENSHOTS FROM 0.9"},
-           "pt": {"yes": "GRAVADO", "replay": "INSTALADOR REPRODUZIDO · ACESSO GRAVADO", "stills": "CAPTURAS DA 0.9"}}[lang][state]
+    tag = pick({"en":{"yes": "RECORDED", "replay": "INSTALLER REPLAY · LOGIN RECORDED", "stills": "SCREENSHOTS FROM 0.9"},
+           "pt": {"yes": "GRAVADO", "replay": "INSTALADOR REPRODUZIDO · ACESSO GRAVADO", "stills": "CAPTURAS DA 0.9"}}, lang, "flow_tag")[state]
     col = GREEN if state == "yes" else GOLD
     sp, sw = pill(0, 0, tag, col, 11, h=26)
     body = ("<defs>" + gold_defs() + "</defs>"
@@ -338,14 +341,14 @@ def placeholder(lang, key, title):
 # ───────────────────────── Vigil ─────────────────────────
 def vigil(lang):
     W, H = 1200, 270
-    s = {"en": ("DESKTOP AND MOBILE APP · IN DEVELOPMENT", "Vigil",
+    s = pick({"en": ("DESKTOP AND MOBILE APP · IN DEVELOPMENT", "Vigil",
                 ["The companion app for XDC Keel: your servers always in view on",
                  "macOS, Windows and Android (iOS later), over an encrypted channel."],
                 ["macOS · Windows", "Android", "QR pairing"], "IN DEVELOPMENT"),
          "pt": ("APP DESKTOP E MOBILE · EM DESENVOLVIMENTO", "Vigil",
                 ["A app companheira do XDC Keel: os teus servidores sempre à vista no",
                  "macOS, Windows e Android (iOS mais tarde), por um canal cifrado."],
-                ["macOS · Windows", "Android", "Emparelhamento por QR"], "EM DESENVOLVIMENTO")}[lang]
+                ["macOS · Windows", "Android", "Emparelhamento por QR"], "EM DESENVOLVIMENTO")}, lang, "vigil")
     tg, tx = "", 268
     for tag in s[3]:
         p, w = pill(tx, 196, tag, SOFT, 11.5, dot=False, fill_op=0.03, h=26)
@@ -371,7 +374,7 @@ def vigil(lang):
 
 # ───────────────────────── cabeçalho de página (CHANGELOG, CONTRIBUTING, …) ─────────────────────────
 def page_header(lang, key):
-    kicker, a, b, sub = PAGES[lang][key]
+    kicker, a, b, sub = pick(PAGES, lang, "PAGES")[key]
     W, H = 1200, 250
     cx, cy = 1030, 125
     ov, oe = octahedron(0.62)
@@ -392,7 +395,7 @@ def page_header(lang, key):
 
 # ───────────────────────── rodapé ─────────────────────────
 def footer(lang):
-    s = L[lang]
+    s = pick(L, lang, "L")
     W, H = 1200, 260
     sep = f'  <tspan fill="{GOLD}">·</tspan>  '
     body = ("<defs>" + SHINE + gold_defs()
@@ -413,19 +416,19 @@ def footer(lang):
 
 if __name__ == "__main__":
     print(f"A gerar docs/assets/{VERSION} …")
-    for lang in ("en", "pt"):
+    for lang in available():
         header(lang)
         button(lang, "install", "download", primary=True)
         button(lang, "features", "grid")
         button(lang, "security", "shield")
-        for i, (title, kicker) in enumerate(SECTIONS[lang], start=1):
+        for i, (title, kicker) in enumerate(pick(SECTIONS, lang, "SECTIONS"), start=1):
             section(lang, i, title, kicker)
-        for i, f in enumerate(FEATURES[lang]):
+        for i, f in enumerate(pick(FEATURES, lang, "FEATURES")):
             feature(lang, i, *f)
-        for i, (key, title, desc, state) in enumerate(FLOWS[lang], start=1):
+        for i, (key, title, desc, state) in enumerate(pick(FLOWS, lang, "FLOWS"), start=1):
             flow_caption(lang, i, key, title, desc, state)
         vigil(lang)
-        for key in PAGES[lang]:
+        for key in pick(PAGES, lang, "PAGES"):
             page_header(lang, key)
         footer(lang)
     print(f"OK: {_count['n']} SVG válidos, {_count['kb']:.0f} KB")

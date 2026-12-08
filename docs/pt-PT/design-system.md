@@ -1,4 +1,4 @@
-<p align="center"><a href="../design-system.md"><img src="../assets/v1/lang-en-off.svg" height="34" alt="English"/></a>&nbsp;<img src="../assets/v1/lang-pt-on.svg" height="34" alt="Português (current)"/></p>
+<p align="center"><a href="../design-system.md"><img src="../assets/v1/lang-en-off.svg" height="34" alt="English"/></a>&nbsp;<img src="../assets/v1/lang-pt-on.svg" height="34" alt="Português (current)"/>&nbsp;<a href="../pt-BR/design-system.md"><img src="../assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="../es/design-system.md"><img src="../assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="../fr/design-system.md"><img src="../assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<a href="../de/design-system.md"><img src="../assets/v1/lang-de-off.svg" height="34" alt="Deutsch"/></a></p>
 
 <img src="../assets/v1/page-design-pt.svg" width="100%" alt="XDC Keel · Design system — o design system do painel. Cor, tipografia, forma, componentes e estados, tirados do código."/>
 
@@ -28,9 +28,10 @@ O `web/index.html` carrega as folhas de estilo por esta ordem, e as últimas gan
 | `--surface` · `-2` · `-3` | `#121419` · `#16181e` · `#1c1f27` | `#ffffff` · `#f7f8fb` · `#eef1f5` | Cartões, camadas elevadas, hover (`--hover` = `--surface-3`) |
 | `--border` · `--border-strong` | `#23262e` · `#2f333d` | `#e1e5ec` · `#cbd1dc` | Filetes e contornos de campos |
 | `--text` · `--text-2` · `--muted` | `#f2f4f0` · `#c3c7cf` · `#8a8f99` | `#141a22` · `#3d4756` · `#5d6878` | Texto por ênfase |
+| `--faint` | `#868c97` (`xdc.css:788`) | `#5d6678` (`xdc.css:869`) | Placeholders e as indicações menos importantes |
 | `--acc` · `--acc-ink` | `#2f6bff` · `#fff` | `#3b55d9` | Destaque e o texto desenhado sobre ele |
 | `--acc-solid` | destaque misturado para o preto (`xdc.css:806-810`) | destaque simples | Botões preenchidos e caixas de seleção com contraste seguro |
-| `--success` | `#4ade80` | `#087a52` | Online, passou, guardado |
+| `--success` | `#4ade80` | `#087a52` (`xdc.css:876`, por cima de `#0a8a5c` em `style.css:40`) | Online, passou, guardado |
 | `--warning` | `#ffb547` | `#9a5f05` | Precisa de atenção em breve |
 | `--danger` | `#ff5a5f` | `#c4304a` | Falhou, destrutivo |
 | `--info` | `var(--acc2)` | `var(--acc2)` | Informação neutra |
@@ -41,7 +42,7 @@ Cada cor de estado tem um par `-soft` (alfa de 12% no modo escuro, um tom claro 
 
 **Cores de destaque.** O tema é uma classe no `<html>`: `t-azul` `#3d7bff`, `t-indigo` `#7c6cff`, `t-esmeralda` `#10b981`, `t-ambar` `#f5a524` (tinta escura `#17120a`), `t-rubi` `#f43f5e`, mais `custom` (começa em `#ff4fa3`) e `claro` (`style.css:31-35`, `theme.js:20`).
 
-**Marcas.** Com a predefinição X Delta Core (`html[data-brand="xdeltacore"]`) e sem cor própria, o destaque passa a dourado: `#c9a45c` com tinta `#141008` e `--acc2` `#e2c385` no modo escuro, `#8a6a2c` com `--acc2` `#6f5420` no modo claro (`xdc.css:1017-1020`). A predefinição TechLab só troca os logótipos; não muda os tokens de cor.
+**Marcas.** Com a predefinição X Delta Core (`html[data-brand="xdeltacore"]`) e sem cor própria, o destaque passa a dourado: `#c9a45c` com tinta `#141008` e `--acc2` `#e2c385` no modo escuro, `#80622a` com `--acc2` `#6f5420` no modo claro (`xdc.css:1017-1021`). A predefinição TechLab só troca os logótipos; não muda os tokens de cor.
 
 **Gráficos.** `--c1` é o destaque, depois `#2dd4bf`, `#fbbf24` e `#a78bfa` (claro: `#0d9488`, `#d08a2a`, `#7c3aed`).
 
@@ -55,7 +56,7 @@ Cada cor de estado tem um par `-soft` (alfa de 12% no modo escuro, um tom claro 
 - **Texto:** `--font` é a fonte do próprio sistema: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, Roboto, sans-serif` (`apple.css:9`).
 - **Código:** `--mono` é `ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", "JetBrains Mono", Consolas, monospace` (`apple.css:10`).
 - **Base:** raiz de 16 px; corpo de texto de 13,5 px com espaçamento `-0.006em` (`apple.css:29`). O texto corrido usa uma altura de linha entre 1,55 e 1,7.
-- **Números:** os algarismos tabulares estão ligados em todo o painel (`apple.css:777`).
+- **Números:** algarismos tabulares em tabelas, contadores, KPIs e valores de métricas (`apple.css:794`, `style.css:261`).
 
 | Papel | Tamanho e peso | Onde |
 |---|---|---|
@@ -83,7 +84,7 @@ Ainda não há tokens de escala tipográfica: os tamanhos são valores literais 
 | `--side-w` · `--rail-w` | 264 px · 68 px | Barra lateral aberta · barra de ícones |
 | `--top-h` · `--inset` | 60 px · 10 px | Altura da barra de topo · margem da janela |
 
-**Alturas dos controlos** (`apple.css:767-773`), com um ponteiro fino: `.button` 36 px, `.sm` e `.tiny` 28 px, `.lg` 44 px, `.icon-button` 32 px. Em ecrãs táteis (`pointer: coarse`) todos os controlos passam a ter pelo menos 44 px (os pequenos 40 px, `apple.css:761-766`); o alvo mais pequeno em qualquer sítio é de 24 px (`xdc.css:814-818`).
+**Alturas dos controlos** (`apple.css:785-790`), com um ponteiro fino: `.button` 36 px, `.sm` e `.tiny` 28 px, `.lg` 44 px, `.icon-button` 32 px. Em ecrãs táteis (`pointer: coarse`) todos os controlos passam a ter pelo menos 44 px (os pequenos 40 px, `apple.css:778-783`); o alvo mais pequeno em qualquer sítio é de 24 px (`xdc.css:814-818`).
 
 **Espaçamento** sem tokens: os intervalos mais comuns são 18 px entre itens de grelha (`style.css:171`) e 16, 12 e 10 px dentro dos cartões.
 
@@ -127,7 +128,7 @@ Todos os ícones partilham um estilo (`style.css:65`): grelha de 24 unidades, se
 
 | Estado | Como se vê | Onde |
 |---|---|---|
-| Foco | Anel sólido de 3 px na cor de destaque a 70%, afastado 2 px, igual em botões e campos de texto | `apple.css:64`, `apple.css:785` |
+| Foco | Anel sólido de 3 px na cor de destaque a 70%, afastado 2 px, igual em botões e campos de texto | `apple.css:64`, `apple.css:802` |
 | Premido | Escala 0,97 e brilho 0,94 (os botões de ícone 0,94) | `apple.css:54` |
 | Desativado | Opacidade 0,5 (0,45 em caixas de seleção e linhas de menu) | `style.css:62` |
 | Ocupado | Indicador `.is-busy` no botão, esqueletos nas páginas | `style.css:214-215`, `style.css:594-599` |
@@ -142,6 +143,21 @@ Todos os ícones partilham um estilo (`style.css:65`): grelha de 24 unidades, se
 | Sem suporte de `backdrop-filter` | Alternativa sólida | `glass.css:215` |
 | Efeitos «Leve» (`html.lite`) | Sem desfoque, camadas flutuantes opacas, sem animação decorativa. Ligado por escolha, ou sozinho em máquinas com 2 núcleos ou menos, ou 2 GB de memória ou menos | `theme.js:46-47`, `apple.css:463-467` |
 
+<a name="contraste"></a>**Contraste.** Medido com a fórmula WCAG nas quatro camadas de fundo (`--bg`, `--surface`, `--surface-2`, `--surface-3`); mostra-se o valor mais baixo. O texto corrido precisa de 4,5:1.
+
+| Par | Escuro | Claro |
+|---|---|---|
+| `--text` | 14,9:1 | 15,4:1 |
+| `--text-2` | 9,7:1 | 8,3:1 |
+| `--muted` | 5,1:1 | 5,0:1 |
+| `--faint` | 4,9:1 | 5,1:1 |
+| `--success` · `--warning` · `--danger` como texto | 9,4 · 9,4 · 5,4:1 | 4,7 · 4,6 · 4,8:1 |
+| Links em `--acc2` (azul por omissão · dourado X Delta Core) | 6,7 · 9,7:1 | 5,3 · 6,3:1 |
+| `--acc` X Delta Core `#80622a` como texto | n/a | 5,0:1 |
+| `--acc-ink` sobre `--acc-solid` (botões preenchidos, todas as predefinições) | 4,8:1 ou mais | 5,7:1 ou mais |
+| `--acc-ink` sobre o `--acc` simples em `t-azul` · `t-indigo` · `t-esmeralda` · `t-rubi` | **3,8 · 3,9 · 2,5 · 3,7:1** | n/a |
+
+A última linha conta onde houver texto branco sobre a cor de destaque simples em vez de `--acc-solid`.
 <a name="movimento"></a>
 <img src="../assets/v1/design-pt-08.svg" width="100%" alt="08 — Movimento"/>
 

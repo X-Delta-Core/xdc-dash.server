@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="docs/pt-PT/CLA.md"><img src="docs/assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a></p>
+<p align="center"><img src="docs/assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="docs/pt-PT/CLA.md"><img src="docs/assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a>&nbsp;<a href="docs/pt-BR/CLA.md"><img src="docs/assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="docs/es/CLA.md"><img src="docs/assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="docs/fr/CLA.md"><img src="docs/assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<a href="docs/de/CLA.md"><img src="docs/assets/v1/lang-de-off.svg" height="34" alt="Deutsch"/></a></p>
 
 <img src="docs/assets/v1/page-cla-en.svg" width="100%" alt="XDC Keel · CLA — contributor agreement. Sign it once, in the pull request itself."/>
 

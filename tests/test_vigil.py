@@ -21,6 +21,7 @@ except ImportError:  # python -m unittest tests.test_vigil
 from server import store, vigil
 
 PASSWORD = 'a-test-password-1234'
+OTP = '123456'
 URL = 'https://panel.example.com'
 
 
@@ -78,10 +79,16 @@ class VigilTests(unittest.TestCase):
         for table in ('vigil_offers', 'vigil_requests', 'vigil_devices', 'vigil_nonces', 'vigil_links'):
             store.execute(f'DELETE FROM {table}')
         vigil._attempts.clear()
-        store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%'")
+        store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%' OR key IN ('vigil:sessions', 'vigil:hardware')")
+        # A conta de teste passa a ter segundo passo: o emparelhamento exige-o (código de teste: OTP).
+        real_admin = vigil._admin
+        for p in (patch.object(vigil, '_admin', lambda request: {**real_admin(request), 'totp_enabled': 1}),
+                  patch.object(vigil.accounts, 'verify_second_factor', lambda user, code: code == OTP)):
+            p.start()
+            self.addCleanup(p.stop)
 
     def offer(self, role='operator', url=URL):
-        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'role': role, 'url': url})
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP, 'role': role, 'url': url})
         self.assertEqual(r.status_code, 200, r.text)
         return r.json()
 
@@ -99,13 +106,90 @@ class VigilTests(unittest.TestCase):
 
     # ---------------------------------------------------------------- oferta
     def test_offer_needs_the_password_and_a_reachable_address(self):
-        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': 'wrong-password-123', 'url': URL})
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': 'wrong-password-123', 'otp': OTP, 'url': URL})
         self.assertEqual(r.status_code, 403)
-        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'url': 'http://127.0.0.1:8095'})
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP, 'url': 'http://127.0.0.1:8095'})
         self.assertEqual(r.status_code, 409)
         with patch.dict('os.environ', {'XDC_ORIGIN': 'http://127.0.0.1:8095'}):
             # sem endereço indicado, o do próprio pedido (http://testserver) não serve: sem HTTPS só se for pedido de propósito
-            self.assertEqual(self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD}).status_code, 409)
+            self.assertEqual(self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP}).status_code, 409)
+
+    def test_offer_needs_two_step_verification_on_and_the_code(self):
+        offer = lambda body: self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'url': URL, **body})
+        self.assertEqual(offer({}).status_code, 400)                                              # sem código
+        self.assertEqual(offer({'otp': '000000'}).status_code, 403)                               # código errado
+        with patch.object(vigil, '_admin', lambda request: {**vigil.accounts.current_user(request), 'totp_enabled': 0}):
+            r = offer({'otp': OTP})
+        self.assertEqual(r.status_code, 409)                                                      # conta sem segundo passo
+        self.assertIn('dois passos', r.json()['detail'])
+        self.assertFalse(store.query('SELECT id FROM vigil_offers'))
+
+    def test_a_session_opened_by_vigil_cannot_pair_more_devices(self):
+        from server import app as module
+        from fastapi.testclient import TestClient
+        d = self.pair()
+        link = d.signed('POST', '/api/vigil/v1/dashboard').json()
+        with TestClient(module.app) as browser:
+            browser.get(link['path'])
+            csrf = browser.get('/api/auth/status').json()['csrf']
+            r = browser.post('/api/vigil/pair/offer', headers={'x-csrf-token': csrf}, json={'password': PASSWORD, 'otp': OTP, 'url': URL})
+        self.assertEqual(r.status_code, 403, r.text)
+
+    def test_a_computer_pairs_with_a_pasted_code_and_no_phone(self):
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP, 'role': 'operator', 'url': URL, 'target': 'desktop'})
+        self.assertEqual(r.status_code, 200, r.text)
+        o = r.json()
+        self.assertIsNone(o['qr'])                                                             # texto para colar, não QR
+        self.assertEqual(o['target'], 'desktop')
+        self.assertGreater(o['expires'] - time.time(), vigil.OFFER_TTL)                         # mais tempo para copiar e colar
+        phone, _ = Device(self.client, 'android').claim(o['uri'])
+        self.assertEqual(phone.status_code, 403)                                               # um código de computador não serve a telemóveis
+        o = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP, 'url': URL, 'target': 'desktop'}).json()
+        mac = Device(self.client, 'macos', 'MacBook')
+        r, body = mac.claim(o['uri'])                                                          # mesma transcrição e assinatura do painel que o QR
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(body['sas'], mac.assertion)
+        self.client.post(f"/api/vigil/pair/pending/{body['request']}", headers=self.headers, json={'approve': True})
+        done = mac.signed('POST', '/api/vigil/pair/status', {'request': body['request']}).json()
+        self.assertEqual(done['state'], 'approved')
+        mac.id = done['device']
+        self.assertEqual(mac.signed('GET', '/api/vigil/v1/summary').status_code, 200)
+        other = Device(self.client, 'windows')                                                 # e não autoriza outros computadores
+        self.assertEqual(mac.signed('POST', '/api/vigil/v1/devices', {'device_key': other.public, 'name': 'PC', 'platform': 'windows'}).status_code, 403)
+
+    def test_app_downloads_come_from_the_latest_release(self):
+        class Reply:
+            def __init__(self, status, body=None):
+                self.status_code, self._body = status, body
+
+            def json(self):
+                return self._body
+        release = {'tag_name': 'v0.1.0', 'published_at': '2026-12-08T10:00:00Z', 'html_url': 'https://github.com/X-Delta-Core/xdc-vigil.server/releases/tag/v0.1.0',
+                   'assets': [{'name': 'vigil-android.apk', 'size': 42_000_000}, {'name': 'Vigil-Setup-x64.exe', 'size': 30_000_000}, {'name': 'notes.txt', 'size': 1}]}
+        from server import gitops
+        with patch.object(gitops, 'gh', lambda path, **kw: Reply(200, release)):
+            a = self.client.get('/api/vigil/app?refresh=true').json()
+        self.assertTrue(a['available'])
+        self.assertEqual(a['version'], '0.1.0')
+        self.assertEqual(set(a['assets']), {'android', 'windows'})                                   # sem .dmg nesta versão: não aparece
+        self.assertEqual(a['assets']['android']['url'], 'https://github.com/X-Delta-Core/xdc-vigil.server/releases/latest/download/vigil-android.apk')
+        self.assertTrue(a['android_qr'].startswith('data:image/svg+xml'))
+        with patch.object(gitops, 'gh', lambda path, **kw: Reply(404)):
+            none = self.client.get('/api/vigil/app?refresh=true').json()
+        self.assertFalse(none['available'])
+        self.assertIsNone(none['android_qr'])
+        with patch.object(gitops, 'gh', lambda path, **kw: (_ for _ in ()).throw(gitops.GitError('Sem ligação ao GitHub'))):
+            offline = self.client.get('/api/vigil/app?refresh=true').json()
+        self.assertIn('Sem ligação', offline['error'])
+        vigil._app_cache.update(at=0.0, value=None)
+
+    def test_only_the_admin_who_made_the_code_approves_it(self):
+        o = self.offer()
+        _, body = Device(self.client).claim(o['uri'])
+        store.execute('UPDATE vigil_requests SET user_id=? WHERE id=?', (987654, body['request']))
+        r = self.client.post(f"/api/vigil/pair/pending/{body['request']}", headers=self.headers, json={'approve': True})
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(store.query('SELECT id FROM vigil_devices'))
 
     def test_offer_qr_is_short_and_pins_the_panel_key(self):
         o = self.offer()
@@ -123,7 +207,7 @@ class VigilTests(unittest.TestCase):
     def test_open_offers_are_limited(self):
         for _ in range(vigil.MAX_OPEN_OFFERS):
             self.offer()
-        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'url': URL})
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP, 'url': URL})
         self.assertEqual(r.status_code, 429)
 
     def test_offer_routes_need_a_panel_session(self):
@@ -151,6 +235,7 @@ class VigilTests(unittest.TestCase):
         self.assertEqual(done['role'], 'admin')
         self.assertEqual(done['server']['url'], URL)
         self.assertTrue(done['server']['id'].startswith('ks_'))
+        self.assertIn(done['server']['hardware']['kind'], vigil.machine.KINDS)
         self.assertEqual(store.query('SELECT public_key FROM vigil_devices')[0]['public_key'], d.public)
 
     def test_expired_offer_and_rejected_request(self):
@@ -168,7 +253,9 @@ class VigilTests(unittest.TestCase):
     def test_only_phones_claim_and_bad_input_is_refused(self):
         o = self.offer()
         r, _ = Device(self.client, platform='windows').claim(o['uri'])
-        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.status_code, 403)                                                   # um QR de telemóvel não serve a um computador
+        again, _ = Device(self.client).claim(o['uri'])
+        self.assertEqual(again.status_code, 410)                                               # e ficou gasto na mesma
         r = self.client.post('/api/vigil/pair/claim', json={'v': 1, 'token': 'x', 'device_key': 'y', 'name': 'a', 'platform': 'ios', 'nonce': 'z'})
         self.assertEqual(r.status_code, 400)
 

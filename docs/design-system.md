@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="pt-PT/design-system.md"><img src="assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a></p>
+<p align="center"><img src="assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="pt-PT/design-system.md"><img src="assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a>&nbsp;<a href="pt-BR/design-system.md"><img src="assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="es/design-system.md"><img src="assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="fr/design-system.md"><img src="assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<a href="de/design-system.md"><img src="assets/v1/lang-de-off.svg" height="34" alt="Deutsch"/></a></p>
 
 <img src="assets/v1/page-design-en.svg" width="100%" alt="XDC Keel · Design system — the panel's design system. Colour, type, shape, components and states, taken from the code."/>
 
@@ -28,9 +28,10 @@ The XDC Keel interface is plain HTML, CSS and JavaScript in `web/`, with no buil
 | `--surface` · `-2` · `-3` | `#121419` · `#16181e` · `#1c1f27` | `#ffffff` · `#f7f8fb` · `#eef1f5` | Cards, raised layers, hover (`--hover` = `--surface-3`) |
 | `--border` · `--border-strong` | `#23262e` · `#2f333d` | `#e1e5ec` · `#cbd1dc` | Hairlines and field outlines |
 | `--text` · `--text-2` · `--muted` | `#f2f4f0` · `#c3c7cf` · `#8a8f99` | `#141a22` · `#3d4756` · `#5d6878` | Text by emphasis |
+| `--faint` | `#868c97` (`xdc.css:788`) | `#5d6678` (`xdc.css:869`) | Placeholders and the least important hints |
 | `--acc` · `--acc-ink` | `#2f6bff` · `#fff` | `#3b55d9` | Accent and the text drawn on it |
 | `--acc-solid` | accent mixed toward black (`xdc.css:806-810`) | plain accent | Filled buttons and checkboxes with safe contrast |
-| `--success` | `#4ade80` | `#087a52` | Online, passed, saved |
+| `--success` | `#4ade80` | `#087a52` (`xdc.css:876`, over `#0a8a5c` in `style.css:40`) | Online, passed, saved |
 | `--warning` | `#ffb547` | `#9a5f05` | Needs a look soon |
 | `--danger` | `#ff5a5f` | `#c4304a` | Failed, destructive |
 | `--info` | `var(--acc2)` | `var(--acc2)` | Neutral information |
@@ -41,7 +42,7 @@ Each status colour has a `-soft` companion (12% alpha in dark mode, a pale tint 
 
 **Accent presets.** The theme is a class on `<html>`: `t-azul` `#3d7bff`, `t-indigo` `#7c6cff`, `t-esmeralda` `#10b981`, `t-ambar` `#f5a524` (dark ink `#17120a`), `t-rubi` `#f43f5e`, plus `custom` (starts at `#ff4fa3`) and `claro` (`style.css:31-35`, `theme.js:20`).
 
-**Brands.** With the X Delta Core preset (`html[data-brand="xdeltacore"]`) and no custom accent, the accent turns gold: `#c9a45c` with ink `#141008` and `--acc2` `#e2c385` in dark mode, `#8a6a2c` with `--acc2` `#6f5420` in light mode (`xdc.css:1017-1020`). The TechLab preset only swaps logos; it does not change colour tokens.
+**Brands.** With the X Delta Core preset (`html[data-brand="xdeltacore"]`) and no custom accent, the accent turns gold: `#c9a45c` with ink `#141008` and `--acc2` `#e2c385` in dark mode, `#80622a` with `--acc2` `#6f5420` in light mode (`xdc.css:1017-1021`). The TechLab preset only swaps logos; it does not change colour tokens.
 
 **Charts.** `--c1` is the accent, then `#2dd4bf`, `#fbbf24` and `#a78bfa` (light: `#0d9488`, `#d08a2a`, `#7c3aed`).
 
@@ -55,7 +56,7 @@ Each status colour has a `-soft` companion (12% alpha in dark mode, a pale tint 
 - **Text:** `--font` is the system's own font: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, Roboto, sans-serif` (`apple.css:9`).
 - **Code and numbers in code:** `--mono` is `ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", "JetBrains Mono", Consolas, monospace` (`apple.css:10`).
 - **Base:** 16 px root; body text 13.5 px with `-0.006em` letter-spacing (`apple.css:29`). Long text uses a line height between 1.55 and 1.7.
-- **Numbers:** tabular figures are on across the panel (`apple.css:777`).
+- **Numbers:** tabular figures in tables, counters, KPIs and metric values (`apple.css:794`, `style.css:261`).
 
 | Role | Size and weight | Where |
 |---|---|---|
@@ -83,7 +84,7 @@ There are no type-scale tokens yet: sizes are literal values in each rule. A sin
 | `--side-w` · `--rail-w` | 264 px · 68 px | Open sidebar · icon rail |
 | `--top-h` · `--inset` | 60 px · 10 px | Top bar height · window inset |
 
-**Control heights** (`apple.css:767-773`), with a fine pointer: `.button` 36 px, `.sm` and `.tiny` 28 px, `.lg` 44 px, `.icon-button` 32 px. On touch screens (`pointer: coarse`) every control grows to at least 44 px (small ones to 40 px, `apple.css:761-766`); the smallest target anywhere is 24 px (`xdc.css:814-818`).
+**Control heights** (`apple.css:785-790`), with a fine pointer: `.button` 36 px, `.sm` and `.tiny` 28 px, `.lg` 44 px, `.icon-button` 32 px. On touch screens (`pointer: coarse`) every control grows to at least 44 px (small ones to 40 px, `apple.css:778-783`); the smallest target anywhere is 24 px (`xdc.css:814-818`).
 
 **Spacing** is not tokenised: the common gaps are 18 px between grid items (`style.css:171`) and 16, 12 and 10 px inside cards.
 
@@ -127,7 +128,7 @@ All icons share one style (`style.css:65`): 24-unit grid, no fill, `stroke: curr
 
 | State | How it looks | Where |
 |---|---|---|
-| Focus | 3 px solid ring in the accent at 70%, offset 2 px, the same on buttons and text fields | `apple.css:64`, `apple.css:785` |
+| Focus | 3 px solid ring in the accent at 70%, offset 2 px, the same on buttons and text fields | `apple.css:64`, `apple.css:802` |
 | Pressed | Scale .97 and brightness .94 (icon buttons scale .94) | `apple.css:54` |
 | Disabled | Opacity .5 (.45 on checkboxes and menu rows) | `style.css:62` |
 | Busy | `.is-busy` spinner on the button, skeletons on pages | `style.css:214-215`, `style.css:594-599` |
@@ -141,6 +142,22 @@ All icons share one style (`style.css:65`): 24-unit grid, no fill, `stroke: curr
 | `forced-colors` | Native checkboxes come back | `apple.css:256` |
 | No `backdrop-filter` support | Solid fallback | `glass.css:215` |
 | «Light» effects (`html.lite`) | No blur, opaque floating layers, no decorative animation. On by choice, or automatically on machines with 2 cores or fewer, or 2 GB of memory or less | `theme.js:46-47`, `apple.css:463-467` |
+
+<a name="contrast"></a>**Contrast.** Measured with the WCAG formula on the four background layers (`--bg`, `--surface`, `--surface-2`, `--surface-3`); the lowest value is shown. Body text needs 4.5:1.
+
+| Pair | Dark | Light |
+|---|---|---|
+| `--text` | 14.9:1 | 15.4:1 |
+| `--text-2` | 9.7:1 | 8.3:1 |
+| `--muted` | 5.1:1 | 5.0:1 |
+| `--faint` | 4.9:1 | 5.1:1 |
+| `--success` · `--warning` · `--danger` as text | 9.4 · 9.4 · 5.4:1 | 4.7 · 4.6 · 4.8:1 |
+| Links in `--acc2` (default blue · X Delta Core gold) | 6.7 · 9.7:1 | 5.3 · 6.3:1 |
+| X Delta Core `--acc` `#80622a` as text | n/a | 5.0:1 |
+| `--acc-ink` on `--acc-solid` (filled buttons, every preset) | 4.8:1 or more | 5.7:1 or more |
+| `--acc-ink` on raw `--acc` for `t-azul` · `t-indigo` · `t-esmeralda` · `t-rubi` | **3.8 · 3.9 · 2.5 · 3.7:1** | n/a |
+
+The last row matters wherever white text sits on the plain accent instead of `--acc-solid`.
 
 <a name="motion"></a>
 <img src="assets/v1/design-en-08.svg" width="100%" alt="08 — Motion"/>
