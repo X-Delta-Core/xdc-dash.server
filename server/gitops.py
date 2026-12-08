@@ -142,7 +142,16 @@ def _commit(c):
 def head(repository, branch, token=None, etag=None):
     """Último commit da branch. Com `etag`, o GitHub responde 304 (que não conta para o limite da API) se nada mudou."""
     owner, repo = parse(repository)
-    r = gh(f'/repos/{owner}/{repo}/commits/{branch}', token, headers={'If-None-Match': etag} if etag else None)
+    try:
+        r = gh(f'/repos/{owner}/{repo}/commits/{branch}', token, headers={'If-None-Match': etag} if etag else None)
+    except GitError as exc:
+        if 'Limite da API' not in str(exc):
+            raise
+        # Limite da API esgotado (60/h sem conta, partilhado por todo o IP): o git não conta para esse limite.
+        found = ls_remote_head(owner, repo, branch, token)
+        if not found:
+            raise
+        return found
     if r.status_code == 304:
         return {'not_modified': True}
     if r.status_code == 404 or r.status_code == 422:
@@ -152,9 +161,26 @@ def head(repository, branch, token=None, etag=None):
     return {**_commit(r.json()), 'etag': r.headers.get('etag')}
 
 
+def ls_remote_head(owner, repo, branch, token=None):
+    """Último commit pela via do git (`git ls-remote`), sem a API do GitHub. Só dá o SHA; o resto fica vazio."""
+    try:
+        out = system.run(['git', 'ls-remote', f'https://github.com/{owner}/{repo}.git', f'refs/heads/{branch}'],
+                         timeout=30, env={**git_env(token), 'GIT_TERMINAL_PROMPT': '0'})
+    except Exception:
+        return None
+    sha = (out.split() or [''])[0]
+    if not re.fullmatch(r'[0-9a-f]{40}', sha):
+        return None
+    return {'sha': sha, 'message': '', 'author': None, 'date': None, 'url': f'https://github.com/{owner}/{repo}/commit/{sha}',
+            'verified': False, 'etag': None, 'via': 'git'}
+
+
 def compare(repository, base, head_sha, token=None):
     owner, repo = parse(repository)
-    r = gh(f'/repos/{owner}/{repo}/compare/{base}...{head_sha}', token)
+    try:
+        r = gh(f'/repos/{owner}/{repo}/compare/{base}...{head_sha}', token)
+    except GitError:
+        return None   # sem API (limite ou rede): há versão nova na mesma, só sem a lista de alterações
     if r.status_code != 200:
         return None
     data = r.json()
