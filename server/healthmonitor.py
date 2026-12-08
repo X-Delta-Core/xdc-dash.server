@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:9fd32963c314b950 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:9fd32963c314b950 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Verificação de saúde por projeto: na primeira publicação de um projeto com endereço público, o painel cria sozinho um monitor
 de disponibilidade (ops.py) para a página inicial e, se o projeto declarar um caminho de saúde (por exemplo /health ou /api/health),
 outro para esse caminho. Só se cria se ainda não houver um monitor para esse endereço; sai quando o projeto é eliminado.

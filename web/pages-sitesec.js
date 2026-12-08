@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:cd1577459a6b3da3 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:cd1577459a6b3da3 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* Segurança e disponibilidade por projeto:
    - separador «Segurança» em cada projeto: pontuação e lista de verificações (HTTPS, cabeçalhos, certificado, ficheiros expostos,

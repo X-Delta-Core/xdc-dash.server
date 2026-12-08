@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:541f7c659798487b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:541f7c659798487b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Encaminhar um domínio para uma aplicação, seja qual for o proxy do servidor, e ver para onde aponta o DNS.
 
 Dois motores: o Nginx do sistema (o painel escreve o virtual host) ou o Nginx Proxy Manager que já exista

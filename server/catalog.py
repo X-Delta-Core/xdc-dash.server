@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:32907c49b53bff68 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:32907c49b53bff68 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Catálogo de containers prontos a instalar: cada entrada gera uma stack Compose com palavras-passe aleatórias,
 publicada por omissão só em 127.0.0.1. Os dados ficam em volumes nomeados."""
 import re

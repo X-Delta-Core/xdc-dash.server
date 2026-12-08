@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:5ba142ff34a0adca - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:5ba142ff34a0adca - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Restauro de teste automático: prova, de mês a mês, que as cópias de segurança se conseguem mesmo recuperar.
 
 Uma cópia que nunca foi restaurada é só uma esperança. Para cada tarefa de cópia o painel:

@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:0af09d16b99aea84 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:0af09d16b99aea84 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 /* XDC Control — camada de desenho segundo as Human Interface Guidelines da Apple. Carrega por último.
    Duas camadas, como no Liquid Glass:
    - navegação e controlos (barra lateral, barra de ferramentas, folhas, menus, avisos) flutuam em vidro por cima do conteúdo;
@@ -415,6 +415,23 @@ html:root .auth-card .password-wrap input { padding-right: 40px; }
 .dest-card header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dest-card p { margin: 0; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .dest-card footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dest-space { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--surface-2) 70%, transparent); box-shadow: inset 0 0 0 .5px var(--hairline); font-size: 12.5px; }
+.dest-space-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.dest-space-head .icon-button { width: 26px; height: 26px; }
+.dest-space-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--muted) 18%, transparent); }
+.dest-space-bar i { display: block; flex: none; height: 100%; width: var(--w, 0%); }
+.dest-space-bar i.some { min-width: 3px; }
+.dest-space-bar .mine, .dest-space-list .dot.mine { background: var(--brand); }
+.dest-space-bar .rest, .dest-space-list .dot.rest { background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.dest-space-list .dot.free { background: color-mix(in srgb, var(--muted) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 40%, transparent); }
+.dest-space-bar.loading { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--muted) 25%, transparent), transparent) 0 0 / 200% 100%; animation: dest-space-wait 1.2s linear infinite; }
+@keyframes dest-space-wait { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .dest-space-bar.loading { animation: none; } }
+.dest-space-list { display: grid; gap: 4px; margin: 0; }
+.dest-space-list > div { display: flex; justify-content: space-between; gap: 10px; }
+.dest-space-list dt { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+.dest-space-list dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.dest-space-list .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .kind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 10px; }
 .kind-card { display: grid; justify-items: start; gap: 6px; padding: 14px; text-align: left; border: 0; border-radius: 16px; color: inherit; font: inherit; cursor: pointer; background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: 0 0 0 .5px var(--hairline); transition: background .2s, box-shadow .2s, transform .12s; }
 .kind-card:hover:not(:disabled), .kind-card:focus-visible { background: color-mix(in srgb, var(--acc) 12%, transparent); box-shadow: 0 0 0 1px var(--acc); }

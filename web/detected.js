@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:2a1a4eb9c681e264 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:2a1a4eb9c681e264 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* O que já existe no servidor (aplicações em Docker, proxies, domínios e certificados), o catálogo de containers
    e as ações de eliminar. Carregado depois das páginas: as páginas chamam estes blocos ao desenhar. */

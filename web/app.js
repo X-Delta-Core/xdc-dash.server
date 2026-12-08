@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:e441a586923aa1c0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:e441a586923aa1c0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* Application shell: auth, routing with page lifecycle and DOM morphing, live SSE stream, theme circles,
    notification centre (alerts + activity), panel update banner, command palette, shortcuts, global actions. */

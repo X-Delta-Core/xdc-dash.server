@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:f77e2f02cf1ad925 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f77e2f02cf1ad925 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Instala sozinho o que um projeto precisa para correr: Nginx, Node.js (versão certa), Python venv, PHP-FPM e Composer, Docker.
 
 O Node.js vem do site oficial (nodejs.org), com a soma SHA-256 verificada, e fica em /opt/node sem tocar nos pacotes do sistema.

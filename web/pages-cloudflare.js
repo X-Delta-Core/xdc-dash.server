@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:9b7d07ea035769a8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:9b7d07ea035769a8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 /* XDC Control — gestão de um domínio na Cloudflare: diagnóstico, segurança, proteção, cache, DNS, certificados, estatísticas, domínio, login por email e token. */
 'use strict';
 

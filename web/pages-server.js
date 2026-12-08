@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:1707eb245ca0ae14 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:1707eb245ca0ae14 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* Servidor: temperatura (sensores, ventoinhas, GPU, histórico e diagnóstico), hardware (inventário lido do sistema) e ajustes
    (otimizações propostas com valor atual e recomendado, aplicadas só depois de confirmadas e reversíveis). */

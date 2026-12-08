@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:8f36f09993f84f44 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:8f36f09993f84f44 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """DNS local: um resolvedor `unbound` só para este servidor (127.0.0.1 e ::1), com DNSSEC e cache.
 
 Porquê: o servidor perguntava os nomes ao DNS do Tailscale (100.100.100.100). Quando esse caminho falha, o próprio servidor deixa de

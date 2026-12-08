@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:f9489acdc1aa48ba - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f9489acdc1aa48ba - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* 0.9 · menu novo: «Monitorização» e «Backups» deixam de estar escondidos em Definições e no Servidor.
    Monitorização junta disponibilidade (monitores), alertas e canais, logs do sistema e operações do painel; Backups é a página

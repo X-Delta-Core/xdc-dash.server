@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:f8479a67389d47f3 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f8479a67389d47f3 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Proteção e saúde de um domínio na Cloudflare: diagnóstico com correções, perfis, regras de firewall e de cache,
 limite de pedidos, eventos de segurança, certificados, DNSSEC, HSTS, estado do domínio e do túnel e análise de endereços."""
 import datetime

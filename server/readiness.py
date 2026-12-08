@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:26eb9007e44c22a3 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:26eb9007e44c22a3 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """«Pôr o servidor pronto»: assistente de primeiro arranque, por passos e retomável.
 
 Cada passo lê o estado REAL do servidor (nada é presumido), explica o risco em linguagem simples e propõe uma ação. As ações reaproveitam

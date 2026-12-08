@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:de7b8f9997551a63 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:de7b8f9997551a63 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Histórico de publicações de cada projeto: cada deploy, atualização automática, webhook do GitHub, rollback, promoção de uma
 pré-visualização e cada vez que o site é desligado ou ligado fica registado, com o commit antes e depois, quem o pediu, quanto
 tempo demorou e se correu bem. Ao contrário da lista de operações (que guarda o log), este registo é permanente e pequeno:

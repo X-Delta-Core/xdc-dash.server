@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:6b0189b7bcdac392 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:6b0189b7bcdac392 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Gestão de um domínio na Cloudflare a partir do painel: o que o token permite, definições, cache, DNS, regras de acesso,
 estatísticas e proteção por email (Cloudflare Access). Só usa o token já guardado (cifrado) para a zona; nunca o devolve."""
 import datetime

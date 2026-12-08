@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:f47c8c90335e1d6c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f47c8c90335e1d6c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Gestor de ficheiros: listar, enviar, criar pastas, renomear e apagar nas pastas dos subdomínios (e na pasta `shared`
 dos sites). Sem SFTP: o envio é feito pelo navegador, em streaming, para um ficheiro temporário que só substitui o
 destino quando está completo.

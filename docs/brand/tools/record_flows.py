@@ -3,7 +3,7 @@
 - O painel arranca com uma pasta de dados temporária (nunca a de um servidor real) e uma conta de teste criada aqui.
 - Tudo o que identifica a máquina onde corre (nome, utilizador, IPs, MACs, emails) é trocado por valores de demonstração
   duas vezes: nas respostas JSON da API (intercetadas pelo Playwright) e no DOM (scrub.js, que cobre também o fluxo SSE).
-- Cada fluxo dá um .webm; o ffmpeg (imageio-ffmpeg) converte-o em GIF otimizado e em MP4.
+- Cada fluxo dá um .webm; o ffmpeg (imageio-ffmpeg) converte-o num GIF otimizado.
 
 Uso:
     python docs/brand/tools/record_flows.py [fluxo ...]      sem argumentos grava todos
@@ -296,19 +296,18 @@ FLOWS = {
 }
 
 
-# ------------------------------------------------------------------ vídeo → GIF/MP4
+# ------------------------------------------------------------------ vídeo → GIF
 def ffmpeg():
     import imageio_ffmpeg
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def convert(webm: Path, name: str, trim: float):
+def convert(webm: Path, name: str, trim: float) -> Path:
     OUT.mkdir(parents=True, exist_ok=True)
-    gif, mp4 = OUT / f"{name}.gif", OUT / f"{name}.mp4"
+    gif = OUT / f"{name}.gif"
     vf = f"fps={GIF_FPS},scale={GIF_W}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
     subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-ss", f"{trim:.2f}", "-i", str(webm), "-vf", vf, "-loop", "0", str(gif)], check=True)
-    subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-ss", f"{trim:.2f}", "-i", str(webm), "-vf", "scale=1280:-2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26", "-preset", "slow", "-movflags", "+faststart", "-an", str(mp4)], check=True)
-    return gif, mp4
+    return gif
 
 
 def record(names):
@@ -351,12 +350,12 @@ def record(names):
                     continue
                 video = page.video
                 ctx.close()
-                gif, mp4 = convert(Path(video.path()), name, max(0.0, READY.get("t", t0) - t0 - 0.3))
+                gif = convert(Path(video.path()), name, max(0.0, READY.get("t", t0) - t0 - 0.3))
                 if fresh:                           # a conta criada no fluxo passa a ser a de teste dos seguintes
                     state.unlink(missing_ok=True)
                     srv.terminate(); srv.wait(); srv = None
                     shutil.rmtree(DATA, ignore_errors=True)
-                print(f"{name}: {gif.stat().st_size / 1e6:.1f} MB gif, {mp4.stat().st_size / 1e6:.1f} MB mp4")
+                print(f"{name}: {gif.stat().st_size / 1e6:.1f} MB gif")
         finally:
             browser.close()
             if srv:

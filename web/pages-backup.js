@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:625232bb4785efa9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:625232bb4785efa9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* Cópias de segurança: destinos (outro disco e nuvem, em simultâneo), agenda, restauro e chave de recuperação. */
 
@@ -255,6 +255,39 @@ function backupHero(data) {
     + (s.local_only ? H.notice('Todas as cópias ficam no mesmo disco do servidor. Junta outro disco ou uma conta de nuvem para sobreviver a uma avaria.', 'warning') : '');
 }
 
+// Espaço do destino: as cópias deste servidor, o resto da conta ocupado e o livre. Medido no servidor (rclone about/size).
+function spaceBlock(s) {
+  if (s === undefined) return `<div class="dest-space-head"><span class="muted">A medir o espaço…</span></div><div class="dest-space-bar loading"></div>`;
+  if (s === null || (!s.supported && s.backups == null)) return `<div class="dest-space-head"><span class="muted">Este destino não indica o espaço.</span><span class="grow2"></span><button class="icon-button" data-action="bk-space" aria-label="Medir de novo" title="Medir de novo">${icon('refresh')}</button></div>`;
+  const total = s.total || 0, mine = Math.min(s.backups || 0, total || Infinity), rest = Math.max(0, (s.occupied ?? 0) - mine);
+  const pct = n => total ? Math.max(0, Math.min(100, n / total * 100)).toFixed(2) : 0;
+  const bar = total ? `<div class="dest-space-bar" role="img" aria-label="${esc(`${fmt.bytes(s.occupied || 0)} ocupados de ${fmt.bytes(total)}`)}"><i class="mine${mine > 0 ? ' some' : ''}" data-w="${pct(mine)}"></i><i class="rest" data-w="${pct(rest)}"></i></div>` : '';
+  const used = total ? Math.round((s.occupied || 0) / total * 100) : null;
+  const rows = [
+    ['mine', 'Cópias deste servidor', s.backups != null ? `${fmt.bytes(s.backups)}${s.backup_files ? ` · ${s.backup_files} ficheiros` : ''}` : '—'],
+    ['rest', 'Ocupado no total', s.occupied != null ? `${fmt.bytes(s.occupied)}${total ? ` de ${fmt.bytes(total)} (${used}%)` : ''}` : '—'],
+    ['free', 'Livre', s.free != null ? fmt.bytes(s.free) : '—'],
+  ];
+  return `<div class="dest-space-head"><strong>Espaço</strong><small class="muted">medido ${fmt.ago(s.measured)}</small><span class="grow2"></span><button class="icon-button" data-action="bk-space" aria-label="Medir de novo" title="Medir de novo">${icon('refresh')}</button></div>${bar}`
+    + `<dl class="dest-space-list">${rows.map(([k, label, value]) => `<div><dt><i class="dot ${k}"></i>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`
+    + (s.trashed ? `<small class="muted">${fmt.bytes(s.trashed)} estão no lixo da conta e também contam.</small>` : '')
+    + (used != null && used >= 90 ? H.notice('A conta está quase cheia: as próximas cópias podem falhar.', 'warning') : '');
+}
+
+async function loadSpace(id, refresh) {
+  App.bkSpace = App.bkSpace || {};
+  const slot = () => document.querySelector(`[data-space="${id}"]`);
+  if (refresh && slot()) { delete App.bkSpace[id]; slot().innerHTML = spaceBlock(undefined); }
+  try { App.bkSpace[id] = await api(`/backup/center/destinations/${id}/space${refresh ? '?refresh=true' : ''}`, { force: true }); }
+  catch { App.bkSpace[id] = null; }
+  const el = slot();
+  if (el) { el.innerHTML = spaceBlock(App.bkSpace[id]); hydrate(el); }
+}
+
+function loadSpaces(data) {
+  for (const d of data.destinations) if (!App.bkSpace || !(d.id in App.bkSpace)) loadSpace(d.id);
+}
+
 function destinationCard(d, data) {
   const [kind, ico] = BACKUP_KINDS[d.kind] || BACKUP_KINDS.custom, last = d.last, cat = BK_CATEGORIES[d.category] || BK_CATEGORIES.cloud;
   const state = !d.enabled ? badge('mute', 'Em pausa') : !last ? badge('info', 'Sem cópias') : last.ok ? badge('ok', 'Em dia') : badge('bad', 'Falhou');
@@ -262,6 +295,7 @@ function destinationCard(d, data) {
   return `<article class="dest-card"><header>${H.tile(ico, last && !last.ok ? 'bad' : 'info', 'sm')}<div class="grow2"><strong translate="no">${esc(d.name)}</strong><small>${esc(cat[0])} · ${esc(kind)}</small></div>${state}</header>`
     + `<code class="break">${esc(d.kind === 'local' ? d.path : d.folder)}</code>`
     + `<p class="muted">${last ? (last.ok ? `${fmt.ago(last.time)} · ${fmt.bytes(last.size || 0)} protegidos · ${fmt.bytes(last.added || 0)} novos${last.seconds ? ` · ${Math.round(last.seconds)} s` : ''}` : esc((last.error || '').slice(0, 200))) : 'A primeira cópia envia tudo; as seguintes só o que mudar.'}${d.same_disk ? ' · mesmo disco do sistema' : ''}${users.length ? `<br>Usado por: ${esc(users.join(', '))}` : '<br>Ainda não é usado por nenhuma tarefa.'}</p>`
+    + `<div class="dest-space" data-space="${d.id}">${spaceBlock(App.bkSpace?.[d.id])}</div>`
     + `<footer><button class="button sm" data-action="bk-run" data-id="${d.id}" ${users.length ? '' : 'disabled'}>${icon('play')}Copiar agora</button><button class="button sm" data-action="bk-restore" data-id="${d.id}">${icon('refresh')}Restaurar</button><span class="grow2"></span>${d.kind === 'custom' ? '' : `<button class="icon-button" data-action="bk-folder" data-id="${d.id}" aria-label="Mudar a pasta" title="Mudar a pasta">${icon('folder')}</button>`}<button class="icon-button" data-action="bk-test" data-id="${d.id}" aria-label="Testar ligação" title="Testar ligação">${icon('check-circle')}</button><button class="icon-button" data-action="bk-verify" data-id="${d.id}" aria-label="Verificar as cópias" title="Verificar a integridade das cópias">${icon('shield-check')}</button><button class="icon-button" data-action="bk-edit" data-id="${d.id}" aria-label="Editar destino" title="Editar">${icon('edit')}</button><button class="icon-button danger" data-action="bk-remove" data-id="${d.id}" aria-label="Remover destino" title="Remover">${icon('trash')}</button></footer></article>`;
 }
 
@@ -364,6 +398,7 @@ SettingsTabs.backups = async function () {
     { label: '', sort: false, align: 'right', render: f => `<div class="row-actions"><a class="icon-button" href="/api/backups/${encodeURIComponent(f.name)}" aria-label="Descarregar ${esc(f.name)}">${icon('download')}</a><button class="button tiny" data-action="backup-restore" data-name="${esc(f.name)}">${icon('refresh')}Restaurar</button><button class="icon-button danger" data-action="backup-delete" data-name="${esc(f.name)}" aria-label="Apagar ${esc(f.name)}">${icon('trash')}</button></div>` },
   ] }) : `<div class="panel-body">${H.empty('Sem dumps', 'Cria um backup numa base de dados.', 'database')}</div>`}</section>`;
   const old = legacy.enabled ? `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Agenda antiga ainda ligada</h2><p class="muted">A agenda só de bases de dados da versão anterior continua a correr. Com as tarefas automáticas já não é precisa.</p></div>${H.btn('Desligar agenda antiga', 'bk-legacy-off', 'stop')}</div></section>` : '';
+  if (data.tools.rclone || data.destinations.some(d => d.kind === 'local')) setTimeout(() => loadSpaces(data), 0);
   return backupHero(data) + setup + tasksPanel(data) + destinationsPanel(data) + keyPanel + old + dumps;
 };
 async function restoreDrawer(id) {
@@ -436,6 +471,7 @@ Object.assign(ACTIONS, {
   'bk-edit': el => { const d = App.backupCenter.destinations.find(x => x.id === el.dataset.id); destinationForm(d.kind, d); },
   'bk-remove': el => { const d = App.backupCenter.destinations.find(x => x.id === el.dataset.id); operation({ title: 'Remover ' + d.name, danger: true, icon: 'trash', confirmLabel: 'Remover', message: 'O painel deixa de copiar para este destino e as tarefas que só o usavam ficam em pausa. As cópias que já lá estão não são apagadas.', request: () => api('/backup/center/destinations/' + d.id, { method: 'DELETE' }), success: 'Destino removido.' }); },
   'bk-test': async el => { const r = await post(`/backup/center/destinations/${el.dataset.id}/test`); Jobs.track(r.job_id, 'Teste de ligação'); Jobs.open(r.job_id); },
+  'bk-space': el => { const card = el.closest('[data-space]'); if (card) loadSpace(card.dataset.space, true); },
   'bk-verify': async el => { const r = await post(`/backup/center/destinations/${el.dataset.id}/verify`); Jobs.track(r.job_id, 'Verificação das cópias'); Jobs.open(r.job_id); },
   'bk-run': el => operation({ title: 'Executar agora', icon: 'database', confirmLabel: 'Executar', message: el.dataset.id ? 'Corre já as tarefas que usam este destino.' : 'Corre já todas as tarefas ativas, uma a seguir à outra.', request: () => post('/backup/center/run', { destination: el.dataset.id || null }) }),
   'bk-restore': el => restoreDrawer(el.dataset.id),

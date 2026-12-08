@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Gera os SVG da documentação do XDC Keel (docs/assets/v1/*.svg) com a identidade X Delta Core.
 
 Reaproveita o gerador do perfil (xdc_style.py e build_assets.py, copiados para esta pasta) e escreve
@@ -141,19 +141,19 @@ FEATURES = {  # (chave, ícone, título, 2 linhas) — tudo tirado do README e d
 }
 
 FLOWS = {  # (chave, título, descrição, gravado?)
-    "en": [("install", "Install and first login", "The installer runs on the server; the first visit creates the administrator with the setup key.", "partial"),
+    "en": [("install", "Install and first login", "The installer runs on the server; the first visit creates the administrator with the setup key.", "replay"),
            ("overview", "Overview and monitoring", "Live CPU, memory, disk and network charts that slide as each new sample arrives.", "yes"),
            ("deploy", "Deploy from GitHub", "Paste a repository, check access, let the panel detect the stack and choose how it is reached.", "yes"),
            ("domains", "Domains and HTTPS", "Main domains, certificates, the domains already served on the server and the Cloudflare token guide.", "yes"),
            ("firewall", "Firewall and Docker", "Protection score, exposed surface and recommended actions; Docker is installed from the panel.", "yes"),
-           ("console", "Web terminal and files", "A real terminal and a file browser in the browser, for administrators, recorded in the audit log.", "no"),
+           ("console", "Web terminal and files", "A real terminal and a file browser in the browser, for administrators, recorded in the audit log.", "stills"),
            ("backups", "Backups", "Backup engine, automatic tasks and destinations: a local disk, another server or the cloud.", "yes")],
-    "pt": [("install", "Instalação e primeiro acesso", "O instalador corre no servidor; a primeira visita cria o administrador com a chave de instalação.", "partial"),
+    "pt": [("install", "Instalação e primeiro acesso", "O instalador corre no servidor; a primeira visita cria o administrador com a chave de instalação.", "replay"),
            ("overview", "Visão geral e monitorização", "Gráficos de CPU, memória, disco e rede ao vivo, que deslizam a cada nova amostra.", "yes"),
            ("deploy", "Deploy a partir do GitHub", "Cola um repositório, confirma o acesso, o painel deteta a stack e escolhes como se acede.", "yes"),
            ("domains", "Domínios e HTTPS", "Domínios principais, certificados, os domínios já servidos no servidor e o guia do token Cloudflare.", "yes"),
            ("firewall", "Firewall e Docker", "Nota de proteção, superfície exposta e ações recomendadas; o Docker instala-se pelo painel.", "yes"),
-           ("console", "Terminal web e ficheiros", "Um terminal real e um navegador de ficheiros no browser, só para administradores, auditados.", "no"),
+           ("console", "Terminal web e ficheiros", "Um terminal real e um navegador de ficheiros no browser, só para administradores, auditados.", "stills"),
            ("backups", "Backups", "Motor de cópias, tarefas automáticas e destinos: um disco local, outro servidor ou a nuvem.", "yes")],
 }
 
@@ -285,8 +285,8 @@ def feature(lang, i, key, ic, title, lines):
 # ───────────────────────── legenda de cada GIF ─────────────────────────
 def flow_caption(lang, i, key, title, desc, state):
     W, H = 1200, 96
-    tag = {"en": {"yes": "RECORDED", "partial": "PARTLY RECORDED", "no": "RECORDING PENDING"},
-           "pt": {"yes": "GRAVADO", "partial": "GRAVADO EM PARTE", "no": "GRAVAÇÃO POR FAZER"}}[lang][state]
+    tag = {"en": {"yes": "RECORDED", "replay": "INSTALLER REPLAY · LOGIN RECORDED", "stills": "SCREENSHOTS FROM 0.9"},
+           "pt": {"yes": "GRAVADO", "replay": "INSTALADOR REPRODUZIDO · ACESSO GRAVADO", "stills": "CAPTURAS DA 0.9"}}[lang][state]
     col = GREEN if state == "yes" else GOLD
     sp, sw = pill(0, 0, tag, col, 11, h=26)
     body = ("<defs>" + gold_defs() + "</defs>"
@@ -424,8 +424,6 @@ if __name__ == "__main__":
             feature(lang, i, *f)
         for i, (key, title, desc, state) in enumerate(FLOWS[lang], start=1):
             flow_caption(lang, i, key, title, desc, state)
-            if state != "yes":
-                placeholder(lang, key, title)
         vigil(lang)
         for key in PAGES[lang]:
             page_header(lang, key)

@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:8b88d0c4d34510ce - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:8b88d0c4d34510ce - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* XDC Control — menus de seleção. O <select> continua a ser o campo verdadeiro (valor, formulários, eventos);
    só a lista que abre é desenhada pelo painel, igual em todos os navegadores e temas: marca no escolhido, grupos,

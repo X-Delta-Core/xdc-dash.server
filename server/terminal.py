@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:2fc6b165aecc68fb - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:2fc6b165aecc68fb - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Consola do servidor: terminal real (PTY) no navegador e reinício/desligar do sistema.
 
 - Só administradores. Abrir uma consola e reiniciar exigem a palavra-passe (e o código 2FA, se ativo) e ficam na auditoria.

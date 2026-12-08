@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:8c2561aaa0237e8b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:8c2561aaa0237e8b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Assinatura do autor: cada ficheiro de código leva uma linha «XDC-SIG» que identifica o X Delta Core como autor.
 
 O painel confere as assinaturas ao arrancar. Se alguém apagar ou alterar a assinatura (ou copiar ficheiros para outro projeto sem ela),
@@ -11,7 +11,7 @@ from pathlib import Path
 
 AUTHOR = 'X Delta Core'
 YEAR = 2026
-REPO = 'github.com/X-Delta-Core/xdc-dash.server'
+REPO = 'github.com/X-Delta-Core/xdc-keel.server'
 ROOT = Path(__file__).resolve().parent.parent
 FOLDERS = ('server', 'web', 'scripts')
 SUFFIXES = {'.py', '.js', '.css', '.html', '.sh', '.ps1', '.service', '.example'}
@@ -24,7 +24,7 @@ def signature(relative: str) -> str:
 
 
 def header_text(relative: str) -> str:
-    return f'XDC Control - (c) {YEAR} {AUTHOR} - XDC-SIG:{signature(relative)} - XDC Source-Available License 1.0: free to use, no modification, no resale - {REPO}'
+    return f'XDC Keel - (c) {YEAR} {AUTHOR} - XDC-SIG:{signature(relative)} - XDC Source-Available License 1.0: free to use, no modification, no resale - {REPO}'
 
 
 def comment_for(suffix: str, text: str):
@@ -65,7 +65,7 @@ def enforce(root: Path = ROOT):
     if bad:
         shown = ', '.join(bad[:5]) + (f' (+{len(bad) - 5})' if len(bad) > 5 else '')
         sys.stderr.write(
-            '\nXDC Control: assinatura do autor em falta ou alterada em: ' + shown + '\n'
+            '\nXDC Keel: assinatura do autor em falta ou alterada em: ' + shown + '\n'
             f'Este software é propriedade de {AUTHOR} e a licença proíbe remover as assinaturas.\n'
             'Para reparar uma instalação oficial volta a correr o instalador. Para ficheiros novos de uma contribuição: python scripts/sign.py\n'
             f'Licença e código oficial: {REPO}\n')

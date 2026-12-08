@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:d4ac75324e8d6724 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:d4ac75324e8d6724 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Auditoria de segurança por projeto: uma pontuação e uma lista do que está bem, do que convém melhorar e do que é grave,
 cada ponto com a explicação e a forma de corrigir.
 

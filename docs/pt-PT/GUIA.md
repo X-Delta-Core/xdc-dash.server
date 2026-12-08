@@ -1,4 +1,4 @@
-<p align="right"><a href="../guide.md">English</a> · <b>Português</b></p>
+<p align="center"><a href="../guide.md"><img src="../assets/v1/lang-en-off.svg" height="34" alt="English"/></a>&nbsp;<img src="../assets/v1/lang-pt-on.svg" height="34" alt="Português (current)"/></p>
 
 <img src="../assets/v1/page-guide-pt.svg" width="100%" alt="XDC Keel · Guia — o guia completo: cada área do painel, a configuração e os comandos."/>
 
@@ -18,7 +18,7 @@ O token é guardado **cifrado** no servidor, só serve para as atualizações do
 
 | Situação | Comando |
 |---|---|
-| **Instalar ou atualizar** (dados, sites e definições ficam intactos) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
+| **Instalar ou atualizar** (dados, sites e definições ficam intactos) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh \| sudo bash` |
 | Fixar um commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
 | Sem otimizações do sistema | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Outra porta | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (só na primeira instalação; depois edita `/etc/xdc-panel/panel.env`) |

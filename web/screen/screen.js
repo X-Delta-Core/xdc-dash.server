@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:cbb346019a14313d - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:cbb346019a14313d - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 // XDC Control - ecrã do monitor do servidor.
 // No máximo duas páginas, sem teclado nem rato e sem barras de deslocação: a primeira tem tudo o que importa de relance, a segunda o
 // que também importa, com mais detalhe. Pergunta /status.json de 3 em 3 segundos; as listas compridas passam de página a página.

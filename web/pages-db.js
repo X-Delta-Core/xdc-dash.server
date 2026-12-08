@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:309087a4ea6e561e - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:309087a4ea6e561e - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* Bases de dados: um índice por instância (no sistema ou em Docker) e uma página por base de dados com
    explorador de tabelas, dados, estrutura, criador de tabelas, SQL, ligações e utilizadores. */

@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:e78f079d803ffda9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:e78f079d803ffda9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Ligar destinos de cópias sem sair do painel: entrar na conta de nuvem, escolher a pasta e escolher o disco.
 
 Nuvem com conta (Google, Dropbox, Microsoft, Box): o `rclone authorize` corre no servidor e o painel devolve a

@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:751027c7135cdf50 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:751027c7135cdf50 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Centro de bases de dados: ver todas as bases com o projeto a que estão ligadas, ligar uma base a um site (escrevendo a
 ligação no `.env` dele), desligar, importar um dump com dados (por exemplo o export do phpMyAdmin de outro alojamento) e
 exportar.

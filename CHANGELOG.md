@@ -1,16 +1,79 @@
-<p align="right"><b>English</b> · <a href="docs/pt-PT/CHANGELOG.md">Português</a></p>
+<p align="center"><img src="docs/assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="docs/pt-PT/CHANGELOG.md"><img src="docs/assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a></p>
 
-<img src="docs/assets/v1/page-changelog-en.svg" width="100%" alt="XDC Keel · Changelog — what changed, version by version. Latest first."/>
+<img src="docs/assets/v1/page-changelog2-en.svg" width="100%" alt="XDC Keel · Changelog — what changed, version by version. Twenty-six releases in the 0.x phase, latest first."/>
 
-# Changelog
+XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use, but it still evolves quickly and may change between versions. The installed version shows in the panel footer and in **Settings → Panel updates**. Numbers follow [SemVer](https://semver.org/).
 
-XDC Keel (formerly XDC Control) is in the **0.x** phase (pre-1.0): it works and is in use, but it is still evolving quickly and may change between versions. Numbers follow [SemVer](https://semver.org/): `0.MINOR.PATCH`. MINOR goes up for new features or changes worth your attention, PATCH for fixes. **1.0** arrives once the installer and updates are validated on several distributions.
+| Part | Meaning |
+|---|---|
+| **MINOR** | `0.MINOR.0` · new features or changes worth your attention |
+| **PATCH** | `0.MINOR.PATCH` · fixes and smaller improvements |
+| **1.0** | once the installer and updates are validated on several distributions |
 
-The installed version shows in the panel footer and in *Settings → Panel updates*. The latest is first.
+<img src="docs/assets/v1/cl-timeline-en.svg" width="100%" alt="Release line: series 0.1 to 0.9 with the number of releases in each, and 1.0 after validation on several distributions."/>
+
+<details>
+<summary><b>All versions</b></summary>
+
+| Version | Date | Highlight |
+|---|---|---|
+| [Unreleased](#unreleased) | — | New name in the repository and code headers, and pairing with the Vigil app |
+| [0.9.1](#v0-9-1) | 2026-12-06 | Visits for every site, video calls that work on any network, and each site state with its own words |
+| [0.9.0](#v0-9-0) | 2026-12-06 | See the state and act without searching |
+| [0.8.18](#v0-8-18) | 2026-12-06 | Offline and «In preparation» pages that update live, the new DELTA CORE wordmark, and a better database explorer |
+| [0.8.17](#v0-8-17) | 2026-12-06 | Private access: a domain that only opens to you, outside the paths the apps use; a new offline page |
+| [0.8.16](#v0-8-16) | 2026-12-05 | Deploy history for every project, the site's own favicon, a working «Switch site off» button and a tidier Sites page |
+| [0.8.15](#v0-8-15) | 2026-12-05 | Two-factor QR codes, per-project security audit, health checks, metrics and scheduled tasks, first-class PostgreSQL, preview links, and branded offline and «Coming soon» pages |
+| [0.8.14](#v0-8-14) | 2026-12-05 | A live, flicker-free monitor screen, hosting for PHP sites that came from shared hosting, tuning for heavy traffic and a new X Delta Core mark |
+| [0.8.13](#v0-8-13) | 2026-12-04 | Hide APIs behind the site, Hostinger-style hosting tools, X Delta Core brand and a sturdier monitor |
+| [0.8.10](#v0-8-10) | 2026-12-04 | Monitor with three pages and built-in visits, safer behind a proxy, good-practice advice and lighter polling |
+| [0.8.9](#v0-8-9) | 2026-12-03 | Monitor restart loop fixed, real internet quality and a redesigned monitor screen |
+| [0.8.8](#v0-8-8) | 2026-12-03 | A monitor screen that never glitches, and honest reachability checks |
+| [0.8.7](#v0-8-7) | 2026-12-03 | A linked subdomain becomes the project's address, and fewer false alarms |
+| [0.8.6](#v0-8-6) | 2026-12-03 | Cloudflare managed from the panel, a .env and a database for every project, and projects that talk to each other |
+| [0.8.5](#v0-8-5) | 2026-12-03 | Access from anywhere: Cloudflare Tunnel, temporary public links and «How to access» on each project |
+| [0.8.4](#v0-8-4) | 2026-12-03 | Firewall ports that really open, smarter stack detection and sturdier deploys |
+| [0.8.3](#v0-8-3) | 2026-12-03 | Fast updates and a lighter monitor screen |
+| [0.8.2](#v0-8-2) | 2026-12-03 | Monitor screen: always shows up |
+| [0.8.1](#v0-8-1) | 2026-12-02 | A graphical, complete monitor screen, rebuilt backups and a faster panel |
+| [0.8.0](#v0-8-0) | 2026-12-02 | Sites and apps redesigned, encrypted backups to the cloud, a status screen on the server's monitor and English by default |
+| [0.7.0](#v0-7-0) | 2026-12-02 | New design, following Apple's guidelines |
+| [0.6.0](#v0-6-0) | 2026-12-02 | Adapts to a server that is already running |
+| [0.5.0](#v0-5-0) | 2026-12-01 | Five languages, a guided tour through every sub-page, and an audit of all 38 pages |
+| [0.4.0](#v0-4-0) | 2026-12-01 | Own licence and signatures, contributions with a CLA, a glass design and a one-command installer |
+| [0.3.0](#v0-3-0) | 2026-12-01 | A real terminal and file browser in the browser, maintenance, scheduled tasks, SSH access and uptime |
+| [0.2.0](#v0-2-0) | 2026-11-30 | Users, roles and 2FA, encrypted secrets, GitHub sign-in, databases, containers and the firewall |
+| [0.1.0](#v0-1-0) | 2026-11-30 | First version: live overview, sites and APIs from GitHub, domains and SSL, and self-updates |
+
+</details>
+
+<a name="unreleased"></a>
+<img src="docs/assets/v1/cl-unreleased-en.svg" width="100%" alt="Unreleased — New name in the repository and code headers, and pairing with the Vigil app"/>
+
+**Renamed to XDC Keel**
+- **The repository is now [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server).** GitHub redirects the old `xdc-dash.server` name, and installations move their saved update address to the new one by themselves (`PANEL_REPOSITORY` and `official_repository` in `server/gitops.py`); forks and other repositories are left alone.
+- **`XDC-SIG` headers say «XDC Keel».** The signature itself does not change, so existing installations keep verifying every file.
+- **`LICENSE` and `NOTICE` carry the new name**, noting that it was formerly XDC Control.
+
+**New: pairing with the Vigil app** (*Settings → Vigil app*; `server/vigil.py`, `web/vigil.js`)
+- **A server joins Vigil only through a QR code** shown after the administrator confirms the password and two-step code. The code is single-use and valid for 120 seconds.
+- **Both screens show the same 6-digit code**, which the administrator confirms in the panel before the phone is accepted.
+- **One Ed25519 key per device**, kept on the device; the panel stores only public keys. Every request after pairing is signed, carries the time and a single-use nonce; there are no bearer tokens.
+- **What the app can do:** see the server summary and alerts, open the panel through a single-use link, and, for administrators, open a temporary access tunnel.
+- **Revocation cascades:** revoking a phone also revokes the computers it authorised. Every Vigil action is in the audit log.
+- The contract shared by the panel and the app is [docs/vigil-pairing.md](docs/vigil-pairing.md).
+- **Computers authorised by the phone** receive the server over the local network in a sealed hand-off, and the panel signs each authorisation so the computer can check it (contract section 6.1).
+
+**Backups**
+- **Copies to Google Drive no longer fail when the Drive is slow to answer.** The first check of the destination now retries, and restic waits up to 5 minutes for rclone instead of 1 minute. Before, a single slow listing failed the whole task with «Client.Timeout exceeded while awaiting headers».
+- **Each destination shows its space:** the size of this server's copies, how much of the account is used in total, and how much is free. It is read with `rclone about` and `rclone size`, kept for an hour and measured again after every successful copy. It warns when the account is over 90% full.
+
+<a name="v0-9-1"></a>
 
 ## 0.9.1 · 2026-12-06
 
-**Visits for every site, video calls that work on any network, and each site state with its own words**
+<img src="docs/assets/v1/cl-0.9.1-en.svg" width="100%" alt="0.9.1 · 2026-12-06 — Visits for every site, video calls that work on any network, and each site state with its own words"/>
+
 - **Monitoring → Visits.** A new first tab with the visits to every site on the server together, or one site at a time: 24 hours, 7, 30 and 90 days or **all time**. Visitors, new visitors, page views, requests, bandwidth and server errors (with the change against the previous period), a chart for any of them, and the top countries, pages, sources (Google, social networks, direct), IP addresses and domains, plus devices, browsers, systems and response codes. A table compares the sites; a click filters one. No cookies or scripts on the sites: everything comes from the Nginx logs, read every 5 minutes from where the last read stopped and kept as counts in `data/visits.sqlite`, so the history survives log rotation (the first read also counts what the rotated logs still have). A visitor is the /24 network + the browser, hashed with a salt of this panel; IPs are kept for 30 days and only administrators see them in full.
 - **App counters.** In the same tab, count new rows in any table of your PostgreSQL or MariaDB databases (accounts created, orders, messages): you pick the database, the table and the date column, and the panel only counts, read-only, with quoted names and no free SQL.
 - **TURN server for video calls.** *Network and firewall → Video calls* installs coturn and locks it down: UDP only on 3478 and a small relay range (40 ports by default), no public STUN, no TCP, no console; only temporary credentials signed with a shared secret (the app gives them to meeting participants); internal networks, loopback and the server's own IPs are denied as destinations, so it can never be used to reach the server; per-credential, total and bandwidth limits; the service runs isolated with at most 256 MB and 60% of a core. «Give to a project» writes `XDC_TURN_URLS` and `XDC_TURN_SECRET` to the project's `.env` without showing them; «Rotate secret» invalidates every credential already handed out.
@@ -19,9 +82,13 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **The XDC logo in gold.** With the X Delta Core brand, the open sidebar, the server monitor screen and the sign-in screen show the XDC logo (the X, the D and the C joined) in the brand gold, sized to fit; the closed sidebar keeps the X. The name no longer runs under the «pin sidebar» button.
 - **Cleaner Overview.** The six-card «Server status» strip from 0.9.0 is gone; the header sentence still says how many points need a look, and each one stays in the notifications and the sidebar counters.
 - **Warning before the session ends.** Five minutes before, a notice offers «Continue session» (up to 3× the session time, at most 72 h after signing in); after that it asks you to save your work and sign in again.
+
+<a name="v0-9-0"></a>
+
 ## 0.9.0 · 2026-12-06
 
-**See the state and act without searching**
+<img src="docs/assets/v1/cl-0.9.0-en.svg" width="100%" alt="0.9.0 · 2026-12-06 — See the state and act without searching"/>
+
 - **New menu: Monitoring and Backups have their own entry.** *Monitoring* brings together uptime monitors, alerts and channels, system logs and panel operations; *Backups* is the page that used to be under Settings. Settings keeps only preferences, and the Server page only resources and the system. Old links (`#settings/backups`, `#settings/alertas`, `#settings/logs`, `#settings/tarefas`, `#server/uptime`) still work and redirect.
 - **«Server status» strip on the Overview.** Six cards answer «do I need to do anything?» in five seconds: backups, sites, certificates, updates, security and alerts, each with a colour and a link to where it is solved. A card that fails to read never hides the others.
 - **Destructive actions out of the way.** «Rollback» on a project and «Restart» on the Server move into a «More» (⋯) menu, keyboard friendly (arrows, Esc), and the main action stays alone.
@@ -39,9 +106,15 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **One number for panel code backups.** The copies kept before each panel update are now 3 everywhere (update, Maintenance, installer and the interface said 5 or 3).
 - **Safer forms.** Field errors are linked to their field (`aria-invalid`, `aria-describedby`) for screen readers, and in a destructive confirmation the focus starts on «Cancel», so a stray Enter does not confirm.
 
+<a name="v0-8-18"></a>
+
 ## 0.8.18 · 2026-12-06
 
-**Offline and «In preparation» pages that update live, the new DELTA CORE wordmark, and a better database explorer**
+<img src="docs/assets/v1/cl-0.8.18-en.svg" width="100%" alt="0.8.18 · 2026-12-06 — Offline and «In preparation» pages that update live, the new DELTA CORE wordmark, and a better database explorer"/>
+
+<details>
+<summary>Read the 8 changes in 0.8.18</summary>
+
 - **Public pages update by themselves.** Next to every offline page (and the page of domains without a project) there is now a small `__xdc_brand.json`. An open page reads it every 15 seconds and, when you change the logo, the colour or the preset brand in the panel, swaps everything in place without reloading. Pages are written atomically, so a visitor who loads one while the panel rewrites it gets the previous complete page and never half a file (that was the black page with only «Em breve»). After the update, the panel rewrites every page and its Nginx rule by itself.
 - **«In preparation» instead of «Coming soon».** Domains pointing to the server without a project show the same page as an offline site, with «Site in preparation» and «Project in development», and open the site by themselves as soon as a project is published there.
 - **DELTA CORE wordmark redrawn like the X.** Solid letters, 45° cuts, the A as an open delta, the R leg as a separate piece (the same cut that splits the X) and the X gold gradient, in the dark and light versions of the X Delta Core preset.
@@ -51,9 +124,17 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Reset a database.** A «Reset» button on each database empties every table and restarts the counters, keeping tables, columns, indexes, relations and users. A complete dump is saved in Databases → Backups first, and the database name must be typed to confirm.
 - **Data tables you can move around.** Row numbers in a fixed first column, a visible scroll bar, drag with the mouse to move in any direction, the mouse wheel moves sideways when there is nothing more below, and a shadow shows the side with more columns. Also in SQL results.
 
+</details>
+
+<a name="v0-8-17"></a>
+
 ## 0.8.17 · 2026-12-06
 
-**Private access: a domain that only opens to you, outside the paths the apps use; a new offline page**
+<img src="docs/assets/v1/cl-0.8.17-en.svg" width="100%" alt="0.8.17 · 2026-12-06 — Private access: a domain that only opens to you, outside the paths the apps use; a new offline page"/>
+
+<details>
+<summary>Read the 7 changes in 0.8.17</summary>
+
 - **New offline and «Coming soon» page.** The flat map is now a dotted 3D globe that turns by itself and can be dragged 360° in both directions (over the poles too, Antarctica and the islands included), or turned with the arrow keys, with cities on every continent linked by arcs, coordinate pings that move with the globe, an atmosphere and stars. The domain shows under the message as before, the top bar only has HTTP 503 and the local time, and the check runs silently every 30 seconds (and when the connection or the tab comes back), reloading when the site is back.
 - **Any logo becomes dots.** The image is read at 480 px and every cell of the hexagonal grid looks at its whole area, so thin strokes and outline logos (the full TECH LAB wordmark) stay visible, with smaller dots where the shape is thinner. Logos with transparency use the alpha channel (half-transparent ones too); logos with a background (the TechLab icon, JPEG) use the difference to the corner colour, or to the average brightness when the background is uneven. Wide wordmarks use the side margins; small shapes and the name initial grow to fill the frame. Coloured parts keep their colour (the lime bar of TechLab, the gold of X Delta Core) when they contrast with the background; white, black and greys follow the theme. The dots spiral in, tilt in 3D towards the pointer, run from the cursor, catch a sweeping light and waves, and burst and come back on a click. Checked with every logo of both preset brands, light and dark themes, phones and reduced motion.
 - **Colour and credits on the public pages.** Settings → Appearance has a new «Public pages colour»: a round swatch that opens the same colour window as the header (hexagon palette, spectrum, recent colours and hex code) and saves as you pick, plus «Use the brand colour» and a preview of the page. It colours the title, the globe and the effects of the «Site offline» and «Coming soon» pages, and stays when you switch brand. The footer of those pages now credits «Built by X Delta Core», in the visitor's language.
@@ -62,18 +143,34 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Availability for internal projects.** A project without a public address (such as the .NET API behind the main API) is now watched on the server itself: on its health path (`http://127.0.0.1:5080/health`) or, without one, on its port. Same alerts and history as the others; the Overview tab shows it too.
 - **Private access per project** (Domains tab). Choose the public paths (for example `/api`); the rest of the domain (admin and status pages, the interface, the root) only answers to this server, Tailscale and, if you want, this server's own network: with Tailscale on and this server as the exit node you leave with its IP and get in from anywhere. Everyone else gets «Access denied» from Nginx before the request reaches the application, and the application's own login and 2FA are still asked for after that. Paths served by another project inside a public path stay public; outside it they stay private. The home IP is checked every 5 minutes and Nginx is rewritten when it changes.
 
+</details>
+
+<a name="v0-8-16"></a>
+
 ## 0.8.16 · 2026-12-05
 
-**Deploy history for every project, the site's own favicon, a working «Switch site off» button and a tidier Sites page**
+<img src="docs/assets/v1/cl-0.8.16-en.svg" width="100%" alt="0.8.16 · 2026-12-05 — Deploy history for every project, the site's own favicon, a working «Switch site off» button and a tidier Sites page"/>
+
+<details>
+<summary>Read the 5 changes in 0.8.16</summary>
+
 - **Deploy history.** Git and deploys now keeps a permanent record of every publish, automatic update, GitHub push, rollback, promoted preview and each time the site was switched off or on: commit before and after, message, author, who asked for it, how long it took, the result and the error when it failed, with the log one click away. Filters, totals and «Load more»; up to 1000 entries per project. Earlier deploys are imported from the operations list with the commit read from their logs.
 - **Each project shows its own favicon** next to its name (and in the list view), read from the published site and refreshed after every deploy. Only icons from the site itself are fetched, with size and time limits, and an SVG is served sandboxed.
 - **«Switch site off» works again.** The form closed without doing anything; it now switches the site off and opens the operation.
 - **Sites and applications shows your projects first.** Project usage moved below them, above «Discovered in Nginx», and both are collapsible (the panel remembers whether each one is open).
 - **Fixes:** the dependency check of the security audit failed for .NET and Composer projects; long-poll requests (`?wait=`) no longer inflate the response time in the metrics; the preview-link buttons wrap on narrow screens; a task run with «Run now» while paused is now kept in its history with the real result (systemd forgets a unit with no active timer as soon as it ends, so the result is read from the journal) instead of staying «running» or not appearing at all; requests to a path served by another project («Paths», for example `/api/tim` → an internal-only API) now count in that project's usage instead of the public site's, so an internal API no longer shows zero requests.
 
+</details>
+
+<a name="v0-8-15"></a>
+
 ## 0.8.15 · 2026-12-05
 
-**Two-factor QR codes, per-project security audit, health checks, metrics and scheduled tasks, first-class PostgreSQL, preview links, and branded offline and «Coming soon» pages**
+<img src="docs/assets/v1/cl-0.8.15-en.svg" width="100%" alt="0.8.15 · 2026-12-05 — Two-factor QR codes, per-project security audit, health checks, metrics and scheduled tasks, first-class PostgreSQL, preview links, and branded offline and «Coming soon» pages"/>
+
+<details>
+<summary>Read the 11 changes in 0.8.15</summary>
+
 - **Two-factor sign-in with a QR code.** Enabling 2FA shows a QR code to scan with Google Authenticator, Microsoft Authenticator or Authy, generated by the panel itself; the secret key stays as a fallback.
 - **Security tab per project.** A score (A–F) and checklist for HTTPS and the HTTP→HTTPS redirect, security headers, certificate expiry, exposed files (.env, .git…), cookies, vulnerable dependencies (npm, .NET, Composer), `.env` permissions and monitoring, each with how to fix it, plus a summary of all projects.
 - **Health checks per project.** Projects with a public address get an uptime monitor (and one for their /health path) on first publish, shown on the Summary tab with latency and history, and removed with the project.
@@ -86,9 +183,17 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Secondary logo.** Settings → Appearance and brand takes a second logo for the public pages; without one, the brand mark is used.
 - **Backups and the restore test skip `information_schema` and `performance_schema`.** They are views of the database engine, could not be restored, and made the restore test fail although every real database was fine.
 
+</details>
+
+<a name="v0-8-14"></a>
+
 ## 0.8.14 · 2026-12-05
 
-**A live, flicker-free monitor screen, hosting for PHP sites that came from shared hosting, tuning for heavy traffic and a new X Delta Core mark**
+<img src="docs/assets/v1/cl-0.8.14-en.svg" width="100%" alt="0.8.14 · 2026-12-05 — A live, flicker-free monitor screen, hosting for PHP sites that came from shared hosting, tuning for heavy traffic and a new X Delta Core mark"/>
+
+<details>
+<summary>Read the 7 changes in 0.8.14</summary>
+
 - **Monitor screen that never blanks or loops.** The three pages rotate with a plain fade; the page no longer reloads in the middle of a rotation (hourly, or after five errors), it renews itself every six hours only when the rotation returns to page 1 and keeps the last data, so the «waiting» screen never shows again. The «Console» button no longer appears by itself: Chromium sends a fake mouse move when the page changes under a still cursor, and only a real move counts now. The logo is no longer fetched again on every reading.
 - **Everything on the screen is live.** Readings every 2 s; processes, visits and activity every 5 s. Visits are followed from the Nginx logs line by line (only what is new is read, log rotation included) instead of re-reading the whole day every five minutes, and the page shows what happened in the last five minutes next to the 24-hour total.
 - **Processes instead of containers.** The Details page shows how many processes there are, running, waiting and zombie, threads, TCP connections, open files and the ones working the most; the Machine card adds boot date, system users and processes started since boot; the Overview shows the total.
@@ -97,9 +202,17 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Project previews appear at once.** The list of sites draws each screenshot immediately from the browser cache (the address carries the capture date and is cached for a year) and a new capture replaces the old one only after it has loaded; cards no longer go empty every time the page redraws.
 - **New X Delta Core mark.** The gold X, with no box around it, is the first letter of the name written out in full («X DELTA CORE»), in the panel, the sign-in page and the monitor. The favicon is the X alone, no longer a square, for the default XDC Control brand too.
 
+</details>
+
+<a name="v0-8-13"></a>
+
 ## 0.8.13 · 2026-12-04
 
-**Hide APIs behind the site, Hostinger-style hosting tools, X Delta Core brand and a sturdier monitor**
+<img src="docs/assets/v1/cl-0.8.13-en.svg" width="100%" alt="0.8.13 · 2026-12-04 — Hide APIs behind the site, Hostinger-style hosting tools, X Delta Core brand and a sturdier monitor"/>
+
+<details>
+<summary>Read the 10 changes in 0.8.13</summary>
+
 - **Internal-only projects and path routes.** A project can run with no domain at all («Internal only») and be reached through a path of another site (`/api` → your API). The API never gets a public address of its own.
 - **Sites like Hostinger:** live screenshots on every card (internal projects too, taken through their internal port), per-site analytics, an environment editor with `.env` import/export and page size on every table (10, 25, 50, 100 or all), with «Page X of Y» navigation.
 - **Database hub:** link a database to a project, import phpMyAdmin dumps, and new empty MariaDB databases now show up in the list.
@@ -111,9 +224,17 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Sites page:** only real apps appear under «Apps outside the panel (systemd)»; system services stay in Services.
 - **Server readiness wizard, external heartbeat, monthly restore test and local DNS resolver**, plus hardened Nginx defaults (`server_tokens off`, hidden dotfiles, default vhost answering 444).
 
+</details>
+
+<a name="v0-8-10"></a>
+
 ## 0.8.10 · 2026-12-04
 
-**Monitor with three pages and built-in visits, safer behind a proxy, good-practice advice and lighter polling**
+<img src="docs/assets/v1/cl-0.8.10-en.svg" width="100%" alt="0.8.10 · 2026-12-04 — Monitor with three pages and built-in visits, safer behind a proxy, good-practice advice and lighter polling"/>
+
+<details>
+<summary>Read the 11 changes in 0.8.10</summary>
+
 - **Monitor screen: three pages by default, visits without extra setup.** Page 3 (visits, sensors, storage) no longer needs `XDC_SCREEN_TRAFFIC`: the panel reads the Nginx access logs of your sites (`xdc-*.access.log` and `access.log`) and shows visitors, page views and requests of the last 24 hours, the most visited sites and the Fail2ban and firewall blocks. With `XDC_SCREEN_TRAFFIC` set, that file still wins. Screens saved with pages 1 and 2 get page 3 automatically; a choice made from now on in *Settings → Server screen* is kept as it is.
 - **«SSH tunnel only» also holds behind a local proxy.** A request that reaches the panel from this machine with forwarding headers (`X-Real-IP`, `X-Forwarded-For`, `CF-Connecting-IP`) came through a local proxy, not through the SSH tunnel, and is now treated as coming from the network. If you put Nginx or Caddy in front of the panel on purpose, keep `XDC_ORIGIN` set to the public address (as the example file says) or choose *Direct access* in *Settings → Security*; both keep working, sign-in is always required.
 - **Sign-in attempt limit per real visitor:** behind a local proxy every visitor shared the same limit, so ten wrong passwords from anyone locked everybody out for 15 minutes. The limit now uses the real address, and when the table fills up only expired entries are forgotten.
@@ -126,13 +247,22 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Fixed: site statistics missed the visits made through a subdomain.** A project reached through a linked subdomain (for example over the Cloudflare Tunnel) writes to its own access log, which *Analytics* did not read: the site showed almost no visits. Analytics, the Overview and the monitor now add up the site's log and the logs of its subdomains.
 - **Tabs never hide pages any more.** With a narrow window the sub-pages of *Server* (and of any other tabbed page) slid out of view with no scrollbar to reach them; tabs now wrap onto the next line, so every page is always visible.
 
+</details>
+
+<a name="v0-8-9"></a>
+
 ## 0.8.9 · 2026-12-03
 
-**Monitor restart loop fixed, real internet quality and a redesigned monitor screen**
+<img src="docs/assets/v1/cl-0.8.9-en.svg" width="100%" alt="0.8.9 · 2026-12-03 — Monitor restart loop fixed, real internet quality and a redesigned monitor screen"/>
+
+<details>
+<summary>Read the 13 changes in 0.8.9</summary>
+
 - **Monitor screen: restart loop fixed.** The screen service ran with `set -euo pipefail` and its memory watchdog read `/proc/*/smaps_rollup` of every process; reading other users' files fails, so at the first check (90 s after start) the whole service exited and systemd restarted it, over and over. That is what made the monitor fall back to the console. The watchdog now only reads its own processes and can never stop the screen.
 - **The settings page tells the truth about it:** *Server screen* now shows when the service keeps restarting (restart count and time since the last start) instead of just «Running».
 - **Real internet quality, in the dashboard and on the monitor.** The panel now measures what the server really gets from the internet: **download and upload speed** (Cloudflare's speed endpoint, every 6 hours or on demand with *Test now*), **latency, jitter and packet loss** every minute, and the **physical link** (cable speed, or Wi-Fi signal and rate). From these it gives a grade (excellent to poor, with the reasons) and estimates **how many visitors per minute the server can serve** from its upload line. It shows on the Overview, in *Server → Network* (history of latency and tests, and the response time of your sites) and on both monitor pages. Measurements stay off with `XDC_NO_PUBLIC_LOOKUP=1`; each speed test moves about 40 MB.
-- **Redesigned monitor screen.** Page 1 now has an *Internet* card (latency, speed, grade) next to CPU, memory, disk and live network, plus an *Internet quality* panel with download, upload, latency, loss, link and capacity. Page 2 is no longer empty: CPU and memory history, network traffic, latency and speed-test charts, disks with I/O, containers, sites with response times, certificates, sessions, activity and a *Machine* card (system, kernel, processor, temperature, uptime). Verified without scrolling from 1024×768 to 4K and in portrait.- **Fixed: the Appearance page froze the dashboard** when the brand name still contained «XDC» (for example «XDC SERVER»): each text replacement produced «XDC» again and the observer repeated it forever. Names containing «XDC» are no longer substituted.
+- **Redesigned monitor screen.** Page 1 now has an *Internet* card (latency, speed, grade) next to CPU, memory, disk and live network, plus an *Internet quality* panel with download, upload, latency, loss, link and capacity. Page 2 is no longer empty: CPU and memory history, network traffic, latency and speed-test charts, disks with I/O, containers, sites with response times, certificates, sessions, activity and a *Machine* card (system, kernel, processor, temperature, uptime). Verified without scrolling from 1024×768 to 4K and in portrait.
+- **Fixed: the Appearance page froze the dashboard** when the brand name still contained «XDC» (for example «XDC SERVER»): each text replacement produced «XDC» again and the observer repeated it forever. Names containing «XDC» are no longer substituted.
 - **Monitor page 3 is optional, never the default:** the screen has two pages unless you set `XDC_SCREEN_TRAFFIC` and tick the third page in Settings (the option is hidden otherwise).
 - **Brand you can set yourself (Settings → Appearance and brand).** Name, **subtitle (can be empty)**, your own logo, and a one-click **TechLab brand** that applies the TechLab icon, the full TechLab logo (white on dark themes, black on the light theme), name and no subtitle. The brand shows on the sidebar, sign-in screen, tour, page title, favicon, alerts, the 2FA authenticator name and the monitor screen, and replaces «XDC Control» in the panel texts. Only the footer keeps «© 2026 X DELTA CORE».
 - **The monitor never shows the console:** the text-console login is masked while the graphical screen is on (the login manager used to start it when switching virtual terminals, which stopped the screen), the terminal goes black between restarts, and the *Console* button is the only way in.
@@ -141,9 +271,18 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Monitor screen for servers that already existed:** grouped services (`XDC_SCREEN_SERVICES`), disk names, backups made outside the panel, a site limit with parallel checks, CPU and **Sensors** side by side on page 1 (every sensor with readable names, fans with rpm), and an optional **page 3** with visits, security events and storage (only with `XDC_SCREEN_TRAFFIC`, so normal installs keep two pages).
 - **Brazilian Portuguese:** «consola» is now «terminal», pronouns before the verb, gerunds («Carregando»), «criptografado», «ventilador».
 - Text on the settings page updated (the screen reacts to mouse or keyboard only to show the *Console* button).
+
+</details>
+
+<a name="v0-8-8"></a>
+
 ## 0.8.8 · 2026-12-03
 
-**A monitor screen that never glitches, and honest reachability checks**
+<img src="docs/assets/v1/cl-0.8.8-en.svg" width="100%" alt="0.8.8 · 2026-12-03 — A monitor screen that never glitches, and honest reachability checks"/>
+
+<details>
+<summary>Read the 8 changes in 0.8.8</summary>
+
 - **The monitor no longer falls back to the console.** The browser now runs in a loop inside the `cage` compositor, so restarting the browser leaves a black background instead of the text console, and the screen unit restarts in 2 s instead of 5 s. The memory watchdog (which restarted the browser about every 100 s with the old 700 MB limit) is now 1200 MB (`XDC_KIOSK_MAX_MB`, `0` turns it off) and only acts after two consecutive readings over the limit.
 - **No mouse pointer and no translate bubble.** A transparent cursor theme hides the compositor's pointer, the page hides its own cursor, and Chromium's translation and language-detection features are off (the page is marked `translate="no"`).
 - **«Console» button for a local keyboard.** Moving the mouse or pressing a key shows a pointer and a *Console* button for 5 seconds; pressing it twice opens the text console on the monitor, which returns to the status screen by itself after 15 minutes (`XDC_CONSOLE_MINUTES`) or with `sudo xdc-screen return`. Without touching it, the screen never leaves the interface.
@@ -152,15 +291,35 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - **Domain checks are more robust:** the server's own DNS is tested separately, a public resolver that does not answer no longer counts as «not propagated», and HTTP checks follow Cloudflare's HTTPS redirect.
 - **Hosting is automatic for connected zones:** a project whose domain is typed by hand but belongs to a connected zone also gets its DNS handled.
 - **Clearer domain card:** a tunnel zone no longer shows the leftover «each subdomain gets an A record» warning.
+
+</details>
+
+<a name="v0-8-7"></a>
+
 ## 0.8.7 · 2026-12-03
 
-**A linked subdomain becomes the project's address, and fewer false alarms**
+<img src="docs/assets/v1/cl-0.8.7-en.svg" width="100%" alt="0.8.7 · 2026-12-03 — A linked subdomain becomes the project's address, and fewer false alarms"/>
+
+<details>
+<summary>Read the 6 changes in 0.8.7</summary>
+
 - **Subdomain as the project address:** a subdomain created for a project now shows on the project card, at the top of the project and under *How to access*, instead of the IP and port. A new **Use as main address** button turns IP access off (the Nginx site, statistics and cache purge follow the subdomain). The *Create subdomain* wizard offers it too.
 - **Firewall:** ports opened by `cloudflared` (outbound tunnel) and by `tailscaled` (private network) are no longer counted as public or recommended for opening.
-- **Alerts:** a failed operation stops alerting once the same operation has run successfully afterwards, or its domain was removed.`n- **Firewall:** an interface rule such as `Anywhere on tailscale0` is no longer reported as «allows all incoming traffic».
+- **Alerts:** a failed operation stops alerting once the same operation has run successfully afterwards, or its domain was removed.
+- **Firewall:** an interface rule such as `Anywhere on tailscale0` is no longer reported as «allows all incoming traffic».
 - **Cloudflare Access** shows **To enable** when the account never turned on Zero Trust, instead of a missing token permission.
 - **Clearer protection checks:** a failing check now says what is missing (HTTPS, TLS, DNSSEC, probe blocking, development mode), and a domain no longer asks to enable a tunnel that is already running.
+
+</details>
+
+<a name="v0-8-6"></a>
+
 ## 0.8.6 · 2026-12-03
+
+<img src="docs/assets/v1/cl-0.8.6-en.svg" width="100%" alt="0.8.6 · 2026-12-03 — Cloudflare managed from the panel, a .env and a database for every project, and projects that talk to each other"/>
+
+<details>
+<summary>Read the 21 changes in 0.8.6</summary>
 
 **Cloudflare management** (Domains and SSL → **Manage on Cloudflare**)
 - **Overview:** protection score with one-click fixes and profiles (recommended, everyday, under attack, developing).
@@ -199,7 +358,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - Applications see the visitor's real IP address, and `www` reaches the main site.
 - **Records outside the tunnel:** move a name that still points elsewhere (such as `api`) to this server once its project is deployed here, and put the previous record back at any time.
 
+</details>
+
+<a name="v0-8-5"></a>
+
 ## 0.8.5 · 2026-12-03
+
+<img src="docs/assets/v1/cl-0.8.5-en.svg" width="100%" alt="0.8.5 · 2026-12-03 — Access from anywhere: Cloudflare Tunnel, temporary public links and «How to access» on each project"/>
+
+<details>
+<summary>Read the 8 changes in 0.8.5</summary>
 
 > **Servers without a public IP:** open **Domains and SSL**, update the Cloudflare token with **Account · Cloudflare Tunnel · Edit** and press **Turn on tunnel**.
 
@@ -217,7 +385,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 **Documentation**
 - English is now the default for the README, contributing guide, changelog and CLA; translations live in `docs/`, with new Brazilian Portuguese, Spanish, French and German guides and new screenshots.
 
+</details>
+
+<a name="v0-8-4"></a>
+
 ## 0.8.4 · 2026-12-03
+
+<img src="docs/assets/v1/cl-0.8.4-en.svg" width="100%" alt="0.8.4 · 2026-12-03 — Firewall ports that really open, smarter stack detection and sturdier deploys"/>
+
+<details>
+<summary>Read the 8 changes in 0.8.4</summary>
 
 > **After updating, redeploy static sites with internal routes (React, Vue, Angular…)** so that Nginx starts returning `index.html` for those addresses.
 
@@ -233,24 +410,49 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - Without a linked GitHub account, updates are checked every 5 minutes (30 s exhausted the API limit); with an account they stay at 30 s.
 - Sensors with no reading (-127 °C) are hidden and apt percentages no longer fill the logs.
 
+</details>
+
+<a name="v0-8-3"></a>
+
 ## 0.8.3 · 2026-12-03
 
-**Fast updates and a lighter monitor screen**
+<img src="docs/assets/v1/cl-0.8.3-en.svg" width="100%" alt="0.8.3 · 2026-12-03 — Fast updates and a lighter monitor screen"/>
+
+<details>
+<summary>Read the 5 changes in 0.8.3</summary>
+
 - **Updates detected in seconds:** the panel asks GitHub every 30 s (with ETag, «nothing new» replies cost no quota) instead of every 5 minutes.
 - **Restart in 1 second (was up to 45 s):** the live stream held the restart up to systemd's limit; it now closes when asked to stop. An open panel reloads itself when it sees the new version and reconnects every second.
 - The screen's data service restarts with the panel and the monitor page reloads by itself; installing the graphical screen no longer blanks the monitor while Chromium installs (the old screen stays until the new one is ready).
 - **Monitor screen in at most two pages:** the first with everything that matters at a glance (CPU, memory, disk, network, sites, services, what weighs the most, backups, warnings, security and system) and the second with detail (cores, disks, network, containers, apps, certificates, sessions, activity). Alternates every 10 s.
 - **Less memory:** the monitor's Chromium runs with the GPU and network in the main process and in low-memory mode; a watchdog measures real memory (PSS) and restarts the browser above 700 MB; the page reloads hourly. Without a graphics card the screen goes «lite» (no blur).
 
+</details>
+
+<a name="v0-8-2"></a>
+
 ## 0.8.2 · 2026-12-03
 
-**Monitor screen: always shows up**
+<img src="docs/assets/v1/cl-0.8.2-en.svg" width="100%" alt="0.8.2 · 2026-12-03 — Monitor screen: always shows up"/>
+
+<details>
+<summary>Read the 4 changes in 0.8.2</summary>
+
 - **Why the monitor did not show the new screen:** a panel update only changes `/opt/xdc-panel`; the `/usr/local/bin/xdc-screen` script, the screen services and the packages (cage, Chromium) belong to the system and stayed on the old version, so the monitor kept the text console.
 - The panel now fixes it by itself: on start-up after an update, if the screen was left behind, it updates the script and installs the graphical screen in the background (once per version). Anyone who chose `xdc-screen enable text` keeps text.
 - **Settings → Server screen** shows the monitor mode, the connected monitor and the components, with an «Install or repair the graphical screen» button (no sudo needed on the server).
 - The install now includes fonts and the Mesa graphics drivers Chromium needs to draw, and installs fewer packages (no «recommends»).
 
+</details>
+
+<a name="v0-8-1"></a>
+
 ## 0.8.1 · 2026-12-02
+
+<img src="docs/assets/v1/cl-0.8.1-en.svg" width="100%" alt="0.8.1 · 2026-12-02 — A graphical, complete monitor screen, rebuilt backups and a faster panel"/>
+
+<details>
+<summary>Read the 20 changes in 0.8.1</summary>
 
 > **After updating, run the install command again:** it installs Chromium and `cage`, updates the monitor-screen services and the watchdog that restarts the browser.
 
@@ -280,7 +482,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - Slow reads (services, alerts, firewall, fail2ban, updates) serve the last value and refresh in the background, and a warm-up keeps them ready: the Network page no longer takes several seconds.
 - Per-process CPU is now measured for every process, not only the 50 with the most memory.
 
+</details>
+
+<a name="v0-8-0"></a>
+
 ## 0.8.0 · 2026-12-02
+
+<img src="docs/assets/v1/cl-0.8.0-en.svg" width="100%" alt="0.8.0 · 2026-12-02 — Sites and apps redesigned, encrypted backups to the cloud, a status screen on the server's monitor and English by default"/>
+
+<details>
+<summary>Read the 26 changes in 0.8.0</summary>
 
 > **After updating, run the install command again:** it installs restic and rclone, enables the monitor screen and applies the new service limits, which the panel update does not change.
 
@@ -328,9 +539,17 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - Tables with very large cells now open and export to CSV.
 - Network totals ignore virtual interfaces, more accurate firewall and exposure advice, and notifications for missing backups.
 
+</details>
+
+<a name="v0-7-0"></a>
+
 ## 0.7.0 · 2026-12-02
 
-**New design, following Apple's guidelines**
+<img src="docs/assets/v1/cl-0.7.0-en.svg" width="100%" alt="0.7.0 · 2026-12-02 — New design, following Apple's guidelines"/>
+
+<details>
+<summary>Read the 12 changes in 0.7.0</summary>
+
 - Liquid glass only on navigation (sidebar, toolbar, dialogs, menus and notices); content uses standard materials, with concentric corners, capsule buttons and system fonts. Honours reduced transparency, reduced motion and increased contrast.
 - The sidebar collapses to icons and expands over the content on hover or keyboard focus; a button keeps it open. In the light theme it is now light.
 
@@ -356,9 +575,17 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 **Brand**
 - “X DELTA CORE” on the sign-in screen, sidebar and footer links to [xdeltacore.com](https://xdeltacore.com).
 
+</details>
+
+<a name="v0-6-0"></a>
+
 ## 0.6.0 · 2026-12-02
 
-**Adapts to a server that is already running**
+<img src="docs/assets/v1/cl-0.6.0-en.svg" width="100%" alt="0.6.0 · 2026-12-02 — Adapts to a server that is already running"/>
+
+<details>
+<summary>Read the 11 changes in 0.6.0</summary>
+
 - Detects, read-only, what already runs on the server: Docker applications (Compose projects and containers), systemd services written by the administrator, Nginx proxies (on the host or inside Docker, including Nginx Proxy Manager) and Traefik labels.
 - *Sites and applications* shows them with state, technology, domains and actions. *Domains and SSL* gains an **On this server** tab and lists certificates managed by other proxies.
 - The panel no longer installs Nginx on top of a proxy holding ports 80/443, nor replaces software installed some other way (for example `docker-ce`).
@@ -379,7 +606,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - Long command output is no longer truncated (services such as Docker were missing from the list).
 - Node projects without `package-lock.json` can now be built.
 
+</details>
+
+<a name="v0-5-0"></a>
+
 ## 0.5.0 · 2026-12-01
+
+<img src="docs/assets/v1/cl-0.5.0-en.svg" width="100%" alt="0.5.0 · 2026-12-01 — Five languages, a guided tour through every sub-page, and an audit of all 38 pages"/>
+
+<details>
+<summary>Read the 8 changes in 0.5.0</summary>
 
 **Languages**
 - The interface is now available in **Portuguese, English, Spanish, French and German** (*Settings → General*). Translation happens in the browser from a small table (`web/i18n.js`): no extra requests, no libraries and no load on the server. Text not yet translated stays in Portuguese.
@@ -397,7 +633,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 **Documentation**
 - `README`, `CONTRIBUTING` and `CHANGELOG` in Portuguese and English, with a language switch at the top of each, written for people visiting the repository.
 
+</details>
+
+<a name="v0-4-0"></a>
+
 ## 0.4.0 · 2026-12-01
+
+<img src="docs/assets/v1/cl-0.4.0-en.svg" width="100%" alt="0.4.0 · 2026-12-01 — Own licence and signatures, contributions with a CLA, a glass design and a one-command installer"/>
+
+<details>
+<summary>Read the 16 changes in 0.4.0</summary>
 
 **Licence, authorship and contributions**
 - Own licence, the [XDC Source-Available License 1.0](LICENSE): free to use (also in companies), no modifying, reselling, redistributing or offering as a service. [NOTICE](NOTICE) with the trademarks.
@@ -425,7 +670,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - Environment file without same-line comments (systemd treated them as part of the value and the panel did not start).
 - Installer fixed for `curl | bash` and for servers without the panel installed.
 
+</details>
+
+<a name="v0-3-0"></a>
+
 ## 0.3.0 · 2026-12-01
+
+<img src="docs/assets/v1/cl-0.3.0-en.svg" width="100%" alt="0.3.0 · 2026-12-01 — A real terminal and file browser in the browser, maintenance, scheduled tasks, SSH access and uptime"/>
+
+<details>
+<summary>Read the 12 changes in 0.3.0</summary>
 
 **Console and administration**
 - Browser **Console**: a real terminal (colours, `vim`, `htop`) with right-click copy and paste, and an SFTP-style file browser. Admins only, password required, audited, closes after 20 minutes without keystrokes.
@@ -445,7 +699,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 
 **Fixes:** services without `MainPID`, loopback addresses classified as local, permission and path regressions on Linux, test-VM script resumes existing VMs.
 
+</details>
+
+<a name="v0-2-0"></a>
+
 ## 0.2.0 · 2026-11-30
+
+<img src="docs/assets/v1/cl-0.2.0-en.svg" width="100%" alt="0.2.0 · 2026-11-30 — Users, roles and 2FA, encrypted secrets, GitHub sign-in, databases, containers and the firewall"/>
+
+<details>
+<summary>Read the 8 changes in 0.2.0</summary>
 
 - **Users and roles** (admin, operator, read-only) and code-based **2FA**.
 - Secrets encrypted at rest (tokens, SMTP passwords, 2FA secrets); the key lives outside the database.
@@ -456,7 +719,16 @@ The installed version shows in the panel footer and in *Settings → Panel updat
 - Hardware and temperature monitoring, email and Telegram alerts, file manager, project-creation wizard.
 - `dev-vm.ps1` script to create an Ubuntu test VM on Hyper-V.
 
+</details>
+
+<a name="v0-1-0"></a>
+
 ## 0.1.0 · 2026-11-30
+
+<img src="docs/assets/v1/cl-0.1.0-en.svg" width="100%" alt="0.1.0 · 2026-11-30 — First version: live overview, sites and APIs from GitHub, domains and SSL, and self-updates"/>
+
+<details>
+<summary>Read the 6 changes in 0.1.0</summary>
 
 First version of the panel.
 - Real-time overview (CPU, memory, disk, network), smooth charts and a server page with processes, services and logs.
@@ -465,5 +737,9 @@ First version of the panel.
 - **Domains and SSL:** main domain, subdomains, Cloudflare and Let's Encrypt.
 - **Panel updates** from the repository, with backup, startup test and automatic rollback.
 - Idempotent `install.sh` installer (systemd service, Python environment, data in `/var/lib/xdc-panel`), build-free interface, HttpOnly cookie, CSRF, rate-limited attempts and an audited operation queue.
+
+</details>
+
+<br/>
 
 <img src="docs/assets/v1/footer-en.svg" width="100%" alt="XDC Keel by X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>

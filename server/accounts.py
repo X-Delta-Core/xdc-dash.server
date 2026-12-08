@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:4a3110fd1b2e86e0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:4a3110fd1b2e86e0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Vários administradores, permissões por função e autenticação em dois passos (TOTP, RFC 6238).
 
 Funções:
@@ -27,7 +27,8 @@ ADMIN_ONLY = ('/api/ops', '/api/power', '/api/terminal', '/api/files/server', '/
               '/api/firewall', '/api/fail2ban', '/api/alerts', '/api/backup/', '/api/proxy/', '/api/tuning', '/api/netquality', '/api/config', '/api/sessions',
               '/api/localdns', '/api/heartbeat', '/api/ready', '/api/visits/counters', '/api/turn')
 # Áreas que nem sequer se podem ler sem ser administrador (consola e ficheiros do servidor).
-ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots', '/api/audit/export', '/api/dbhub/export')
+ADMIN_READ = ('/api/terminal', '/api/power', '/api/files/server', '/api/ops', '/api/panel/snapshots', '/api/audit/export', '/api/dbhub/export',
+              '/api/vigil/devices', '/api/vigil/pair/offer', '/api/vigil/pair/pending', '/api/vigil/tunnel')
 # Leituras com segredos (ficheiros .env, linhas das bases de dados, configuração de serviços, dumps): vedadas a «só leitura».
 VIEWER_HIDDEN = ('/api/files', '/api/db/', '/api/config', '/api/backups/')
 # Escritas permitidas a qualquer função autenticada (a sua própria sessão e 2FA).

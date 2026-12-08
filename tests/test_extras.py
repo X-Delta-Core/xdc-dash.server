@@ -912,7 +912,7 @@ class BootstrapTests(unittest.TestCase):
         fake = type('R', (), {'status_code': 200, 'headers': {'x-oauth-scopes': ''}, 'json': lambda self: {'login': 'dono', 'avatar_url': ''}})()
         try:
             with patch.object(gitops, 'gh', lambda *a, **k: fake):
-                cred = bootstrap.run('github_pat_' + 'a' * 60, 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'main')
+                cred = bootstrap.run('github_pat_' + 'a' * 60, 'https://github.com/X-Delta-Core/xdc-keel.server.git', 'main')
             cfg = gitops.panel_config()
             self.assertEqual(cfg['credential'], cred['id'])
             self.assertEqual(gitops.token_for(cred['id']), 'github_pat_' + 'a' * 60)
@@ -969,7 +969,7 @@ class RepoAccessTests(unittest.TestCase):
         fake = type('R', (), {'status_code': 200, 'headers': {'x-oauth-scopes': ''}, 'json': lambda self: {'login': 'dono', 'avatar_url': ''}})()
         try:
             with patch.object(gitops, 'gh', lambda *a, **k: fake):
-                cred = bootstrap.run('github_pat_' + 'b' * 60, 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'main')
+                cred = bootstrap.run('github_pat_' + 'b' * 60, 'https://github.com/X-Delta-Core/xdc-keel.server.git', 'main')
             self.assertEqual(cred['purpose'], 'panel')
         finally:
             store.set_setting('panel:update', {})

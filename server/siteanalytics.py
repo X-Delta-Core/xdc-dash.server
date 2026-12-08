@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:56f6fd1f57c842b0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:56f6fd1f57c842b0 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Análises de um site, como no painel de alojamento: visitantes, pedidos, largura de banda e erros do servidor num período
 (última hora, 6 h, 24 h, 7 dias) comparados com o período anterior, o gráfico de visitantes e o tráfego principal por país,
 endereço IP, caminho e domínio.

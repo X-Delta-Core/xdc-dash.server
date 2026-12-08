@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:ae3890b6db9cb672 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:ae3890b6db9cb672 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Cópias do painel: base de dados (contas, definições, projetos, domínios), chave de cifra, marca e, se quiseres, os ficheiros partilhados dos sites.
 
 - Cria-se à mão, antes de cada atualização do painel e (opcional) com palavra-passe: o ficheiro fica cifrado (scrypt + Fernet).

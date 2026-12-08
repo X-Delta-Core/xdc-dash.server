@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:04ff2b40ce1b5fa6 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:04ff2b40ce1b5fa6 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* 0.9.1 · Rede e firewall → Videochamadas: servidor TURN (coturn) próprio para as reuniões das aplicações, fechado ao máximo. */
 

@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:7ebb383e5b03366c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:7ebb383e5b03366c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Vigia externo (heartbeat): avisa quando o servidor INTEIRO deixa de responder (falta de luz, internet em baixo, sistema bloqueado).
 
 Nenhum alerta interno consegue fazê-lo: um servidor sem luz não envia emails. Por isso quem vigia está fora:

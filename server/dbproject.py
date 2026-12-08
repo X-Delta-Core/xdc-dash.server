@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:f48eb098c0120706 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f48eb098c0120706 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Base de dados de um projeto, depois de criada: rodar a palavra-passe e eliminar a base (PostgreSQL e MariaDB).
 
 Rodar: gera uma palavra-passe nova no servidor, muda-a na conta da base e reescreve as variáveis do `.env` (DB_PASSWORD,

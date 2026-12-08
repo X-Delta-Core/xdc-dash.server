@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:f35cad09a09db44f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f35cad09a09db44f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Sites desligados: um projeto publicado pode ser desligado sem o apagar.
 
 Enquanto está desligado, o Nginx responde a todos os endereços do domínio com 503 e uma página própria (efeitos 3D, a marca

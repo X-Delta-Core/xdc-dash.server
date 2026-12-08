@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:f7c411b2667e07f1 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f7c411b2667e07f1 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* PostgreSQL como motor de primeira linha: estado, instalação e configuração na página Bases de dados; rodar a palavra-passe
    e apagar a base no painel de base de dados de cada projeto; exportar em .dump (pg_dump -Fc); e o assistente de migração

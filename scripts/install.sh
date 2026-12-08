@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:887927d693ecc110 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:887927d693ecc110 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 # XDC Control — instalador e atualizador (idempotente).
 #
-#   Instalar / atualizar:  curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
+#   Instalar / atualizar:  curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh | sudo bash
 #   A partir de um clone:  sudo bash scripts/install.sh
 #   Repositório privado:   curl -fsSL … | sudo XDC_GITHUB_TOKEN=github_pat_… bash
 #   Remover o painel:      sudo bash scripts/install.sh --uninstall [--purge]
@@ -14,7 +14,7 @@ set -euo pipefail
 TARGET=/opt/xdc-panel
 DATA=/var/lib/xdc-panel
 ENV_FILE=/etc/xdc-panel/panel.env
-REPO=${XDC_REPO:-https://github.com/X-Delta-Core/xdc-dash.server.git}
+REPO=${XDC_REPO:-https://github.com/X-Delta-Core/xdc-keel.server.git}
 BRANCH=${XDC_BRANCH:-main}
 
 say()  { printf '\033[1;34m▸\033[0m %s\n' "$*"; }

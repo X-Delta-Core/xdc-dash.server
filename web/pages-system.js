@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:1f4dcf7947c5849a - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:1f4dcf7947c5849a - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* System: themes and colour picker, branding, settings (general, appearance, panel updates, GitHub,
    security, logs, audit, scheduled tasks, installation) and the panel update proposal. */
@@ -461,7 +461,7 @@ const SettingsTabs = {
       + `<section class="panel pad stack"><h2>Proteções ativas</h2>${kvRows([['Content-Security-Policy', 'scripts e estilos apenas do próprio painel'], ['Origem dos pedidos', 'verificada em todas as escritas'], ['Limite de tentativas', '10 por IP a cada 15 min (login e palavra-passe)'], ['Operações', 'fila única, auditadas, com confirmação'], ['Segredos', 'tokens GitHub, Cloudflare e chaves de API nunca voltam ao navegador'], ['Firewall', `<a class="section-link" href="#network/fw">Gerir regras e recomendações</a>`]])}</section>`;
   },
   async instalacao() {
-    const p = await api('/panel').catch(() => ({ version: '—', data: '—', update: { config: { repository: 'https://github.com/X-Delta-Core/xdc-dash.server.git', branch: 'main' } } }));
+    const p = await api('/panel').catch(() => ({ version: '—', data: '—', update: { config: { repository: 'https://github.com/X-Delta-Core/xdc-keel.server.git', branch: 'main' } } }));
     const repo = p.update.config.repository, raw = repo.replace('https://github.com/', 'https://raw.githubusercontent.com/').replace(/\.git$/, '') + '/' + p.update.config.branch + '/scripts/install.sh';
     return `<section class="panel pad stack"><div class="row">${H.tile('server', 'info', 'lg')}<div><h2>XDC Control v${esc(p.version)}</h2><p class="muted">Dados em <code>${esc(p.data)}</code></p></div></div></section>`
       + `<section class="panel pad stack"><h2>Instalar num servidor novo</h2><p class="muted">O instalador obtém o código do GitHub, prepara Python, venv, pastas com permissões restritas, o serviço systemd e o token de primeira instalação. Não instala nem substitui o servidor web.</p><pre class="code">${esc(`# Num servidor Linux com systemd (Ubuntu/Debian/Fedora/Arch)

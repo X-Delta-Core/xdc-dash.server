@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:12ad91ab2f943e13 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:12ad91ab2f943e13 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Acesso de qualquer lugar sem IP público nem portas abertas, com o Cloudflare Tunnel.
 
 Um servidor em casa ou no escritório está atrás de um router (muitas vezes com CGNAT) ou só tem Tailscale:

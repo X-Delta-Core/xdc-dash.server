@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:a7ab0bfe8dc74564 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:a7ab0bfe8dc74564 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Aplicações Docker que já existiam no servidor passam a projetos do painel, ligados a um repositório GitHub.
 
 O que se faz numa publicação: clonar o repositório, construir uma imagem nova a partir do Dockerfile, e recriar **apenas o

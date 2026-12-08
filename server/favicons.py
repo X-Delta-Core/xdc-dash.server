@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:5dbc1a810016a8e8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:5dbc1a810016a8e8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Favicon de cada projeto, para o cabeçalho da página do projeto e para a lista: lido do próprio site publicado.
 
 O endereço vem sempre do projeto (nunca de um pedido). A página inicial é lida e o ícone escolhido pelo `<link rel="icon">`

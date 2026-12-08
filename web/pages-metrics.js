@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:fed62c6bcb0a2e5b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:fed62c6bcb0a2e5b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 /* Métricas de cada projeto ao longo do tempo (CPU, memória, pedidos, erros, tempo de resposta), o consumo de todos os projetos
    lado a lado na lista de Sites, e as tarefas agendadas (cron) de cada projeto. Acrescenta-se às páginas de pages-apps.js. */
 

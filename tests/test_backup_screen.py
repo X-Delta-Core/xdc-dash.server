@@ -241,6 +241,71 @@ class RunTests(Clean):
         self.assertEqual(len(calls), 2)
         self.assertNotIn('--pack-size', calls[1])
 
+    def test_slow_cloud_is_given_time_and_retried_before_the_task_fails(self):
+        calls = []
+        slow = 'Fatal: unable to open repository at rclone:xdc1:x: error talking HTTP to rclone: Get "http://localhost/file-1": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            calls.append(args)
+            return (1, '', slow) if len(calls) == 1 else (0, '{}', '')
+        dest = {'id': 'bbbbbbbb', 'name': 'Google Drive', 'kind': 'drive', 'folder': 'x'}
+        logged = []
+        with patch.object(backupsets, 'execute', fake), patch.object(backupsets, 'restic_version', lambda: (0, 16)), \
+                patch.object(backupsets, 'RETRY_WAIT', 0), patch.object(backupsets, 'state', lambda: {}), patch.object(backupsets, '_remember', lambda *a: None):
+            backupsets.ensure_repository(dest, logged.append, force=True)
+        self.assertEqual(len(calls), 2)                                                          # a primeira demora não deita a tarefa abaixo
+        self.assertIn('rclone.timeout=5m', calls[0])                                             # e o restic espera mais pelo Google Drive
+        self.assertTrue(any('Nova tentativa' in m for m in logged))
+
+    def test_cloud_space_reads_the_account_quota_and_this_servers_backups(self):
+        calls = []
+
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            calls.append(args)
+            if args[:2] == ['rclone', 'about']:
+                return 0, json.dumps({'total': 2 * 10**12, 'used': 300 * 10**9, 'trashed': 5 * 10**9, 'other': 95 * 10**9, 'free': 16 * 10**11}), ''
+            if args[:2] == ['rclone', 'size']:
+                return 0, json.dumps({'count': 42, 'bytes': 12 * 10**9}), ''
+            return 1, '', 'unexpected'
+        dest = {'id': 'cafe0001', 'name': 'Google Drive', 'kind': 'drive', 'folder': 'X Delta Core/Backups'}
+        backupsets.forget_space(dest['id'])
+        with patch.object(backupsets, 'execute', fake), patch.object(backupsets, 'key', lambda: 'k'):
+            s = backupsets.space(dest)
+            self.assertEqual(backupsets.space(dest), s)                                         # guardado: não volta a perguntar ao Drive
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][-1], 'xdccafe0001:')
+        self.assertEqual(calls[1][-1], 'xdccafe0001:X Delta Core/Backups')                       # só a pasta das cópias deste servidor
+        self.assertEqual((s['total'], s['free'], s['occupied']), (2 * 10**12, 16 * 10**11, 4 * 10**11))
+        self.assertEqual((s['backups'], s['backup_files'], s['trashed']), (12 * 10**9, 42, 5 * 10**9))
+        self.assertTrue(s['supported'])
+        backupsets.forget_space(dest['id'])
+
+    def test_space_survives_a_destination_without_quota(self):
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            return (1, '', 'about not supported') if args[1] == 'about' else (0, '{"count":1,"bytes":10}', '')
+        dest = {'id': 'cafe0002', 'name': 'S3', 'kind': 's3', 'folder': 'b'}
+        backupsets.forget_space(dest['id'])
+        with patch.object(backupsets, 'execute', fake), patch.object(backupsets, 'key', lambda: 'k'):
+            s = backupsets.space(dest, refresh=True)
+        self.assertFalse(s['supported'])
+        self.assertIsNone(s['free'])
+        self.assertEqual(s['backups'], 10)
+        backupsets.forget_space(dest['id'])
+
+    def test_remote_options_are_dropped_when_restic_does_not_know_them(self):
+        calls = []
+
+        def fake(args, env=None, timeout=0, stdin=None, on_line=None):
+            calls.append(args)
+            if 'rclone.timeout=5m' in args:
+                return 1, '', 'Fatal: unknown extended option rclone.timeout'
+            return 0, 'ok', ''
+        dest = {'id': 'bbbbbbbb', 'name': 'Drive', 'kind': 'drive', 'folder': 'x'}
+        with patch.object(backupsets, 'execute', fake), patch.object(backupsets, 'restic_version', lambda: (0, 16)):
+            self.assertEqual(backupsets.restic(dest, 'snapshots'), 'ok')
+        self.assertNotIn('rclone.timeout=5m', calls[-1])
+        self.assertEqual(backupsets.remote_options({'kind': 'local'}), [])
+
     def test_restic_runs_in_its_own_scope_and_falls_back_without_systemd(self):
         calls = []
 

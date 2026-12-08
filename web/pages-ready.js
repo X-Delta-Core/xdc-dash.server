@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:a4b95be4035bbbcf - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:a4b95be4035bbbcf - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* «Pôr o servidor pronto»: assistente por passos (retomável), pontuação na Visão geral, vigia externo (Definições → Alertas),
    restauro de teste automático (Definições → Backups) e DNS local (Rede e firewall → DNS local).

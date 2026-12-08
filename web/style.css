@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:38209389d34d250d - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:38209389d34d250d - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 /* XDC Control — design system v3 (matches the canvas prototype).
    Theme model from Stephanie: dark themes share one graphite base and only the accent changes;
    "claro" has its own palette; "custom" sets --acc via CSSOM. No inline style attributes (CSP). */

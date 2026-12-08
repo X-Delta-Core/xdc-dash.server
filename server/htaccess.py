@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:0f9f087798a7b631 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:0f9f087798a7b631 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """O Nginx não lê .htaccess. Um site PHP/estático vindo da Hostinger (Apache/LiteSpeed) usa-o para esconder pastas internas
 (config, dados, src) e responder 404 a caminhos como /admin: sem tradução, essas pastas ficavam públicas no servidor.
 

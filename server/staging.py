@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:5924f4042487dbee - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:5924f4042487dbee - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Pré-visualização antes de pôr no ar: endereços temporários e publicações em staging.
 
 Dois tipos de pré-visualização, ambos com um nome aleatório (`p-<8 caracteres>`), um virtual host próprio, `X-Robots-Tag: noindex`,

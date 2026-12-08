@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:1922a8f6e6cc04ae - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:1922a8f6e6cc04ae - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Acesso por serviço: em vez de regras soltas, cada porta em uso com «quem lhe pode chegar» e um clique para mudar.
 Funciona com UFW e firewalld. O SSH e o caminho por onde estás ligado ao painel nunca são cortados."""
 import ipaddress

@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:897073dbd4c1a4df - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:897073dbd4c1a4df - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 // Applied before first paint so there is no theme flash.
 // Themes: azul (default), indigo, esmeralda, ambar, rubi, claro, custom (accent in xdc-accent, background in xdc-mode).
 window.XdcTheme = (() => {

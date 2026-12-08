@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:24ab55c9f7fec58f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:24ab55c9f7fec58f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """0.9.1 · Servidor TURN para videochamadas (coturn), instalado e fechado pelo painel.
 
 Nas videochamadas WebRTC os participantes ligam-se diretamente uns aos outros. Atrás de algumas redes (4G/5G, empresas, NAT

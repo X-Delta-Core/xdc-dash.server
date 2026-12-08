@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:43ae7ffc5ed800ac - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:43ae7ffc5ed800ac - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Qualidade real da ligação à internet do servidor.
 
 Mede o que importa a quem aloja sites: a velocidade de transferência (descarga e, sobretudo, envio, que é o que os visitantes

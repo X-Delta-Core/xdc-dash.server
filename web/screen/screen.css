@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:9ba48384f7d46b4b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:9ba48384f7d46b4b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 /* XDC Control - ecrã do monitor do servidor: no máximo duas páginas, com a mesma identidade do painel (Liquid Glass).
    Tudo escala com o tamanho do ecrã: 1 rem = 1/120 da largura (ou 1/67,5 da altura), por isso o desenho é igual em 1366x768,
    1920x1080 ou 4K. Sem barras de deslocação e sem atributos style inline (CSP).

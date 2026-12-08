@@ -1,0 +1,315 @@
+"""Vigil: emparelhamento por código QR e pedidos assinados (docs/vigil-pairing.md).
+
+Os vetores fixos no fim (VectorTests) são os mesmos que a aplicação Vigil usa nos testes do núcleo em Rust:
+se um lado mudar o formato, os dois deixam de passar."""
+import base64
+import hashlib
+import json
+import secrets
+import time
+import unittest
+import urllib.parse
+from unittest.mock import patch
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+try:
+    from test_panel import shared_session  # unittest discover -s tests
+except ImportError:  # python -m unittest tests.test_vigil
+    from tests.test_panel import shared_session
+from server import store, vigil
+
+PASSWORD = 'a-test-password-1234'
+URL = 'https://panel.example.com'
+
+
+def raw_public(key):
+    return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def parse(uri):
+    assert uri.startswith('vigil://pair?')
+    q = dict(urllib.parse.parse_qsl(uri.split('?', 1)[1]))
+    return q
+
+
+class Device:
+    """O que a aplicação faz, escrito à mão a partir do contrato (não usa o código do servidor)."""
+
+    def __init__(self, client, platform='android', name='Pixel de teste'):
+        self.client, self.platform, self.name = client, platform, name
+        self.key = Ed25519PrivateKey.generate()
+        self.public = vigil.b64e(raw_public(self.key))
+        self.id = None
+
+    def claim(self, uri):
+        q = parse(uri)
+        nonce = secrets.token_bytes(16)
+        r = self.client.post('/api/vigil/pair/claim', json={'v': 1, 'token': q['t'], 'device_key': self.public, 'name': self.name,
+                                                             'platform': self.platform, 'nonce': vigil.b64e(nonce)})
+        if r.status_code != 200:
+            return r, None
+        body = r.json()
+        token, keel = vigil.b64d(q['t']), vigil.b64d(q['k'])
+        digest = hashlib.sha256(b'XDC-VIGIL-PAIR-v1' + token + keel + raw_public(self.key) + nonce).digest()
+        Ed25519PublicKey.from_public_bytes(keel).verify(vigil.b64d(body['keel_sig']), digest)   # falha = proxy a meio
+        self.assertion = f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+        return r, body
+
+    def signed(self, method, path, body=None, who=None, stamp=None, nonce=None, key=None):
+        data = json.dumps(body).encode() if body is not None else b''
+        stamp = str(int(stamp if stamp is not None else time.time()))
+        nonce = nonce or vigil.b64e(secrets.token_bytes(16))
+        message = f'XDC-VIGIL-REQ-v1\n{method}\n{path}\n{stamp}\n{nonce}\n{hashlib.sha256(data).hexdigest()}'.encode()
+        headers = {'x-vigil-device': who or self.id or self.public, 'x-vigil-time': stamp, 'x-vigil-nonce': nonce,
+                   'x-vigil-signature': vigil.b64e((key or self.key).sign(message)), 'content-type': 'application/json'}
+        return self.client.request(method, path, content=data, headers=headers)
+
+
+class VigilTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        s = shared_session()
+        cls.client, cls.headers = s['client'], {'x-csrf-token': s['csrf']}
+
+    def setUp(self):
+        vigil.ready()
+        for table in ('vigil_offers', 'vigil_requests', 'vigil_devices', 'vigil_nonces', 'vigil_links'):
+            store.execute(f'DELETE FROM {table}')
+        vigil._attempts.clear()
+        store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%'")
+
+    def offer(self, role='operator', url=URL):
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'role': role, 'url': url})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def pair(self, role='operator', platform='android'):
+        o = self.offer(role)
+        d = Device(self.client, platform)
+        r, body = d.claim(o['uri'])
+        self.assertEqual(r.status_code, 200, r.text)
+        ok = self.client.post(f"/api/vigil/pair/pending/{body['request']}", headers=self.headers, json={'approve': True})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        status = d.signed('POST', '/api/vigil/pair/status', {'request': body['request']})
+        self.assertEqual(status.json()['state'], 'approved')
+        d.id = status.json()['device']
+        return d
+
+    # ---------------------------------------------------------------- oferta
+    def test_offer_needs_the_password_and_a_reachable_address(self):
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': 'wrong-password-123', 'url': URL})
+        self.assertEqual(r.status_code, 403)
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'url': 'http://127.0.0.1:8095'})
+        self.assertEqual(r.status_code, 409)
+        with patch.dict('os.environ', {'XDC_ORIGIN': 'http://127.0.0.1:8095'}):
+            # sem endereço indicado, o do próprio pedido (http://testserver) não serve: sem HTTPS só se for pedido de propósito
+            self.assertEqual(self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD}).status_code, 409)
+
+    def test_offer_qr_is_short_and_pins_the_panel_key(self):
+        o = self.offer()
+        q = parse(o['uri'])
+        self.assertEqual(q['v'], '1')
+        self.assertEqual(q['u'], URL)
+        self.assertEqual(len(vigil.b64d(q['t'])), 16)
+        self.assertEqual(vigil.b64d(q['k']), vigil.identity_public())
+        self.assertNotIn('n', q)
+        self.assertLessEqual(len(o['uri'].encode()), 213)
+        self.assertTrue(o['qr'].startswith('data:image/svg+xml'))
+        self.assertEqual(len(store.query('SELECT token_hash FROM vigil_offers')[0]['token_hash']), 64)   # só o hash
+        self.assertNotIn(q['t'], json.dumps(store.query('SELECT * FROM vigil_offers')))
+
+    def test_open_offers_are_limited(self):
+        for _ in range(vigil.MAX_OPEN_OFFERS):
+            self.offer()
+        r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'url': URL})
+        self.assertEqual(r.status_code, 429)
+
+    def test_offer_routes_need_a_panel_session(self):
+        from server import app as module
+        from fastapi.testclient import TestClient
+        with TestClient(module.app) as anonymous:
+            self.assertEqual(anonymous.post('/api/vigil/pair/offer', json={'password': PASSWORD}).status_code, 401)
+            self.assertEqual(anonymous.get('/api/vigil/devices').status_code, 401)
+            self.assertEqual(anonymous.get('/api/vigil/pair/pending').status_code, 401)
+
+    # ---------------------------------------------------------------- reclamação e confirmação
+    def test_full_pairing_and_the_token_is_single_use(self):
+        o = self.offer('admin')
+        d = Device(self.client)
+        r, body = d.claim(o['uri'])
+        self.assertEqual(body['sas'], d.assertion)
+        again, _ = Device(self.client).claim(o['uri'])
+        self.assertEqual(again.status_code, 410)
+        state = self.client.get(f"/api/vigil/pair/offer/{o['id']}").json()
+        self.assertEqual(state['request']['sas'], body['sas'])
+        self.assertEqual(d.signed('POST', '/api/vigil/pair/status', {'request': body['request']}).json(), {'state': 'pending'})
+        self.client.post(f"/api/vigil/pair/pending/{body['request']}", headers=self.headers, json={'approve': True})
+        done = d.signed('POST', '/api/vigil/pair/status', {'request': body['request']}).json()
+        self.assertEqual(done['state'], 'approved')
+        self.assertEqual(done['role'], 'admin')
+        self.assertEqual(done['server']['url'], URL)
+        self.assertTrue(done['server']['id'].startswith('ks_'))
+        self.assertEqual(store.query('SELECT public_key FROM vigil_devices')[0]['public_key'], d.public)
+
+    def test_expired_offer_and_rejected_request(self):
+        o = self.offer()
+        store.execute('UPDATE vigil_offers SET expires=?', (time.time() - 1,))
+        r, _ = Device(self.client).claim(o['uri'])
+        self.assertEqual(r.status_code, 410)
+        o = self.offer()
+        d = Device(self.client)
+        _, body = d.claim(o['uri'])
+        self.client.post(f"/api/vigil/pair/pending/{body['request']}", headers=self.headers, json={'approve': False})
+        self.assertEqual(d.signed('POST', '/api/vigil/pair/status', {'request': body['request']}).json(), {'state': 'rejected'})
+        self.assertFalse(store.query('SELECT id FROM vigil_devices'))
+
+    def test_only_phones_claim_and_bad_input_is_refused(self):
+        o = self.offer()
+        r, _ = Device(self.client, platform='windows').claim(o['uri'])
+        self.assertEqual(r.status_code, 422)
+        r = self.client.post('/api/vigil/pair/claim', json={'v': 1, 'token': 'x', 'device_key': 'y', 'name': 'a', 'platform': 'ios', 'nonce': 'z'})
+        self.assertEqual(r.status_code, 400)
+
+    def test_another_device_cannot_read_the_pairing_result(self):
+        o = self.offer()
+        d = Device(self.client)
+        _, body = d.claim(o['uri'])
+        intruder = Device(self.client)
+        self.assertEqual(intruder.signed('POST', '/api/vigil/pair/status', {'request': body['request']}).status_code, 404)
+
+    # ---------------------------------------------------------------- pedidos assinados
+    def test_signed_requests_reject_tampering_replay_and_old_clocks(self):
+        d = self.pair()
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/summary').status_code, 200)
+        nonce = vigil.b64e(secrets.token_bytes(16))
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/alerts', nonce=nonce).status_code, 200)
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/alerts', nonce=nonce).status_code, 401)            # repetido
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/alerts', stamp=time.time() - 300).status_code, 401)  # relógio
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/alerts', key=Ed25519PrivateKey.generate()).status_code, 401)
+        self.assertEqual(self.client.get('/api/vigil/v1/summary').status_code, 401)
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/summary', who='vd_' + '0' * 20).status_code, 401)
+        self.assertTrue(store.query("SELECT id FROM audit WHERE action='vigil.request.refused'"))
+
+    def test_summary_has_the_server_and_role(self):
+        d = self.pair()
+        s = d.signed('GET', '/api/vigil/v1/summary').json()
+        self.assertEqual(s['device']['role'], 'operator')
+        self.assertIn('cpu', s['metrics'])
+        self.assertIn('total', s['sites'])
+
+    def test_operator_cannot_open_tunnels_or_delegate(self):
+        d = self.pair('operator')
+        self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {'minutes': 15}).status_code, 403)
+        desktop = Device(self.client, 'windows')
+        self.assertEqual(d.signed('POST', '/api/vigil/v1/devices', {'device_key': desktop.public, 'name': 'PC', 'platform': 'windows'}).status_code, 403)
+
+    def test_dashboard_link_is_single_use_and_starts_a_session(self):
+        from server import app as module
+        from fastapi.testclient import TestClient
+        d = self.pair()
+        link = d.signed('POST', '/api/vigil/v1/dashboard').json()
+        self.assertTrue(link['url'].startswith(URL + '/api/vigil/open/'))
+        with TestClient(module.app) as browser:
+            r = browser.get(link['path'])
+            self.assertEqual(r.status_code, 200)
+            self.assertIn('http-equiv="refresh"', r.text)
+            self.assertTrue(browser.get('/api/auth/status').json()['authenticated'])
+            self.assertEqual(browser.get(link['path']).status_code, 410)
+
+    # ---------------------------------------------------------------- delegação e revogação
+    def test_phone_delegates_a_desktop_and_revoking_the_phone_revokes_it(self):
+        phone = self.pair('admin')
+        desktop = Device(self.client, 'macos', 'MacBook')
+        r = phone.signed('POST', '/api/vigil/v1/devices', {'device_key': desktop.public, 'name': 'MacBook', 'platform': 'macos'})
+        self.assertEqual(r.status_code, 200, r.text)
+        grant = r.json()
+        desktop.id = grant['device']
+        # o computador confirma que foi o Keel que aceitou a sua chave, neste endereço (passagem pelo telemóvel, secção 6.1)
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        keel = Ed25519PublicKey.from_public_bytes(vigil.b64d(grant['keel_key'], 32))
+        digest = vigil.delegation_digest(vigil.b64d(desktop.public, 32), grant['device'], grant['server']['id'], grant['server']['url'])
+        keel.verify(vigil.b64d(grant['keel_sig']), digest)
+        with self.assertRaises(Exception):
+            keel.verify(vigil.b64d(grant['keel_sig']), vigil.delegation_digest(vigil.b64d(desktop.public, 32), grant['device'], grant['server']['id'], 'https://evil.example'))
+        self.assertEqual(desktop.signed('GET', '/api/vigil/v1/summary').status_code, 200)
+        # um computador não autoriza outro
+        other = Device(self.client, 'windows')
+        self.assertEqual(desktop.signed('POST', '/api/vigil/v1/devices', {'device_key': other.public, 'name': 'PC', 'platform': 'windows'}).status_code, 403)
+        listed = self.client.get('/api/vigil/devices').json()['devices']
+        self.assertEqual({x['platform'] for x in listed}, {'android', 'macos'})
+        self.assertEqual(self.client.delete(f'/api/vigil/devices/{phone.id}', headers=self.headers).status_code, 200)
+        self.assertEqual(phone.signed('GET', '/api/vigil/v1/summary').status_code, 401)
+        self.assertEqual(desktop.signed('GET', '/api/vigil/v1/summary').status_code, 401)
+
+    def test_device_can_unpair_itself(self):
+        d = self.pair()
+        self.assertEqual(d.signed('DELETE', '/api/vigil/v1/devices/self').status_code, 200)
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/summary').status_code, 401)
+
+    def test_tunnel_host_is_only_allowed_while_open(self):
+        vigil._tunnel_cache['at'] = 0
+        self.assertFalse(vigil.tunnel_host_allowed('abc-def.trycloudflare.com'))
+        store.set_setting('vigil:tunnel', {'url': 'https://abc-def.trycloudflare.com', 'host': 'abc-def.trycloudflare.com', 'expires': time.time() + 60})
+        vigil._tunnel_cache['at'] = 0
+        self.assertTrue(vigil.tunnel_host_allowed('abc-def.trycloudflare.com'))
+        self.assertFalse(vigil.tunnel_host_allowed('other.trycloudflare.com'))
+        self.assertFalse(vigil.tunnel_host_allowed('panel.example.com'))
+        store.set_setting('vigil:tunnel', {'url': 'https://abc-def.trycloudflare.com', 'host': 'abc-def.trycloudflare.com', 'expires': time.time() - 1})
+        vigil._tunnel_cache['at'] = 0
+        self.assertFalse(vigil.tunnel_host_allowed('abc-def.trycloudflare.com'))
+
+    def test_identity_key_is_stored_sealed(self):
+        vigil.identity()
+        sealed = store.setting('vigil:identity')
+        from server import vault
+        self.assertTrue(vault.sealed(sealed))
+
+
+class VectorTests(unittest.TestCase):
+    """Vetores fixos partilhados com xdc-vigil.server/core (Rust)."""
+    TOKEN = bytes(range(16))
+    KEEL = bytes(range(32, 64))
+    DEVICE = bytes(range(64, 96))
+    NONCE = bytes(range(96, 112))
+
+    def test_transcript_and_sas(self):
+        digest = vigil.transcript(self.TOKEN, self.KEEL, self.DEVICE, self.NONCE)
+        self.assertEqual(digest, hashlib.sha256(b'XDC-VIGIL-PAIR-v1' + self.TOKEN + self.KEEL + self.DEVICE + self.NONCE).digest())
+        self.assertEqual(vigil.sas_code(digest), f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}")
+        self.assertEqual(digest.hex(), VECTOR_TRANSCRIPT)
+        self.assertEqual(vigil.sas_code(digest), VECTOR_SAS)
+
+    def test_request_message(self):
+        message = vigil.request_message('post', '/api/vigil/v1/tunnel', '1765139000', 'AAECAwQFBgcICQoLDA0ODw', b'{"minutes":15}')
+        self.assertEqual(message, b'XDC-VIGIL-REQ-v1\nPOST\n/api/vigil/v1/tunnel\n1765139000\nAAECAwQFBgcICQoLDA0ODw\n'
+                         + hashlib.sha256(b'{"minutes":15}').hexdigest().encode())
+
+    def test_delegation_digest(self):
+        digest = vigil.delegation_digest(self.DEVICE, 'vd_00112233445566778899', 's-1', 'https://panel.example.com')
+        self.assertEqual(digest.hex(), '45aa9605356ae1c6286fb46df202d749351b5739528b4a928c43f3387709764b')
+
+    def test_handoff_seal(self):
+        # o Keel não cifra a passagem (é entre o telemóvel e o computador), mas o vetor da secção 6.1 fica confirmado aqui
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b'XDC-VIGIL-HANDOFF-v1' + self.DEVICE).derive(bytes(range(0x80, 0xa0)))
+        self.assertEqual(key.hex(), 'b6f7ea48820b52b187da60d077cf477fd1065540f3d73255879c4b06091b1acb')
+        nonce = bytes(range(0xa0, 0xac))
+        sealed = nonce + ChaCha20Poly1305(key).encrypt(nonce, b'{"v":1}', self.DEVICE)
+        self.assertEqual(sealed.hex(), 'a0a1a2a3a4a5a6a7a8a9aaabb65c79c5f0002f86f83483fd496334e75290d737f9fcb6')
+
+    def test_pair_uri(self):
+        uri = vigil.pair_uri('https://panel.example.com', self.TOKEN, self.KEEL)
+        self.assertEqual(uri, 'vigil://pair?v=1&u=https%3A%2F%2Fpanel.example.com&t=AAECAwQFBgcICQoLDA0ODw&k=ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8')
+
+
+# token = bytes 0..15, keel = 32..63, device = 64..95, nonce = 96..111 (também em docs/vigil-pairing.md)
+VECTOR_TRANSCRIPT = 'e79ec3962fe89cce8f8dbd17ff6835aa201ffce5beb1134e68315182255504c8'
+VECTOR_SAS = '941654'
+
+
+if __name__ == '__main__':
+    unittest.main()

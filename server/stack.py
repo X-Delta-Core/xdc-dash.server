@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:5dff05100303bc4b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:5dff05100303bc4b - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Aplicações completas: vários componentes no mesmo repositório (por exemplo React ou Node no frontend e ASP.NET no
 backend), cada um construído, verificado e arrancado à sua maneira, atrás do mesmo endereço.
 

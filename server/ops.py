@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:f8923ae482f969d9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:f8923ae482f969d9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Operação do servidor: manutenção (limpeza e espaço), tarefas agendadas (cron), utilizadores Linux e chaves SSH, e monitor de disponibilidade.
 
 Tudo é só para administradores e fica na auditoria. As ações perigosas têm travões: não se remove a última chave que dá acesso ao

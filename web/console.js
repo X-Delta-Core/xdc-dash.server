@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:53d9e93f70618d10 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:53d9e93f70618d10 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* Consola do servidor: terminal completo no navegador (emulador VT100/xterm próprio, sem dependências), navegador de ficheiros
    estilo SFTP e reinício do servidor. A saída chega por Server-Sent Events e a entrada por POST (ver server/terminal.py). */

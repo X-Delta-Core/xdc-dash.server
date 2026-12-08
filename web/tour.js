@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:146aae547b50f995 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:146aae547b50f995 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* Tour guiado: explica o painel passo a passo, página a página e janela a janela (modais, assistentes, formulários).
    Cada passo destaca um elemento com um foco animado e um cartão de texto. Os passos podem navegar para outra página (`go`).

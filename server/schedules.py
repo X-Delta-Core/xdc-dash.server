@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:c5f78e176408f8bc - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:c5f78e176408f8bc - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Tarefas agendadas de cada projeto (o «cron» do projeto): limpezas, `php artisan schedule:run`, envio de emails, cópias…
 
 Cada tarefa é um temporizador systemd e um serviço oneshot (`xdc-task-<projeto>-<id>.timer/.service`), escritos de forma

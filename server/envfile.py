@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:c2ce1e24bcf8645c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:c2ce1e24bcf8645c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Variáveis de ambiente de um projeto (`shared/.env`).
 
 O ficheiro vive só no servidor, com permissões 600 e dono o utilizador isolado do próprio projeto. A API nunca devolve valores:

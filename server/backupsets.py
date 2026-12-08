@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:212d64ea8f481a6e - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:212d64ea8f481a6e - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Cópias de segurança do servidor, em tarefas independentes e para vários destinos (local, servidor remoto e nuvem).
 
 Motor: `restic` — só envia o que mudou (deduplicação), comprime, cifra tudo antes de sair do servidor e permite
@@ -196,6 +196,17 @@ def speed_options(dest):
     return options
 
 
+RCLONE_WAIT = '5m'
+
+
+def remote_options(dest):
+    """Tempo que o restic espera pela primeira resposta do rclone. O valor de origem (1 min) não chega quando o Google Drive
+    demora a listar uma pasta grande: a cópia falhava com «Client.Timeout exceeded while awaiting headers» sem nada estar avariado."""
+    if dest.get('kind') == 'local' or restic_version() < (0, 14):
+        return []
+    return ['-o', f'rclone.timeout={RCLONE_WAIT}']
+
+
 def scoped(args):
     """O restic corre à parte do serviço do painel: não herda o seu limite de memória (que o deixava lento) e leva prioridade baixa."""
     if _scope['ok'] and system.LINUX and shutil.which('systemd-run') and hasattr(os, 'geteuid') and os.geteuid() == 0:
@@ -227,16 +238,16 @@ RETRY_WAIT = 20
 
 
 def restic(dest, *args, timeout=3600, on_line=None, fast=False):
-    command = ['restic', *(speed_options(dest) if fast else []), *args]
+    command = ['restic', *remote_options(dest), *(speed_options(dest) if fast else []), *args]
     network_tries = 0
-    for attempt in range(5):
+    for attempt in range(6):
         code, out, err = execute(scoped(command), environment(dest), timeout, on_line=on_line) if on_line else execute(scoped(command), environment(dest), timeout)
         text = (err or out).lower()
         if code and ('transient scope' in text or 'failed to connect to bus' in text) and _scope['ok']:
             _scope['ok'] = False                    # sem systemd-run utilizável: corre diretamente, como antes
             continue
-        if code and fast and command[1] != args[0] and any(w in text for w in ('unknown flag', 'unknown option', 'unknown shorthand', 'unknown extended option')):
-            command = ['restic', *args]             # esta versão não conhece as opções de velocidade
+        if code and command[1] != args[0] and any(w in text for w in ('unknown flag', 'unknown option', 'unknown shorthand', 'unknown extended option')):
+            command = ['restic', *args]             # esta versão não conhece as opções extra
             continue
         if code not in (0, 3) and dest.get('kind') != 'local' and network_tries < 2 and any(w in text for w in NETWORK_ERRORS):
             network_tries += 1                      # a nuvem demorou a responder (ligação lenta): espera e repete, em vez de falhar a cópia
@@ -305,7 +316,18 @@ def ensure_repository(dest, log, force=False):
         prepare_local(dest, log)
     if not force and time.time() - ready.get(dest['id'], 0) < READY_FOR:
         return
-    code, out, err = execute(scoped(['restic', 'cat', 'config']), environment(dest), 300)
+    code, out, err = 1, '', ''
+    for attempt in range(3):
+        code, out, err = execute(scoped(['restic', *remote_options(dest), 'cat', 'config']), environment(dest), 600)
+        text = (err or out).lower()
+        if code and remote_options(dest) and 'unknown extended option' in text:
+            code, out, err = execute(scoped(['restic', 'cat', 'config']), environment(dest), 600)
+            text = (err or out).lower()
+        # a nuvem demorou a responder: antes desistia logo à primeira e a tarefa inteira falhava
+        if code == 0 or dest.get('kind') == 'local' or attempt == 2 or not any(w in text for w in NETWORK_ERRORS):
+            break
+        log(f"  «{dest['name']}» demorou a responder. Nova tentativa em {RETRY_WAIT * (attempt + 1)} s…")
+        time.sleep(RETRY_WAIT * (attempt + 1))
     if code == 0:
         _remember(dest['id'], 'ready')
         return
@@ -499,6 +521,7 @@ def copy_to(t, dest, paths, log):
             log(f"  «{dest['name']}»: falhou ({str(exc)[:120]}). Nova tentativa em {wait} s ({attempt}/{attempts - 1})…")
             time.sleep(wait)
     done = summary(out)
+    forget_space(dest['id'])
     log(f"✓ «{dest['name']}»: {done.get('total_files_processed', '?')} ficheiros, {_size(done.get('total_bytes_processed'))} analisados, só {_size(done.get('data_added'))} novos.")
     keep = t['keep']
     restic(dest, 'forget', '--tag', t['tag'], '--group-by', 'host,tags',
@@ -915,6 +938,75 @@ def restore_database(dest, snap, item, target, log):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- espaço no destino
+SPACE_FOR = 3600
+_space = {}
+_space_lock = threading.Lock()
+
+
+def _json_or_empty(code, out):
+    try:
+        value = json.loads(out) if code == 0 and out else {}
+    except ValueError:
+        value = {}
+    return value if isinstance(value, dict) else {}
+
+
+def _folder_bytes(path):
+    total, files = 0, 0
+    for root, _, names in os.walk(path):
+        for n in names:
+            try:
+                total += os.stat(os.path.join(root, n)).st_size
+                files += 1
+            except OSError:
+                pass
+    return total, files
+
+
+def space(dest, refresh=False):
+    """Espaço da conta ou do disco: total, ocupado no total, livre e quanto ocupam as cópias deste servidor.
+    Na nuvem lê-se com `rclone about` (quota da conta) e `rclone size` (pasta das cópias). É lento no Google Drive,
+    por isso guarda-se durante uma hora; depois de cada cópia bem-sucedida volta a medir."""
+    with _space_lock:
+        cached = _space.get(dest['id'])
+        if cached and not refresh and time.time() - cached['measured'] < SPACE_FOR:
+            return cached
+    result = {'total': None, 'used': None, 'free': None, 'trashed': None, 'other': None, 'occupied': None,
+              'backups': None, 'backup_files': None, 'supported': False, 'measured': time.time()}
+    if dest['kind'] == 'local':
+        repo = Path(repository(dest))
+        try:
+            usage = shutil.disk_usage(repo if repo.exists() else dest['path'])
+            result.update(total=usage.total, used=usage.used, free=usage.free, occupied=usage.used, supported=True)
+        except OSError:
+            pass
+        if repo.is_dir():
+            result['backups'], result['backup_files'] = _folder_bytes(repo)
+    else:
+        env = environment(dest)
+        about = _json_or_empty(*execute(['rclone', 'about', '--json', f"xdc{dest['id']}:"], env, 120)[:2])
+        for key in ('total', 'used', 'free', 'trashed', 'other'):
+            if isinstance(about.get(key), (int, float)):
+                result[key] = int(about[key])
+        if result['total'] is not None and result['free'] is not None:
+            result['occupied'] = result['total'] - result['free']         # tudo o que a conta gasta (no Google: Drive, Gmail e Fotos)
+        elif result['used'] is not None:
+            result['occupied'] = result['used'] + (result['other'] or 0) + (result['trashed'] or 0)
+        result['supported'] = bool(about)
+        size = _json_or_empty(*execute(['rclone', 'size', '--json', '--fast-list', repository(dest)[len('rclone:'):]], env, 600)[:2])
+        if isinstance(size.get('bytes'), (int, float)):
+            result['backups'], result['backup_files'] = int(size['bytes']), int(size.get('count') or 0)
+    with _space_lock:
+        _space[dest['id']] = result
+    return result
+
+
+def forget_space(dest_id):
+    with _space_lock:
+        _space.pop(dest_id, None)
+
+
 # ---------------------------------------------------------------- API
 class IncludeIn(BaseModel):
     databases: bool = True
@@ -1142,6 +1234,11 @@ def run_now(data: RunIn):
     if data.task:
         task(data.task)
     return _core().enqueue('backup.run', lambda log: run(log, data.destination, data.task), unique=True)
+
+
+@router.get('/destinations/{dest_id}/space')
+def destination_space(dest_id: str, refresh: bool = False):
+    return space(destination(dest_id), refresh)
 
 
 @router.get('/destinations/{dest_id}/snapshots')

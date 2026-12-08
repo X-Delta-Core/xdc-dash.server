@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/v1/lang-pt-on.svg" height="34" alt="Português (current)"/></p>
+
 <img src="assets/v1/page-roadmap-pt.svg" width="100%" alt="XDC Keel · Roadmap 0.9 — o que vem a seguir. Trabalho planeado para a série 0.9."/>
 
 # XDC Keel · Roadmap 0.9

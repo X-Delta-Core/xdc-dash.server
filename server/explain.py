@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:65a1e7eb5a19a683 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:65a1e7eb5a19a683 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Traduz erros técnicos de operações (deploy, instalação, certificados…) para o motivo real, a causa provável e o que fazer.
 
 O painel nunca esconde o erro original: o texto técnico fica sempre no log, depois do bloco «Motivo»."""

@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:52d171cd40ed800c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:52d171cd40ed800c - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """0.9.1 · Visitas de todos os sites do servidor, guardadas para sempre (Monitorização → Visitas).
 
 Os registos do Nginx rodam (o logrotate apaga-os ao fim de umas semanas), por isso o painel lê-os aos bocados, de 5 em 5 minutos,

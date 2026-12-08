@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:1ee15433647e29d9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:1ee15433647e29d9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Base de dados de um projeto: cria-a com uma conta só dela, escreve a ligação no `.env` e importa um ficheiro SQL.
 
 A palavra-passe é gerada no servidor e vai diretamente para o `.env` do projeto: nunca passa pelo navegador. A importação

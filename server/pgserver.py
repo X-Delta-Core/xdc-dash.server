@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:3175254269bb70d7 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:3175254269bb70d7 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """PostgreSQL no próprio servidor: instalar (pacote da distribuição: no Debian 13 é o 17), configurar e ver o estado.
 
 Configuração aplicada pelo painel (ficheiro `conf.d/90-xdc.conf` do cluster, sempre substituído por inteiro):

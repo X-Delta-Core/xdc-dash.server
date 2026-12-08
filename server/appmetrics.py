@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:d3cb895c4abdbf48 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:d3cb895c4abdbf48 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Métricas de cada projeto ao longo do tempo: CPU, memória, processos, pedidos por minuto, erros 5xx e tempo de resposta.
 
 Uma passagem por minuto para todos os projetos, barata:

@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:1c793dbd76043d79 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:1c793dbd76043d79 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 /* XDC Control — camada «glass» (materiais translúcidos, profundidade e movimento suave).
    Carrega depois de style.css e xdc.css e só refina: cores, tamanhos e comportamento vêm das variáveis existentes (--acc, --surface…).
    Princípios (Apple HIG): hierarquia por profundidade e não por linhas, materiais translúcidos com contraste garantido, cantos contínuos,

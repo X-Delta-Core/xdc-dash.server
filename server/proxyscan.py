@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:e7c61b43cc9f3625 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:e7c61b43cc9f3625 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Leitura (só leitura) de outros proxies além do Nginx e do Traefik: Apache, Caddy (no sistema ou em Docker) e
 Cloudflare Tunnel. Cada função devolve (proxies, domínios, erros) no mesmo formato que o `discovery`."""
 import json

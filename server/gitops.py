@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:0674098c563fe10f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:0674098c563fe10f - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """GitHub integration: stored credentials, repository verification, remote commits,
 update detection for sites/APIs and the panel's own update channel.
 
@@ -25,8 +25,11 @@ GITHUB = 'https://api.github.com'
 REPO_RE = re.compile(r'https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?')
 BRANCH_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,100}')
 PANEL_ROOT = Path(__file__).resolve().parents[1]
-PANEL_DEFAULT = {'repository': 'https://github.com/X-Delta-Core/xdc-dash.server.git', 'branch': 'main', 'credential': None,
+PANEL_REPOSITORY = 'https://github.com/X-Delta-Core/xdc-keel.server.git'
+PANEL_DEFAULT = {'repository': PANEL_REPOSITORY, 'branch': 'main', 'credential': None,
                  'auto_check': True, 'interval': 5, 'require_verified': False}
+# Endereços antigos do repositório oficial. O GitHub reencaminha-os, mas o painel passa a usar o nome novo para não depender disso.
+PANEL_RENAMED = {('x-delta-core', 'xdc-dash.server')}
 # Só o código do painel é substituído numa atualização; dados, sites, domínios, bases de dados e definições vivem fora (XDC_DATA, /srv/xdc).
 _TAR_FILTER = {'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}  # Python 3.14 passa a exigir o filtro; versões antigas não o conhecem
 PANEL_FILES = ['server', 'web', 'scripts', 'requirements.txt', 'README.md', 'LICENSE', 'NOTICE', 'CLA.md', 'CONTRIBUTING.md', 'CHANGELOG.md']
@@ -416,8 +419,21 @@ def project_status(kind, cfg, force=False):
 
 
 # ---------------------------------------------------------------- panel self-update
+def official_repository(url):
+    """O endereço oficial atual quando `url` é um nome antigo do repositório do painel; senão o próprio `url`."""
+    try:
+        owner, repo = parse(url)
+    except ValueError:
+        return url
+    return PANEL_REPOSITORY if (owner.lower(), repo.lower()) in PANEL_RENAMED else url
+
+
 def panel_config():
-    return {**PANEL_DEFAULT, **(store.setting('panel:update', {}) or {})}
+    saved = store.setting('panel:update', {}) or {}
+    if saved.get('repository') and official_repository(saved['repository']) != saved['repository']:
+        saved = {**saved, 'repository': PANEL_REPOSITORY}  # migração única: a instalação guardou o nome antigo do repositório
+        store.set_setting('panel:update', saved)
+    return {**PANEL_DEFAULT, **saved}
 
 
 def panel_current():

@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:4ed45277ebde3cd8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:4ed45277ebde3cd8 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Descobre, só em leitura, o que já está a correr no servidor antes de o painel chegar: proxies Nginx (no sistema ou
 dentro do Docker, incluindo o Nginx Proxy Manager), Traefik por etiquetas, os domínios e certificados que eles servem,
 e as aplicações (projetos Compose, containers soltos e serviços systemd criados pelo administrador).

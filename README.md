@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="docs/pt-PT/README.md"><img src="docs/assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a>&nbsp;<a href="docs/pt-BR/README.md"><img src="docs/assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="docs/es/README.md"><img src="docs/assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="docs/fr/README.md"><img src="docs/assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<a href="docs/de/README.md"><img src="docs/assets/v1/lang-de-off.svg" height="34" alt="Deutsch"/></a></p>
+
 <div align="center">
 
 <img src="docs/assets/v1/header-en.svg" width="100%" alt="XDC Keel — management panel for Linux servers, installed on the machine itself. It never changes anything without your confirmation."/>
@@ -8,13 +10,11 @@
 <a href="#features-in-motion"><img src="docs/assets/v1/btn-features-en.svg" height="46" alt="Features"/></a>&nbsp;
 <a href="#security-model"><img src="docs/assets/v1/btn-security-en.svg" height="46" alt="Security"/></a>
 
-<p><b>English</b> · <a href="docs/pt-PT/README.md">Português</a> · <a href="docs/pt-BR/README.md">Português (Brasil)</a> · <a href="docs/es/README.md">Español</a> · <a href="docs/fr/README.md">Français</a> · <a href="docs/de/README.md">Deutsch</a></p>
-
 </div>
 
 > **Status: version 0.9.1 (0.x phase).** It works and is in use, but it is still evolving quickly and may change between versions. Version 1.0 arrives once the installer and updates are validated on several distributions. What changed in each version is in the [CHANGELOG](CHANGELOG.md).
 >
-> **New name.** XDC Keel is the new name of XDC Control. The repository (`xdc-dash.server`), the service (`xdc-panel`), the folders (`/opt/xdc-panel`, `/var/lib/xdc-panel`, `/etc/xdc-panel`) and every command below keep their current names, so existing installations need nothing. Until the code follows, the panel shows «XDC Control» by default; you can set the name in **Settings → Appearance**.
+> **New name.** XDC Keel is the new name of XDC Control, and the repository is now [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server); the old `xdc-dash.server` address redirects here. The service (`xdc-panel`), the folders (`/opt/xdc-panel`, `/var/lib/xdc-panel`, `/etc/xdc-panel`) and every command below keep their names. Existing installations need nothing: they move to the new address by themselves on their next update.
 
 <a name="what-it-is"></a>
 <img src="docs/assets/v1/sec-01-en.svg" width="100%" alt="01 — What it is"/>
@@ -26,48 +26,42 @@ It is meant for people who run their own Linux server, whether a rented VPS or a
 <a name="features-in-motion"></a>
 <img src="docs/assets/v1/sec-02-en.svg" width="100%" alt="02 — Features in motion"/>
 
-<sub>Recorded from a local development instance with demo data only: the machine name, addresses and accounts are replaced by demo values, and the brand name is set to XDC Keel in Settings. That instance runs on Windows, so features that need Linux (the firewall engine, Docker, the terminal) show their empty states. Each GIF has an MP4 next to it for download.</sub>
+<sub>Recorded from a local development instance with demo data only: the machine name, addresses and accounts are replaced by demo values, and the brand name is set to XDC Keel in Settings. That instance runs on Windows, so features that need Linux (the firewall engine, Docker, the terminal) show their empty states.</sub>
 
-<img src="docs/assets/v1/flow-install-en.svg" width="100%" alt="01 — Install and first login. The installer runs on the server; the first visit creates the administrator with the setup key. Partly recorded."/>
+<img src="docs/assets/v1/flow-install-en.svg" width="100%" alt="01 — Install and first login. The installer runs on the server; the first visit creates the administrator with the setup key. Installer replay, login recorded."/>
 
-<img src="docs/assets/v1/pending-install-en.svg" width="100%" alt="Installer not recorded: the installer runs in a terminal on a Linux server and has not been recorded yet. The GIF below starts at the first visit to the panel."/>
+<img src="docs/assets/v1/flows/installer.gif" width="100%" alt="Installer replay: the curl command runs install.sh, the language is chosen, then the steps appear: preparing the system, fetching the repository, installing Python dependencies, creating the console account, applying the safe optimisations, starting the service and setting up the status screen, ending with ALL SET — DASHBOARD RUNNING, the SSH tunnel command, the address to open and the setup key."/>
+<sub>The installer runs on a Linux server, so this part is a replay rather than a screen recording: <code>docs/brand/tools/record_installer.py</code> draws a terminal with the messages <code>scripts/install.sh</code> prints on a first installation, and refuses to build if the script no longer prints them. Output from package managers between steps is left out; user, address and setup key are demo values.</sub>
 
 <img src="docs/assets/v1/flows/first-login.gif" width="100%" alt="First login: the setup screen asks for a user name, a password twice and the setup key, then creates the administrator and opens the overview."/>
-<sub><a href="docs/assets/v1/flows/first-login.mp4">MP4</a></sub>
 
 <img src="docs/assets/v1/flow-overview-en.svg" width="100%" alt="02 — Overview and monitoring. Live CPU, memory, disk and network charts that slide as each new sample arrives."/>
 
 <img src="docs/assets/v1/flows/overview-monitoring.gif" width="100%" alt="Overview: CPU, memory, disk, network, swap and sites cards with live charts, the time range switched to one hour, then the processor, memory, network traffic, disk and server-ready panels further down."/>
-<sub><a href="docs/assets/v1/flows/overview-monitoring.mp4">MP4</a></sub>
 
 <img src="docs/assets/v1/flow-deploy-en.svg" width="100%" alt="03 — Deploy from GitHub. Paste a repository, check access, let the panel detect the stack and choose how it is reached."/>
 
 <img src="docs/assets/v1/flows/deploy-github.gif" width="100%" alt="New project wizard: a public GitHub repository is pasted and checked, the panel detects a static HTML site, the project is named, access by server IP and port is chosen, and the execution and review steps are shown. The recording stops before the project is created."/>
-<sub><a href="docs/assets/v1/flows/deploy-github.mp4">MP4</a></sub>
 
 <img src="docs/assets/v1/flow-domains-en.svg" width="100%" alt="04 — Domains and HTTPS. Main domains, certificates, the domains already served on the server and the Cloudflare token guide."/>
 
 <img src="docs/assets/v1/flows/domains-https.gif" width="100%" alt="Domains and SSL: the On this server, Certificates and Main domains tabs, the Connect main domain dialog with Cloudflare or another DNS provider, and the guide that explains how to create the Cloudflare token."/>
-<sub><a href="docs/assets/v1/flows/domains-https.mp4">MP4</a></sub>
 
 <img src="docs/assets/v1/flow-firewall-en.svg" width="100%" alt="05 — Firewall and Docker. Protection score, exposed surface and recommended actions; Docker is installed from the panel."/>
 
 <img src="docs/assets/v1/flows/firewall-docker.gif" width="100%" alt="Network and firewall: protection score, firewall state, public ports and connections, then the recommended actions, exposed surface, most active sources and bans; the Containers page then offers to install Docker."/>
-<sub><a href="docs/assets/v1/flows/firewall-docker.mp4">MP4</a></sub>
 
-<img src="docs/assets/v1/flow-console-en.svg" width="100%" alt="06 — Web terminal and files. A real terminal and a file browser in the browser, for administrators, recorded in the audit log. Recording pending."/>
-
-<img src="docs/assets/v1/pending-console-en.svg" width="100%" alt="Recording pending: this flow needs a Linux test server with demo data. Stills from an earlier version follow."/>
+<img src="docs/assets/v1/flow-console-en.svg" width="100%" alt="06 — Web terminal and files. A real terminal and a file browser in the browser, for administrators, recorded in the audit log. Screenshots from 0.9."/>
 
 <table><tr>
 <td width="50%"><img src="docs/screenshots/10-consola.jpg" width="100%" alt="Earlier version: the server console with a terminal open on a test virtual machine"/></td>
 <td width="50%"><img src="docs/screenshots/11-ficheiros.jpg" width="100%" alt="Earlier version: the server file browser listing the root folders"/></td>
 </tr></table>
+<sub>The terminal and file browser need Linux, so they are shown as screenshots taken on a test virtual machine.</sub>
 
 <img src="docs/assets/v1/flow-backups-en.svg" width="100%" alt="07 — Backups. Backup engine, automatic tasks and destinations: a local disk, another server or the cloud."/>
 
 <img src="docs/assets/v1/flows/backups.gif" width="100%" alt="Backups: protection status, the restic and rclone engine, automatic tasks, destinations, recovery with an existing key, database dumps and the automatic restore test, then the dialog to choose a local, remote server or cloud destination."/>
-<sub><a href="docs/assets/v1/flows/backups.mp4">MP4</a></sub>
 
 <a name="everything-it-manages"></a>
 <img src="docs/assets/v1/sec-03-en.svg" width="100%" alt="03 — Everything it manages"/>
@@ -95,6 +89,15 @@ It is meant for people who run their own Linux server, whether a rented VPS or a
 
 Every area, with its options, limits and screenshots, is described in the **[complete guide](docs/guide.md)**: reaching a server without a public IP, Cloudflare Tunnel and the token permissions, project variables and databases, ASP.NET, the status screen on the server's monitor, panel backups and the `panel.env` settings.
 
+| Document | What is in it |
+|---|---|
+| **[Guide](docs/guide.md)** | Every area of the panel, its configuration and its commands |
+| **[Architecture](docs/architecture.md)** | Components, request flow, data, security and signatures, panel updates, tunnels and the Vigil pairing protocol, with diagrams |
+| **[Design system](docs/design-system.md)** | Colour, type, shape, components, icons, states and motion, taken from the interface code |
+| **[Product requirements](docs/prd.md)** | Problem, users, goals, features by area, non-functional requirements, metrics and roadmap |
+| **[Vigil pairing protocol](docs/vigil-pairing.md)** | The contract between the panel and the Vigil app: QR offer, claim, 6-digit confirmation, signed requests and the device API |
+| **[Changelog](CHANGELOG.md)** · **[Contributing](CONTRIBUTING.md)** | Every version since 0.1.0 · how to propose an improvement |
+
 <a name="requirements"></a>
 <img src="docs/assets/v1/sec-04-en.svg" width="100%" alt="04 — Requirements"/>
 
@@ -113,10 +116,10 @@ Every area, with its options, limits and screenshots, is described in the **[com
 Run on the server:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh | sudo bash
 ```
 
-The installer installs the dependencies, creates the Python environment, registers the `xdc-panel` service, creates the **console Linux account** (`xdcadmin`, with sudo, no password and no SSH login), applies safe system optimisations and checks that the panel responds. If an update fails, it **restores the previous version by itself**. At the end it prints **«TUDO PRONTO — DASHBOARD ATIVO»** (all ready) with the installed version, the port-forwarding command already filled in (user and server IP), the address to open and the **setup key**.
+The installer installs the dependencies, creates the Python environment, registers the `xdc-panel` service, creates the **console Linux account** (`xdcadmin`, with sudo, no password and no SSH login), applies safe system optimisations and checks that the panel responds. If an update fails, it **restores the previous version by itself**. At the end it prints **ALL SET — DASHBOARD RUNNING** (in Portuguese, «TUDO PRONTO — DASHBOARD ATIVO») with the installed version, the port-forwarding command already filled in (user and server IP), the address to open and the **setup key**.
 
 Options such as pinning a commit, skipping the system optimisations or choosing another port are in the [useful commands](docs/guide.md#useful-commands).
 
@@ -166,7 +169,7 @@ Found a vulnerability? Do not open a public issue: send a private message to the
 
 | Situation | Command |
 |---|---|
-| Install or update | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
+| Install or update | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh \| sudo bash` |
 | Remove the panel, keep data and sites | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
 | **Remove everything** (the server returns to its previous state) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall --purge` |
 
@@ -216,7 +219,7 @@ Only for development. On Windows the panel shows real data from the computer, an
 <details>
 <summary><b>Why do the commands still say <code>xdc-panel</code>?</b></summary>
 
-XDC Keel is the new name of XDC Control. The service, folders, commands and repository keep their names so that existing installations and scripts keep working.
+XDC Keel is the new name of XDC Control. The repository is now `xdc-keel.server` (the old address redirects), but the service, folders and commands keep their names so that existing installations and scripts keep working.
 </details>
 
 <details>
@@ -230,7 +233,7 @@ No. The code is public to read and free to use, including inside a company, unde
 
 <img src="docs/assets/v1/vigil-en.svg" width="100%" alt="Vigil — desktop and mobile app, in development. The companion app for XDC Keel: servers always in view on macOS, Windows and Android, with iOS later, over an encrypted channel."/>
 
-**Vigil (in development)** is the companion app of XDC Keel: a small view of every server on the desktop and a phone app with status, alerts and quick actions. A server is added only by scanning the QR code shown in its own XDC Keel. It is being specified and is not available yet.
+**Vigil (in development)** is the companion app of XDC Keel: a small view of every server on the desktop and a phone app with status, alerts and quick actions. A server is added only by scanning the QR code shown in its own XDC Keel (*Settings → Vigil*), and every request after that is signed by the device. The panel side is in place; the app is not available yet. How the pairing works: [Architecture → Pairing with Vigil](docs/architecture.md#pairing-with-vigil); the full protocol shared by the panel and the app: [docs/vigil-pairing.md](docs/vigil-pairing.md).
 
 <a name="licence"></a>
 <img src="docs/assets/v1/sec-11-en.svg" width="100%" alt="11 — Licence"/>
@@ -245,4 +248,4 @@ The code is **public for anyone to read and use for free**, including inside a c
 
 <img src="docs/assets/v1/footer-en.svg" width="100%" alt="XDC Keel by X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>
 
-<p align="center"><sub>© 2026 X Delta Core · author <a href="https://github.com/Leonwardo">@Leonwardo</a> · visuals generated by <code>docs/brand/tools/build_docs_assets.py</code>, recordings by <code>docs/brand/tools/record_flows.py</code></sub></p>
+<p align="center"><sub>© 2026 X Delta Core · author <a href="https://github.com/Leonwardo">@Leonwardo</a> · visuals generated by <code>build_docs_assets.py</code> and <code>build_docs_pages.py</code>, recordings by <code>record_flows.py</code> and <code>record_installer.py</code> in <code>docs/brand/tools/</code></sub></p>

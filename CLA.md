@@ -1,4 +1,4 @@
-<p align="right"><b>English</b> · <a href="docs/pt-PT/CLA.md">Português</a></p>
+<p align="center"><img src="docs/assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="docs/pt-PT/CLA.md"><img src="docs/assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a></p>
 
 <img src="docs/assets/v1/page-cla-en.svg" width="100%" alt="XDC Keel · CLA — contributor agreement. Sign it once, in the pull request itself."/>
 

@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:babebcf863d56f02 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:babebcf863d56f02 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """0.9 · faixa «Estado do servidor» da Visão geral: seis cartões que respondem a «preciso de fazer alguma coisa?».
 
 Backups, sites, certificados, atualizações, segurança e alertas, cada um com um tom (ok, warn, bad, mute), um valor curto, um

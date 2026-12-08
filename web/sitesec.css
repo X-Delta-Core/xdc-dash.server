@@ -1,9 +1,12 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:d1152d8dd8d90db9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:d1152d8dd8d90db9 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 /* Código QR do 2FA, segurança por projeto e disponibilidade no Resumo. */
 
 /* O QR é sempre escuro sobre branco (também no tema escuro): as aplicações de autenticação precisam do contraste e da margem. */
 .totp-qr { display: flex; justify-content: center; margin: 12px 0; }
 .totp-qr img { width: 232px; height: 232px; max-width: 100%; background: #fff; border-radius: 10px; padding: 0; image-rendering: pixelated; box-shadow: 0 0 0 1px var(--border); }
+/* Vigil: código de confirmação de 6 dígitos, grande para comparar com o ecrã do telemóvel */
+.vigil-sas { text-align: center; font-size: 40px; font-weight: 700; letter-spacing: .12em; margin: 14px 0 6px; color: var(--text); }
+.ui-dialog .center { text-align: center; }
 
 .audit-list { display: grid; gap: 10px; }
 .audit-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }

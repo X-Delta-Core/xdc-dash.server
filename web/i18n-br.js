@@ -1,4 +1,4 @@
-/* XDC Control - (c) 2026 X Delta Core - XDC-SIG:a1663d4b79130f14 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server */
+/* XDC Keel - (c) 2026 X Delta Core - XDC-SIG:a1663d4b79130f14 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server */
 'use strict';
 /* XDC Control — Português do Brasil. O painel está escrito em português europeu e quase todo o texto se entende
    no Brasil; o que muda é o vocabulário e o tratamento. Em vez de repetir milhares de frases, este ficheiro aplica

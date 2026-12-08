@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:5114ddcab682df3a - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:5114ddcab682df3a - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 # Adapt the domain. Keep existing proxy configuration; do not bind a second server to occupied ports.
 # XDC_ORIGIN must equal the public HTTPS origin. Set XDC_SECURE_COOKIE=1 for HTTPS.
 server {

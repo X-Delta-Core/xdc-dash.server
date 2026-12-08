@@ -1,4 +1,4 @@
-<p align="right"><b>English</b> · <a href="pt-PT/GUIA.md">Português</a></p>
+<p align="center"><img src="assets/v1/lang-en-on.svg" height="34" alt="English (current)"/>&nbsp;<a href="pt-PT/GUIA.md"><img src="assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a></p>
 
 <img src="assets/v1/page-guide-en.svg" width="100%" alt="XDC Keel · Guide — the complete guide: every area of the panel, its configuration and its commands."/>
 
@@ -12,7 +12,7 @@ If you use a private mirror or fork, create a read-only token: GitHub → Settin
 
 | Situation | Command |
 |---|---|
-| **Install or update** (data, sites and settings stay intact) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh \| sudo bash` |
+| **Install or update** (data, sites and settings stay intact) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh \| sudo bash` |
 | Pin a commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
 | Skip system optimisations | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Another port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (first install only; afterwards edit `/etc/xdc-panel/panel.env`) |

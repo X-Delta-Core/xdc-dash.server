@@ -1,4 +1,4 @@
-<p align="right"><a href="../../README.md">English</a> · <a href="../pt-PT/README.md">Português</a> · <a href="../pt-BR/README.md">Português (BR)</a> · <a href="../es/README.md">Español</a> · <a href="../fr/README.md">Français</a> · <b>Deutsch</b></p>
+<p align="center"><a href="../../README.md"><img src="../assets/v1/lang-en-off.svg" height="34" alt="English"/></a>&nbsp;<a href="../pt-PT/README.md"><img src="../assets/v1/lang-pt-off.svg" height="34" alt="Português"/></a>&nbsp;<a href="../pt-BR/README.md"><img src="../assets/v1/lang-br-off.svg" height="34" alt="Português (Brasil)"/></a>&nbsp;<a href="../es/README.md"><img src="../assets/v1/lang-es-off.svg" height="34" alt="Español"/></a>&nbsp;<a href="../fr/README.md"><img src="../assets/v1/lang-fr-off.svg" height="34" alt="Français"/></a>&nbsp;<img src="../assets/v1/lang-de-on.svg" height="34" alt="Deutsch (current)"/></p>
 
 <img src="../assets/v1/page-translation-en.svg" width="100%" alt="XDC Keel — Verwaltungsoberfläche für Linux-Server, direkt auf dem Server installiert."/>
 
@@ -8,7 +8,7 @@
 
 <img src="../assets/v1/flows/overview-monitoring.gif" width="100%" alt="Übersicht von XDC Keel mit Live-Diagrammen (Demodaten)"/>
 
-> **Neuer Name:** XDC Keel ist der neue Name von XDC Control. Repository, Dienst (`xdc-panel`), Ordner und Befehle behalten ihre bisherigen Namen.
+> **Neuer Name:** XDC Keel ist der neue Name von XDC Control. Das Repository heißt jetzt [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server) (die alte Adresse `xdc-dash.server` leitet hierher weiter). Dienst (`xdc-panel`), Ordner und Befehle behalten ihre Namen; bestehende Installationen wechseln beim nächsten Update von selbst zur neuen Adresse.
 
 > Dies ist eine Kurzanleitung. Die vollständige, maßgebliche Dokumentation ist auf [Englisch](../../README.md).
 
@@ -17,7 +17,7 @@
 Voraussetzungen: Linux mit systemd, Python 3.11 oder neuer und ein Benutzer mit `sudo`. Getestet unter Ubuntu Server 24.04.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh | sudo bash
 ```
 
 ## Oberfläche öffnen
@@ -48,7 +48,7 @@ Keine öffentliche IP? Nutze Tailscale, den **temporären öffentlichen Link** j
 Aktualisiere über die Oberfläche oder durch erneutes Ausführen des Installationsbefehls. Oberfläche entfernen, Daten behalten:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-dash.server/main/scripts/install.sh | sudo bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh | sudo bash -s -- --uninstall
 ```
 
 ## .env-Variablen, Datenbanken und ASP.NET

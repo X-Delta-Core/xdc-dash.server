@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:6f418a2ab561ce09 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:6f418a2ab561ce09 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Alertas por email (SMTP), Telegram e webhook (genérico com assinatura HMAC, Discord, Slack, Microsoft Teams, ntfy, Gotify).
 
 Um ciclo em segundo plano avalia a lista de notificações do servidor (CPU, disco, certificados, serviços falhados,

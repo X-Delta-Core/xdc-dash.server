@@ -1,4 +1,4 @@
-# XDC Control - (c) 2026 X Delta Core - XDC-SIG:9d46e0fc21d9eb4e - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-dash.server
+# XDC Keel - (c) 2026 X Delta Core - XDC-SIG:9d46e0fc21d9eb4e - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Códigos QR sem dependências (ISO/IEC 18004): modo byte, correção de erros M, versões 1 a 10.
 
 Chega para ligações otpauth:// (até 213 bytes) e devolve SVG: o painel mostra-o como imagem `data:` (a política de
