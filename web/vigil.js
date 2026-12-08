@@ -3,37 +3,30 @@
 /* Definições → Vigil: emparelhar a aplicação Vigil (telemóvel por código QR; o computador é autorizado depois pelo telemóvel),
    ver os dispositivos ligados, revogar e fechar o túnel temporário. Contrato: docs/vigil-pairing.md. */
 
-SETTINGS.push(['vigil', 'Aplicação Vigil', 'key']);
+SETTINGS.push(['vigil', 'Aplicação Vigil', 'eye']);
 SETTINGS_GROUPS.find(([g]) => g === 'Acesso e segurança')?.[1].push('vigil');
 SETTINGS_ABOUT.vigil = ['Telemóveis e computadores com a aplicação Vigil ligados a este painel.', 'orange'];
 
 const VIGIL_PLATFORM = { android: 'Android', ios: 'iPhone', macos: 'macOS', windows: 'Windows', linux: 'Linux' };
 const VIGIL_ROLE = { admin: ['info', 'Administrador'], operator: ['ok', 'Operador'] };
-let VIGIL_REACH = null;   // por onde a aplicação chega a este painel (atualizado em cada abertura do separador)
+let VIGIL_REACH = null;   // rede privada da aplicação (atualizado em cada abertura do separador)
 
-// Cartão «Como a aplicação chega a este painel». Num painel só por túnel SSH, o telemóvel não alcança 127.0.0.1: cria-se um
-// endereço só para a aplicação no Cloudflare Tunnel de um domínio (as outras rotas do painel continuam fechadas).
-function vigilReachCard(r) {
-  const a = r.address;
-  let body;
-  if (r.origin) body = `<div class="kv-list"><div><span>Endereço</span><strong class="mono">${esc(r.origin)}</strong></div></div><p class="muted"><small>O endereço público do painel (XDC_ORIGIN). A aplicação usa este.</small></p>`;
-  else if (a) body = `<div class="kv-list"><div><span>Endereço da aplicação</span><strong class="mono">https://${esc(a.host)}</strong></div></div>`
-    + `<p class="muted"><small>Só responde às rotas assinadas da aplicação (emparelhar, estado e alertas). O login, o terminal e o resto do painel continuam só pelo túnel SSH.</small></p>`
-    + `<div class="row">${H.btn('Retirar endereço', 'vigil-address-remove', 'trash', 'danger sm')}</div>`;
-  else if (r.zones.length) body = `<p class="muted">Este painel só abre pelo túnel SSH, que o telemóvel não alcança. Cria um endereço só para a aplicação num domínio teu com Cloudflare Tunnel: fica <span class="mono">vigil-${esc(r.slug)}.&lt;domínio&gt;</span> e aceita apenas os pedidos assinados da aplicação.</p>`
-    + `<div class="row wrap"><select data-vigil-zone aria-label="Domínio para o endereço da aplicação">${r.zones.map(z => `<option value="${esc(z)}">vigil-${esc(r.slug)}.${esc(z)}</option>`).join('')}</select>${H.btn('Criar endereço', 'vigil-address-create', 'globe', 'primary sm')}</div>`;
-  else body = H.notice('Este painel só abre pelo túnel SSH e nenhum domínio usa o Cloudflare Tunnel. Em <strong>Domínios</strong>, liga um domínio à Cloudflare e ativa o túnel; depois volta aqui e cria o endereço da aplicação.', 'warning');
-  return `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Como a aplicação chega a este painel ${r.url ? badge('ok', 'Pronto') : badge('warn', 'Falta o endereço')}</h2></div></div>${body}</section>`;
+// Resumo da rede privada do servidor (configura-se em Definições → Rede privada): a Vigil só fala com o servidor por ela.
+function vigilNetworkCard(n) {
+  const ts = n.tailscale || {}, label = (n.providers || []).find(x => x.id === n.provider)?.label || n.provider;
+  return `<section class="panel pad stack"><div class="row wrap"><img class="vigil-mark sm" src="/assets/brand/vigil-mark.svg" alt="" width="28" height="28"><div class="grow2"><h2>Rede privada ${n.url ? badge('ok', 'Pronta') : badge('warn', 'Por configurar')}</h2>`
+    + `<p class="muted">A Vigil só fala com este servidor pela rede privada (${esc(label)}${n.provider === 'tailscale' && ts.running ? ` · ${esc(ts.dns || ts.ip || '')}` : ''}). O telemóvel e o computador também têm de estar nela, por exemplo com a aplicação Tailscale ligada na mesma conta.</p></div>`
+    + `<a class="button sm" href="#settings/rede">${icon('lock')}${n.url ? 'Ver a rede privada' : 'Ligar a rede privada'}</a></div>`
+    + (n.url ? `<p class="muted"><small>A aplicação liga-se a <span class="mono">${esc(n.url)}</span>.</small></p>` : '') + `</section>`;
 }
-
 SettingsTabs.vigil = async function () {
   const [d, p] = await Promise.all([api('/vigil/devices', { force: true }), api('/vigil/pair/pending', { force: true })]);
-  VIGIL_REACH = d.reach || null;
+  VIGIL_REACH = d.network || null;
   const byId = Object.fromEntries(d.devices.map(x => [x.id, x]));
   // pedidos à espera (por exemplo, quando a janela do código QR foi fechada antes de aprovar)
   const waiting = p.pending.length ? `<section class="panel pad stack"><h2>À espera de aprovação ${badge('warn', String(p.pending.length))}</h2>${p.pending.map(r => `<div class="row wrap"><div class="grow2"><strong>${esc(r.name)}</strong> · ${esc(VIGIL_PLATFORM[r.platform] || r.platform)} · ${badge(...(VIGIL_ROLE[r.role] || ['mute', r.role]))}<br><small class="muted">Confirma que o telemóvel mostra <strong class="mono">${esc(r.sas.slice(0, 3))} ${esc(r.sas.slice(3))}</strong> · pedido de ${esc(r.ip || '')} · expira ${esc(fmt.ago(r.expires))}</small></div>`
     + `<div class="row">${H.btn('Recusar', 'vigil-decide', 'close', 'sm', `data-id="${esc(r.id)}" data-approve="0"`)}${H.btn('Aprovar', 'vigil-decide', 'check', 'primary sm', `data-id="${esc(r.id)}" data-approve="1"`)}</div></div>`).join('')}</section>` : '';
-  const intro = `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Emparelhar a aplicação Vigil</h2>`
+  const intro = `<section class="panel pad stack"><div class="row wrap"><img class="vigil-mark" src="/assets/brand/vigil-mark.svg" alt="XDC Vigil" width="56" height="56"><div class="grow2"><h2>Emparelhar a aplicação Vigil</h2>`
     + `<p class="muted">A Vigil mostra o estado deste servidor no telemóvel e junto ao notch do computador, abre o painel com um toque e, para administradores, abre um túnel temporário. O servidor junta-se à Vigil pelo <strong>telemóvel</strong>, a ler o código QR que aparece aqui, ou num <strong>computador sem telemóvel</strong>, a colar um código. Depois confirmas neste ecrã o código de 6 dígitos que a aplicação mostra. Com a conta Vigil, o computador recebe também os servidores do telemóvel.</p></div>`
     + `<div class="row">${H.btn('Instalar a aplicação', 'vigil-install', 'download')}${d.two_factor ? H.btn('Emparelhar', 'vigil-pair', 'key', 'primary') : H.btn('Ativar dois passos', '2fa-setup', 'shield-check', 'primary')}</div></div>`
     + (d.two_factor ? '' : H.notice('Para emparelhar um telemóvel, a tua conta tem de ter a verificação em dois passos ativa. Um telemóvel emparelhado abre o painel: não pode bastar a palavra-passe.', 'warning'))
@@ -53,8 +46,9 @@ SettingsTabs.vigil = async function () {
     { key: 'last_seen', label: 'Último contacto', render: x => x.last_seen ? `${fmt.ago(x.last_seen)}<small class="mono">${esc(x.last_ip || '')}</small>` : '<span class="muted">nunca</span>' },
     { label: '', sort: false, align: 'right', render: x => `<button class="icon-button danger" data-action="vigil-revoke" data-id="${esc(x.id)}" data-name="${esc(x.name)}" aria-label="Revogar ${esc(x.name)}">${icon('trash')}</button>` },
   ] }) : `<div class="panel-body">${H.empty('Nenhum dispositivo', 'Emparelha um telemóvel para começar.', 'key')}</div>`;
-  return intro + (d.reach ? vigilReachCard(d.reach) : '') + waiting + tunnel + machine + `<section class="panel"><div class="panel-head"><div><h2>Dispositivos ligados</h2><p>Revogar um telemóvel revoga também os computadores que ele autorizou. Cada ação da Vigil fica na Auditoria.</p></div></div>${table}</section>`
+  return intro + (d.network ? vigilNetworkCard(d.network) : '') + waiting + tunnel + machine + `<section class="panel"><div class="panel-head"><div><h2>Dispositivos ligados</h2><p>Revogar um telemóvel revoga também os computadores que ele autorizou. Cada ação da Vigil fica na Auditoria.</p></div></div>${table}</section>`
     + `<section class="panel pad stack"><h2>Como fica protegido</h2><div class="kv-list">`
+    + `<div><span>Rede privada</span><strong>A aplicação só fala com este servidor pela rede privada (Tailscale ou a VPN escolhida). Da internet, nenhum pedido da aplicação entra, mesmo assinado.</strong></div>`
     + `<div><span>Código QR</span><strong>Uso único, válido 2 minutos. Só aparece a um administrador com verificação em dois passos ativa, depois de confirmar a palavra-passe e o código, e nunca numa sessão aberta pela própria Vigil.</strong></div>`
     + `<div><span>Chaves</span><strong>Cada dispositivo tem a sua chave Ed25519 guardada no cofre do próprio aparelho; o painel só guarda a chave pública.</strong></div>`
     + `<div><span>Pedidos</span><strong>Assinados, com hora e um número de uso único: um pedido copiado não pode ser repetido.</strong></div>`
@@ -143,7 +137,8 @@ async function vigilInstallDialog() {
       : 'Arrasta a Vigil para Aplicações. Na primeira vez, abre com clique direito → Abrir (protótipo sem certificado da Apple).';
     return x ? `<div class="row wrap"><div class="grow2"><strong>${name}</strong><br><small class="muted">${hint}</small></div><a class="button sm" href="${esc(x.url)}" rel="noopener">${icon('download')}Descarregar${esc(size(x))}</a></div>` : '';
   }).join('');
-  h.setBody(`${a.version ? `<p class="muted">Versão ${esc(a.version)} · descarregada diretamente do <a href="${esc(a.repository)}" target="_blank" rel="noopener">repositório da Vigil</a>. A aplicação só confia em atualizações assinadas.</p>` : ''}`
+  h.setBody(`<div class="vigil-install-head"><img class="vigil-mark" src="/assets/brand/vigil-mark.svg" alt="" width="48" height="48"><div><strong>XDC Vigil</strong><br><small class="muted">Telemóvel e computador · ligados ao servidor pela rede privada (Tailscale recomendado)</small></div></div>`
+    + `${a.version ? `<p class="muted">Versão ${esc(a.version)} · descarregada diretamente do <a href="${esc(a.repository)}" target="_blank" rel="noopener">repositório da Vigil</a>. A aplicação só confia em atualizações assinadas.</p>` : ''}`
     + `<section class="stack vigil-install"><h3>Telemóvel</h3>${android}<div class="row wrap"><div class="grow2"><strong>iPhone</strong><br><small class="muted">Chega numa segunda fase, pela App Store.</small></div>${badge('mute', 'Brevemente')}</div></section>`
     + (desktop ? `<section class="stack vigil-install"><h3>Computador</h3>${desktop}<small class="muted">O computador recebe os servidores pelo telemóvel depois de emparelhado.</small></section>` : '')
     + (a.error ? H.notice('Não foi possível confirmar a versão no GitHub agora: ' + esc(a.error), 'warning') : ''));
@@ -162,7 +157,7 @@ Object.assign(ACTIONS, {
   'vigil-pair-form': async el => {
     const desktop = el?.dataset?.target === 'desktop', what = desktop ? 'computador' : 'telemóvel';
     if (VIGIL_REACH && !VIGIL_REACH.url) {
-      UI.dialog({ title: 'Falta o endereço da aplicação', icon: 'globe', size: 'sm', body: H.notice(`O ${what} não alcança este painel, que só abre pelo túnel SSH. Em <strong>Definições → Aplicação Vigil → Como a aplicação chega a este painel</strong>, cria primeiro o endereço da aplicação.`, 'warning') });
+      UI.dialog({ title: 'Falta a rede privada', icon: 'lock', size: 'sm', body: H.notice(`A Vigil só fala com este servidor por uma rede privada. Em <strong>Definições → Rede privada</strong>, liga o Tailscale (recomendado) ou escolhe a tua rede. O ${what} também tem de estar nessa rede.`, 'warning') });
       return;
     }
     // O código de 6 dígitos fica no fim: ao escrevê-lo o formulário envia-se sozinho, com tudo o resto já escolhido.
@@ -188,17 +183,15 @@ Object.assign(ACTIONS, {
   },
   'vigil-revoke': el => operation({ title: 'Revogar ' + el.dataset.name, danger: true, icon: 'trash', confirmLabel: 'Revogar', message: `<strong>${esc(el.dataset.name)}</strong> deixa de ter acesso a este painel. Os computadores que ele autorizou também perdem o acesso.`, request: () => api('/vigil/devices/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' }), success: 'Dispositivo revogado.' }),
   'vigil-tunnel-close': () => operation({ title: 'Fechar túnel', icon: 'lock', confirmLabel: 'Fechar', message: 'O endereço temporário deixa de funcionar de imediato.', request: () => api('/vigil/tunnel', { method: 'DELETE' }), success: 'Túnel fechado.' }),
-  'vigil-address-create': async el => {
-    const zone = $('[data-vigil-zone]')?.value; if (!zone) return;
-    el.disabled = true;
-    try { const r = await post('/vigil/address', { zone }); UI.toast(`Endereço da aplicação criado: ${r.url}`, { type: 'success' }); }
-    catch (e) { UI.toast(e.message, { type: 'error' }); }
-    finally { el.disabled = false; App.rerender(); }
-  },
-  'vigil-address-remove': () => operation({ title: 'Retirar o endereço da aplicação', danger: true, icon: 'trash', confirmLabel: 'Retirar', message: 'Os dispositivos emparelhados por este endereço deixam de chegar ao painel até criares um endereço novo e os emparelhares outra vez.', request: () => api('/vigil/address', { method: 'DELETE' }), success: 'Endereço retirado.' }),
+
+
 });
 
 // Tipo de máquina mostrado na Vigil: grava logo ao escolher («» volta à deteção automática).
+App.rerender(); }
+  catch (err) { UI.toast(err.message, { type: 'error' }); }
+});
+
 document.addEventListener('change', async e => {
   const sel = e.target.closest?.('[data-vigil-hw]'); if (!sel) return;
   sel.disabled = true;

@@ -22,6 +22,8 @@ O token é guardado **cifrado** no servidor, só serve para as atualizações do
 | Fixar um commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
 | Sem otimizações do sistema | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Outra porta | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (só na primeira instalação; depois edita `/etc/xdc-panel/panel.env`) |
+| Ligar o servidor ao Tailscale durante a instalação | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE_AUTHKEY=tskey-auth-… bash` |
+| Instalar sem Tailscale | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE=0 bash` |
 | Ver a chave de instalação (antes de criares o administrador) | `sudo cat /var/lib/xdc-panel/setup-token` |
 | Estado do painel | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
 | Remover o painel (mantém dados e sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
@@ -106,7 +108,7 @@ Não dês mais nada ao token: evita Registrar **Administrador** e Zona **Editar*
 | **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), **Cloudflare Tunnel** para servidores sem IP público, links públicos temporários, subdomínios num passo, Let's Encrypt e wildcard. Mostra e encaminha os domínios dos proxies já instalados (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban e uma **configuração recomendada** que analisa o servidor. |
 | **Consola** | Terminal real e navegador de ficheiros estilo SFTP. |
-| **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria, a **Aplicação Vigil** (instalação e emparelhamento) e o **idioma da interface** (Português de Portugal e do Brasil, English, Español, Français, Deutsch). |
+| **Definições** | Utilizadores e 2FA, alertas por email e Telegram, GitHub, atualizações do painel, auditoria, a **rede privada**, a **Aplicação Vigil** (instalação e emparelhamento) e o **idioma da interface** (Português de Portugal e do Brasil, English, Español, Français, Deutsch). |
 
 ### Interface
 
@@ -149,7 +151,7 @@ Um terminal completo no navegador (cores, `vim`, `htop`, histórico), com **copi
 
 ### Segurança do acesso ao painel
 
-Em **Definições → Segurança** escolhes como se chega ao painel: **Só por túnel SSH** (segurança máxima, a porta 8095 não responde na rede) ou **Acesso direto**. A entrada é sempre pedida, as sessões aparecem listadas e podem ser terminadas, e a verificação em dois passos está disponível para todos os utilizadores.
+Em **Definições → Segurança** escolhes como se chega ao painel: **Só por túnel SSH** (segurança máxima, a porta 8095 não responde na rede) ou **Acesso direto**. Uma rede privada configurada em **Definições → Rede privada** também abre o painel por essa rede, a não ser que desligues essa opção lá. A entrada é sempre pedida, as sessões aparecem listadas e podem ser terminadas, e a verificação em dois passos está disponível para todos os utilizadores.
 
 ![Versão anterior: Definições, Segurança e sessões, com as opções só por túnel SSH e acesso direto](../screenshots/09-acesso-painel.jpg)
 
@@ -183,15 +185,30 @@ Escolhes o que entra (bases de dados, volumes, sites, dados do painel e pastas),
 
 O cartão de cada destino mostra o espaço: o tamanho das cópias deste servidor, quanto da conta está ocupado no total e quanto está livre. É lido com `rclone about` e `rclone size`, guardado durante uma hora e medido outra vez depois de cada cópia bem-sucedida, e o cartão avisa quando a conta passa dos 90% de ocupação. Uma nuvem lenta não faz falhar uma cópia: a primeira verificação do destino volta a tentar, e o restic espera até 5 minutos pelo rclone (o Google Drive pode demorar isso a listar uma pasta grande).
 
+## Rede privada
+
+Em **Definições → Rede privada** (grupo *Acesso e segurança*) ligas o servidor a uma rede privada entre os teus dispositivos: Tailscale (recomendado), NetBird, ZeroTier, a rede local, ou outra VPN (WireGuard, Headscale e assim por diante) com as suas gamas de endereços. Nada fica aberto à internet.
+
+**Tailscale em quatro passos.**
+
+1. Se quiseres, escreve um nome para este servidor na tailnet e carrega em **Iniciar sessão no Tailscale**. Faz o mesmo que `tailscale up` num terminal: o painel instala o Tailscale com o script oficial se faltar e mostra o link de início de sessão `login.tailscale.com/a/…` com um código QR.
+2. Abre o link em qualquer dispositivo e inicia sessão com a tua conta Tailscale (Google, Microsoft, GitHub ou email). A página atualiza-se sozinha quando o servidor entra na tailnet.
+3. Para HTTPS, liga **MagicDNS** e **HTTPS Certificates** na página **DNS** da consola de administração do Tailscale e depois liga **HTTPS na tailnet** (Tailscale Serve). **Abrir o painel** passa a mostrar `https://<host>.<tailnet>.ts.net`, acessível só dentro da tailnet.
+4. Instala o Tailscale no telemóvel e no computador e entra na mesma tailnet.
+
+Sem browser, usa antes uma chave de autenticação: cria-a em `login.tailscale.com` → **Settings → Keys** e cola-a em *Usar uma chave de autenticação (sem browser)*; a chave passa por um ficheiro que só o painel consegue ler, nunca pela linha de comandos. O instalador propõe o mesmo (`XDC_TAILSCALE_AUTHKEY`; `XDC_TAILSCALE=0` salta este passo), e um servidor instalado sem isso pode juntar-se mais tarde a partir desta página.
+
+**O que passa pela rede privada.** O painel: depois de configurada uma rede, abre por ela, com login e verificação em dois passos; desliga essa opção para ficar só por túnel SSH. A app Vigil: só funciona por esta rede (vê [Aplicação Vigil](#aplicação-vigil)).
+
 ## Aplicação Vigil
 
 Em **Definições → Aplicação Vigil** emparelhas este servidor com o [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), a app companheira para o computador e o telemóvel (um protótipo, em desenvolvimento). Só os administradores podem emparelhar dispositivos, e só com a verificação em dois passos ligada na sua conta.
 
 1. **Instalar a app.** O emparelhamento começa por perguntar se o telemóvel já tem o Vigil. Se não tiver, a janela de instalação mostra um código QR que descarrega o APK de Android diretamente da versão mais recente do Vigil no GitHub (o ficheiro nunca passa pelo painel), e botões de transferência para Windows (`Vigil-Setup-x64.exe`) e macOS (`Vigil-macOS.dmg`). São protótipos sem assinatura: no Windows escolhe *Mais informações → Executar mesmo assim*; no macOS arrasta o Vigil para Aplicações e abre-o da primeira vez com o botão direito → *Abrir*. O iPhone chega numa fase posterior. Se ainda não houver nenhuma versão publicada, o painel di-lo em vez de mostrar links que não funcionam.
-2. **Emparelhar um telemóvel.** Escreve a tua palavra-passe e o código de 6 dígitos da verificação em dois passos, escolhe o acesso do dispositivo (operador, ou administrador, que também pode abrir túneis temporários e autorizar computadores) e lê o código QR com o Vigil. Não escreves nenhum endereço: o painel escolhe um que o dispositivo consiga alcançar (vê abaixo). O código é de uso único e vale 120 segundos. Os dois ecrãs mostram depois o mesmo código de 6 dígitos, e aprovas no painel. Só o administrador que gerou o código o pode aprovar, e uma sessão aberta pelo Vigil não pode emparelhar mais dispositivos.
+2. **Emparelhar um telemóvel.** Escreve a tua palavra-passe e o código de 6 dígitos da verificação em dois passos, escolhe o acesso do dispositivo (operador, ou administrador, que também pode abrir túneis temporários e autorizar computadores) e lê o código QR com o Vigil. Não escreves nenhum endereço: o código leva o endereço deste servidor na rede privada (vê abaixo). O código é de uso único e vale 120 segundos. Os dois ecrãs mostram depois o mesmo código de 6 dígitos, e aprovas no painel. Só o administrador que gerou o código o pode aprovar, e uma sessão aberta pelo Vigil não pode emparelhar mais dispositivos.
 3. **Emparelhar um computador sem telemóvel.** Escolhe a opção do computador: depois das mesmas verificações, o painel mostra o código de emparelhamento em texto para copiar e colar na app Vigil do computador, válido durante 5 minutos, seguido da mesma aprovação de 6 dígitos.
 
-**Como a aplicação chega a este painel.** O endereço que vai no código é, por esta ordem: o endereço HTTPS público em `XDC_ORIGIN`, o endereço da aplicação, ou o endereço por onde abriste o painel, se for HTTPS e não for local. Um painel que só abre por túnel SSH não tem nenhum deles, por isso o cartão *Como a aplicação chega a este painel* oferece **Criar endereço**: cria `vigil-<server>.<domain>` num domínio já servido pelo Cloudflare Tunnel. Esse endereço só leva as rotas assinadas da aplicação (emparelhamento e API dos dispositivos); a página de entrada e o resto do painel respondem 404 nele, mesmo no modo só por túnel SSH. Um dispositivo emparelhado por ele só abre o painel no navegador depois de abrir um túnel temporário.
+**Rede privada.** O Vigil só chega a este painel pela [rede privada](#rede-privada) do servidor, e o telemóvel e o computador também têm de estar nela. O endereço que vai no código é o endereço deste servidor nessa rede (com Tailscale, `https://<host>.<tailnet>.ts.net` quando o HTTPS está ligado, senão `http://<100.x>:8095`), e o emparelhamento é recusado até a rede estar pronta. Os pedidos do Vigil vindos de qualquer outro sítio, incluindo a internet pública, são recusados mesmo assinados. A página da Aplicação Vigil mostra o estado da rede e tem um link para o separador *Rede privada*.
 
 Os dispositivos emparelhados aparecem na mesma página e podem ser revogados de imediato; revogar um telemóvel revoga também os computadores que ele autorizou. **Tipo de máquina** define a imagem que o Vigil mostra para este servidor (Mac mini, iMac, portátil, mini PC, Raspberry Pi, NAS, VPS, nuvem e mais): o painel deteta-o a partir do que o sistema já expõe, nada sai da máquina, e podes corrigi-lo. Cada ação do Vigil fica na auditoria. O protocolo completo está em [vigil-pairing.md](../vigil-pairing.md) (em inglês).
 
@@ -249,7 +266,7 @@ Ficheiro `/etc/xdc-panel/panel.env` (depois: `sudo systemctl restart xdc-panel`)
 
 ## Segurança
 
-- Por omissão só responde por **túnel SSH**; o acesso direto é opcional e exige a tua palavra-passe.
+- Por omissão só responde por **túnel SSH**; o acesso direto é opcional e exige a tua palavra-passe, e uma rede privada (Tailscale e outras) também o pode abrir.
 - Cookie HttpOnly, CSRF, tentativas limitadas, 2FA e funções (admin, operador, só leitura). Consola, ficheiros do servidor e reinício só para administradores.
 - Comandos sempre com lista de argumentos (nunca shell) e operações por uma fila auditada. Em *Definições → Auditoria* exportas o registo completo (CSV) para guardar fora do servidor.
 - Lista de alterações por versão em [CHANGELOG.md](CHANGELOG.md).

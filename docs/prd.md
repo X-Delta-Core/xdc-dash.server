@@ -73,7 +73,7 @@ Roles in the panel: **administrator** (everything, including the console and acc
 | **Network and firewall** | UFW and firewalld, exposed ports with a protection score and recommended actions, Fail2ban and blocked addresses, a TURN server for video calls |
 | **Console** | A real terminal and an SFTP-style file browser in the browser; administrators only, password required, audited, closes after 20 minutes without keystrokes |
 | **Backups** | restic and rclone to a local disk, another server or the cloud; several tasks and destinations; encrypted, incremental; recovery key; monthly automatic restore test; space used and free on each destination |
-| **Accounts and panel** | Roles, TOTP 2FA (optionally required), sessions, audit export, six interface languages, branding, self-updates with rollback, guided tour |
+| **Accounts and panel** | Roles, TOTP 2FA (optionally required), sessions, a private network for the server (Tailscale and others), audit export, six interface languages, branding, self-updates with rollback, guided tour |
 
 <a name="non-functional-requirements"></a>
 <img src="assets/v1/prd-en-05.svg" width="100%" alt="05 — Non-functional requirements"/>
@@ -134,7 +134,7 @@ Left for 1.0, in order: restoring a database from the automatic backup, a visibl
 | V8 | Failures are audited and rate-limited per address |
 | V9 | Before pairing, the panel offers the app itself: a QR code for the Android APK and the Windows and macOS downloads, straight from the latest Vigil release on GitHub; iPhone comes in a later phase |
 | V10 | Keel tells Vigil what kind of machine the server is, detected locally and correctable by the administrator |
-| V11 | The administrator never types an address: Keel puts one the device can reach in the code. A panel reachable only through an SSH tunnel gets an app address on its Cloudflare Tunnel that carries only the app's signed routes; the sign-in and the rest of the panel stay closed there |
+| V11 | Vigil talks to Keel only over the server's private network (*Settings → Private network*: Tailscale recommended, NetBird, ZeroTier, the local network or another VPN) that the devices join too: the code always carries a private address, and device routes refuse requests from outside that network, even when signed |
 
 How the protocol runs is drawn in [Architecture → Pairing with Vigil](architecture.md#pairing-with-vigil).
 

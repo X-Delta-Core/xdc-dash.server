@@ -28,14 +28,17 @@ Usa solo servidores de prueba. No accedas a datos que no sean tuyos, no perjudiq
 
 ## Alcance
 
-Dentro del alcance: el panel y su interfaz (`server/`, `web/`), el instalador y desinstalador (`scripts/install.sh`), la actualización y la reversión del panel, la pantalla de estado (`xdc-screen`), el emparejamiento de Vigil y las peticiones firmadas de los dispositivos tal como están implementados en `server/vigil.py`, y cualquier cosa que permita a alguien:
+Dentro del alcance: el panel y su interfaz (`server/`, `web/`), el instalador y desinstalador (`scripts/install.sh`), la actualización y la reversión del panel, la pantalla de estado (`xdc-screen`), el emparejamiento de Vigil y las peticiones firmadas de los dispositivos tal como están implementados en `server/vigil.py`, la red privada del servidor en `server/privatenet.py`, y cualquier cosa que permita a alguien:
 
 - iniciar sesión, mantener una sesión o actuar sin las comprobaciones que aplica el panel: la cookie `xdc_session` (HttpOnly, SameSite=Strict, guardada solo como hash SHA-256), la cabecera `x-csrf-token` y la comprobación de Origin en cada cambio, el límite de 10 intentos por dirección en 15 minutos, los roles (administrador, operador, solo lectura) y la verificación en dos pasos (TOTP, con códigos de recuperación de un solo uso guardados solo como hashes);
-- llegar al panel desde la red mientras está configurado solo para túnel SSH;
+- llegar al panel desde la red mientras está configurado solo para túnel SSH, o a través de la red privada después de haberlo desactivado;
+- llegar a una ruta de dispositivos de Vigil desde fuera de la red privada del servidor, o conseguir que el panel ponga una dirección pública en un código de emparejamiento;
 - ejecutar un comando a través de una shell, o escapar del usuario de sistema aislado de un sitio o una API;
 - leer secretos que el panel guarda cifrados en reposo (tokens, contraseñas SMTP, secretos 2FA, sellados con una clave en `secret.key` fuera de la base de datos) o valores de `.env` que nunca vuelven al navegador;
 - conseguir que el panel instale código distinto del commit exacto que se confirmó, o saltarse las comprobaciones que se hacen antes de que una actualización sustituya nada;
 - añadir un dispositivo de Vigil, hacerse pasar por uno o mantenerlo emparejado sin la contraseña del administrador, la 2FA y el código de 6 dígitos coincidente descritos en la [arquitectura](architecture.md#emparejamiento-con-vigil).
+
+**Vigil y la red privada.** Las rutas de Vigil nunca se exponen a internet pública. La app solo habla con el panel a través de la red privada del servidor (Tailscale recomendada, NetBird, ZeroTier, la red local u otra VPN), la dirección de un código de emparejamiento es siempre privada, y las rutas de dispositivos responden 403 a cualquier dirección fuera de los rangos de esa red, incluso con una firma válida. Por eso una clave de dispositivo robada no basta por sí sola: el atacante también tiene que estar en la red privada.
 
 Fuera del alcance: problemas que ya requieren root en el servidor, ataques a GitHub, Cloudflare u otros servicios con los que habla el panel, e informes de escáneres automáticos sin un caso que funcione.
 

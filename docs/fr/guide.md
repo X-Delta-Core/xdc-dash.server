@@ -22,6 +22,8 @@ Le jeton est stocké **chiffré** sur le serveur, ne sert qu'aux mises à jour d
 | Fixer un commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
 | Ignorer les optimisations système | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Un autre port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (première installation uniquement ; ensuite, modifiez `/etc/xdc-panel/panel.env`) |
+| Connecter le serveur à Tailscale pendant l'installation | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE_AUTHKEY=tskey-auth-… bash` |
+| Installer sans Tailscale | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE=0 bash` |
 | Afficher la clé d'installation (avant de créer l'administrateur) | `sudo cat /var/lib/xdc-panel/setup-token` |
 | État du panneau | `systemctl status xdc-panel` · journaux : `journalctl -u xdc-panel -n 100` |
 | Supprimer le panneau (garde les données et les sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
@@ -106,7 +108,7 @@ Ne donnez rien d'autre au jeton : évitez Registrar **Admin** et Zone **Edit**, 
 | **Domaines et SSL** | Domaine principal (Cloudflare ou wildcard), **Cloudflare Tunnel** pour les serveurs sans IP publique, liens publics temporaires, sous-domaines en une étape, Let's Encrypt et wildcard. Montre et route les domaines des proxys déjà installés (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Réseau et pare-feu** | UFW et firewalld, ports exposés, Fail2ban et une **configuration recommandée** qui analyse le serveur. |
 | **Console** | Un vrai terminal et un navigateur de fichiers façon SFTP. |
-| **Réglages** | Utilisateurs et 2FA, alertes par e-mail et Telegram, GitHub, mises à jour du panneau, journal d'audit, l'**app Vigil** (installation et appairage), et la **langue de l'interface** (portugais du Portugal et du Brésil, anglais, espagnol, français, allemand). |
+| **Réglages** | Utilisateurs et 2FA, alertes par e-mail et Telegram, GitHub, mises à jour du panneau, journal d'audit, le **réseau privé**, l'**app Vigil** (installation et appairage), et la **langue de l'interface** (portugais du Portugal et du Brésil, anglais, espagnol, français, allemand). |
 
 ### Interface
 
@@ -149,7 +151,7 @@ Un terminal complet dans le navigateur (couleurs, `vim`, `htop`, historique) ave
 
 ### Sécurité de l'accès au panneau
 
-Dans **Réglages → Sécurité**, vous choisissez comment le panneau est joint : **Tunnel SSH uniquement** (sécurité maximale, le port 8095 ne répond pas sur le réseau) ou **Accès direct**. La connexion est toujours obligatoire, les sessions sont listées et peuvent être fermées, et la double authentification est disponible pour chaque utilisateur.
+Dans **Réglages → Sécurité**, vous choisissez comment le panneau est joint : **Tunnel SSH uniquement** (sécurité maximale, le port 8095 ne répond pas sur le réseau) ou **Accès direct**. Un réseau privé configuré dans **Réglages → Réseau privé** ouvre aussi le panneau par ce réseau, sauf si vous le désactivez à cet endroit. La connexion est toujours obligatoire, les sessions sont listées et peuvent être fermées, et la double authentification est disponible pour chaque utilisateur.
 
 ![Version précédente : Réglages, Sécurité et sessions, avec les options Tunnel SSH uniquement et Accès direct](../screenshots/09-acesso-painel.jpg)
 
@@ -183,15 +185,30 @@ Choisissez ce qui est inclus (bases de données, volumes, sites, données du pan
 
 Chaque carte de destination affiche son espace : la taille des copies de ce serveur, l'espace utilisé au total sur le compte et l'espace libre. Il est lu avec `rclone about` et `rclone size`, conservé une heure et mesuré à nouveau après chaque copie réussie, et la carte prévient quand le compte est plein à plus de 90 %. Un cloud lent ne fait pas échouer une copie : la première vérification de la destination réessaie, et restic attend rclone jusqu'à 5 minutes (Google Drive peut mettre ce temps à lister un gros dossier).
 
+## Réseau privé
+
+Dans **Réglages → Réseau privé** (groupe *Accès et sécurité*), vous connectez le serveur à un réseau privé entre vos appareils : Tailscale (recommandé), NetBird, ZeroTier, le réseau local, ou un autre VPN (WireGuard, Headscale, etc.) avec ses plages d'adresses. Rien n'est ouvert sur internet.
+
+**Tailscale en quatre étapes.**
+
+1. Saisissez si vous le souhaitez un nom pour ce serveur dans le tailnet, puis appuyez sur **Se connecter à Tailscale**. Cela fait ce que fait `tailscale up` dans un terminal : le panneau installe Tailscale avec le script officiel s'il manque et affiche le lien de connexion `login.tailscale.com/a/…` avec un QR code.
+2. Ouvrez le lien sur n'importe quel appareil et connectez-vous avec votre compte Tailscale (Google, Microsoft, GitHub ou e-mail). La page se rafraîchit d'elle-même dès que le serveur est sur le tailnet.
+3. Pour le HTTPS, activez **MagicDNS** et **HTTPS Certificates** sur la page **DNS** de la console d'administration de Tailscale, puis activez **HTTPS sur le tailnet** (Tailscale Serve). **Ouvrir le panneau** affiche alors `https://<host>.<tailnet>.ts.net`, joignable uniquement à l'intérieur du tailnet.
+4. Installez Tailscale sur votre téléphone et votre ordinateur et connectez-vous au même tailnet.
+
+Sans navigateur, utilisez plutôt une clé d'authentification : créez-la dans `login.tailscale.com` → **Settings → Keys** et collez-la sous *Utiliser une clé d'authentification* ; la clé passe par un fichier que seul le panneau peut lire, jamais par la ligne de commande. L'installateur propose la même chose (`XDC_TAILSCALE_AUTHKEY` ; `XDC_TAILSCALE=0` la saute), et un serveur installé sans elle peut rejoindre le réseau plus tard depuis cette page.
+
+**Ce qui passe par le réseau privé.** Le panneau : une fois un réseau configuré, il s'ouvre par celui-ci, avec la connexion et la vérification en deux étapes ; désactivez-le pour garder le tunnel SSH uniquement. L'app Vigil : elle ne fonctionne que par ce réseau (voir [App Vigil](#app-vigil)).
+
 ## App Vigil
 
 Dans **Réglages → App Vigil**, vous appairez ce serveur avec [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), l'app compagnon pour l'ordinateur et le téléphone (un prototype, en développement). Seuls les administrateurs peuvent appairer des appareils, et seulement avec la vérification en deux étapes activée sur leur compte.
 
 1. **Installer l'app.** L'appairage commence par demander si le téléphone a déjà Vigil. Sinon, la fenêtre d'installation affiche un QR code qui télécharge l'APK Android directement depuis la dernière version de Vigil publiée sur GitHub (le fichier ne passe jamais par le panneau), et des boutons de téléchargement pour Windows (`Vigil-Setup-x64.exe`) et macOS (`Vigil-macOS.dmg`). Ce sont des prototypes non signés : sous Windows, choisissez *Informations complémentaires → Exécuter quand même* ; sous macOS, faites glisser Vigil dans Applications et ouvrez-le la première fois avec clic droit → *Ouvrir*. L'iPhone viendra dans une phase ultérieure. Si aucune version n'est encore publiée, le panneau le dit au lieu d'afficher des liens cassés.
-2. **Appairer un téléphone.** Saisissez votre mot de passe et le code à 6 chiffres de la vérification en deux étapes, choisissez l'accès de l'appareil (opérateur, ou administrateur, qui peut aussi ouvrir des tunnels temporaires et autoriser des ordinateurs), puis scannez le QR code avec Vigil. Vous ne saisissez aucune adresse : le panneau en choisit une que l'appareil peut joindre (voir ci-dessous). Le code est à usage unique et valable 120 secondes. Les deux écrans affichent ensuite le même code à 6 chiffres, et vous l'approuvez dans le panneau. Seul l'administrateur qui a créé le code peut l'approuver, et une session ouverte depuis Vigil ne peut pas appairer d'autres appareils.
+2. **Appairer un téléphone.** Saisissez votre mot de passe et le code à 6 chiffres de la vérification en deux étapes, choisissez l'accès de l'appareil (opérateur, ou administrateur, qui peut aussi ouvrir des tunnels temporaires et autoriser des ordinateurs), puis scannez le QR code avec Vigil. Vous ne saisissez aucune adresse : le code transporte l'adresse de ce serveur sur le réseau privé (voir ci-dessous). Le code est à usage unique et valable 120 secondes. Les deux écrans affichent ensuite le même code à 6 chiffres, et vous l'approuvez dans le panneau. Seul l'administrateur qui a créé le code peut l'approuver, et une session ouverte depuis Vigil ne peut pas appairer d'autres appareils.
 3. **Appairer un ordinateur sans téléphone.** Choisissez l'option ordinateur : après les mêmes vérifications, le panneau affiche le code d'appairage sous forme de texte à copier et coller dans l'app de bureau Vigil, valable 5 minutes, suivi de la même approbation à 6 chiffres.
 
-**Comment l'app atteint ce panneau.** L'adresse placée dans le code est, dans cet ordre : l'adresse HTTPS publique de `XDC_ORIGIN`, l'adresse de l'app, ou l'adresse sur laquelle vous avez ouvert le panneau si elle est en HTTPS et non locale. Un panneau joignable uniquement par un tunnel SSH n'a aucune de ces adresses ; la carte *Comment l'app atteint ce panneau* propose alors **Créer l'adresse** : elle crée `vigil-<server>.<domain>` sur un domaine déjà servi par le Cloudflare Tunnel. Cette adresse ne transporte que les routes signées de l'app (l'appairage et l'API des appareils) ; la page de connexion et le reste du panneau y répondent 404, même en mode tunnel SSH uniquement. Un appareil appairé par cette adresse n'ouvre le panneau dans un navigateur qu'après avoir ouvert un tunnel temporaire.
+**Réseau privé.** Vigil n'atteint ce panneau que par le [réseau privé](#réseau-privé) du serveur, et le téléphone et l'ordinateur doivent aussi s'y trouver. L'adresse placée dans le code est l'adresse de ce serveur sur ce réseau (avec Tailscale, `https://<host>.<tailnet>.ts.net` quand le HTTPS est activé, sinon `http://<100.x>:8095`), et l'appairage est refusé tant que le réseau n'est pas prêt. Les requêtes de Vigil venant de n'importe où ailleurs, internet public compris, sont refusées même signées. La page de l'app Vigil affiche l'état du réseau et renvoie à l'onglet *Réseau privé*.
 
 Les appareils appairés sont listés sur la même page et peuvent être révoqués immédiatement ; révoquer un téléphone révoque aussi les ordinateurs qu'il a autorisés. **Type de machine** définit l'image que Vigil affiche pour ce serveur (Mac mini, iMac, portable, mini PC, Raspberry Pi, NAS, VPS, cloud et plus encore) : le panneau le détecte à partir de ce que le système expose déjà, rien ne quitte la machine, et vous pouvez le corriger. Chaque action de Vigil figure dans le journal d'audit. Le protocole complet se trouve dans [vigil-pairing.md](../vigil-pairing.md) (en anglais).
 
@@ -249,7 +266,7 @@ Fichier `/etc/xdc-panel/panel.env` (ensuite : `sudo systemctl restart xdc-panel`
 
 ## Sécurité
 
-- Par défaut, il ne répond que par un **tunnel SSH** ; l'accès direct est facultatif et demande votre mot de passe.
+- Par défaut, il ne répond que par un **tunnel SSH** ; l'accès direct est facultatif et demande votre mot de passe, et un réseau privé (Tailscale et autres) peut aussi l'ouvrir.
 - Cookie HttpOnly, CSRF, tentatives limitées, 2FA et rôles (admin, opérateur, lecture seule). La console, les fichiers du serveur et le redémarrage sont réservés aux administrateurs.
 - Les commandes sont toujours des listes d'arguments (jamais un shell) et les opérations passent par une file d'attente auditée. Dans *Réglages → Journal d'audit*, vous pouvez exporter l'historique complet (CSV) pour le garder hors du serveur.
 - Liste des changements par version dans le [CHANGELOG.md](../../CHANGELOG.md) (en anglais).

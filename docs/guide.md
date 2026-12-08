@@ -22,6 +22,8 @@ The token is stored **encrypted** on the server, is only used for panel updates 
 | Pin a commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
 | Skip system optimisations | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Another port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (first install only; afterwards edit `/etc/xdc-panel/panel.env`) |
+| Connect the server to Tailscale during install | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE_AUTHKEY=tskey-auth-… bash` |
+| Install without Tailscale | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE=0 bash` |
 | Show the setup key (before creating the administrator) | `sudo cat /var/lib/xdc-panel/setup-token` |
 | Panel status | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
 | Remove the panel (keeps data and sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
@@ -106,7 +108,7 @@ Give the token nothing else: avoid Registrar **Admin** and Zone **Edit**, which 
 | **Domains and SSL** | Main domain (Cloudflare or wildcard), **Cloudflare Tunnel** for servers without a public IP, temporary public links, subdomains in one step, Let's Encrypt and wildcard. Shows and routes the domains of proxies already installed (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
 | **Console** | A real terminal and an SFTP-style file browser. |
-| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, the **Vigil app** (install and pairing), and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
+| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, the **private network**, the **Vigil app** (install and pairing), and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
 
 ### Interface
 
@@ -149,7 +151,7 @@ A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and
 
 ### Panel access security
 
-In **Settings → Security** you choose how the panel is reached: **SSH tunnel only** (maximum security, port 8095 does not answer the network) or **Direct access**. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
+In **Settings → Security** you choose how the panel is reached: **SSH tunnel only** (maximum security, port 8095 does not answer the network) or **Direct access**. A private network set up in **Settings → Private network** also opens the panel over that network, unless you switch it off there. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
 
 ![Earlier version: Settings, Security and sessions, with the SSH tunnel only and direct access options](screenshots/09-acesso-painel.jpg)
 
@@ -183,15 +185,30 @@ Choose what goes in (databases, volumes, sites, panel data and folders), the sch
 
 Each destination card shows its space: the size of this server's copies, how much of the account is used in total and how much is free. It is read with `rclone about` and `rclone size`, kept for an hour and measured again after every successful copy, and the card warns when the account is over 90% full. A slow cloud does not fail a copy: the first check of the destination retries, and restic waits up to 5 minutes for rclone (Google Drive can take that long to list a large folder).
 
+## Private network
+
+In **Settings → Private network** (group *Access and security*) you connect the server to a private network between your devices: Tailscale (recommended), NetBird, ZeroTier, the local network, or another VPN (WireGuard, Headscale and so on) with its address ranges. Nothing is opened to the internet.
+
+**Tailscale in four steps.**
+
+1. Optionally type a name for this server in the tailnet, then press **Sign in to Tailscale**. It does what `tailscale up` does in a terminal: the panel installs Tailscale with the official script if it is missing and shows the `login.tailscale.com/a/…` sign-in link with a QR code.
+2. Open the link on any device and sign in with your Tailscale account (Google, Microsoft, GitHub or email). The page refreshes by itself once the server is on the tailnet.
+3. For HTTPS, turn on **MagicDNS** and **HTTPS Certificates** on the **DNS** page of the Tailscale admin console, then switch on **HTTPS in the tailnet** (Tailscale Serve). **Open the panel** then shows `https://<host>.<tailnet>.ts.net`, reachable only inside the tailnet.
+4. Install Tailscale on your phone and computer and sign in to the same tailnet.
+
+Without a browser, use an auth key instead: create it in `login.tailscale.com` → **Settings → Keys** and paste it under *Use an auth key*; the key goes through a file only the panel can read, never on the command line. The installer offers the same (`XDC_TAILSCALE_AUTHKEY`; `XDC_TAILSCALE=0` skips it), and a server installed without it can join later from this page.
+
+**What goes over the private network.** The panel: once a network is set up, it opens over it, with sign-in and two-step verification; switch it off to keep SSH tunnel only. The Vigil app: it works only over this network (see [Vigil app](#vigil-app)).
+
 ## Vigil app
 
 In **Settings → Vigil app** you pair this server with [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), the companion app for the desktop and the phone (a prototype, in development). Only administrators can pair devices, and only with two-step verification turned on for their account.
 
 1. **Install the app.** Pairing starts by asking whether the phone already has Vigil. If not, the install dialog shows a QR code that downloads the Android APK straight from the latest Vigil release on GitHub (the file never goes through the panel), and download buttons for Windows (`Vigil-Setup-x64.exe`) and macOS (`Vigil-macOS.dmg`). These are unsigned prototypes: on Windows choose *More info → Run anyway*; on macOS drag Vigil to Applications and open it the first time with right-click → *Open*. iPhone comes in a later phase. If no release is published yet, the panel says so instead of showing broken links.
-2. **Pair a phone.** Type your password and the 6-digit two-step code, choose the device's access (operator, or administrator, which can also open temporary tunnels and authorise computers), then scan the QR code with Vigil. You do not type an address: the panel picks one the device can reach (see below). The code is single-use and valid for 120 seconds. Both screens then show the same 6-digit code, and you approve it in the panel. Only the administrator who made the code can approve it, and a session opened from Vigil cannot pair more devices.
+2. **Pair a phone.** Type your password and the 6-digit two-step code, choose the device's access (operator, or administrator, which can also open temporary tunnels and authorise computers), then scan the QR code with Vigil. You do not type an address: the code carries this server's private-network address (see below). The code is single-use and valid for 120 seconds. Both screens then show the same 6-digit code, and you approve it in the panel. Only the administrator who made the code can approve it, and a session opened from Vigil cannot pair more devices.
 3. **Pair a computer without a phone.** Choose the computer option: after the same checks the panel shows the pairing code as text to copy and paste into the Vigil desktop app, valid for 5 minutes, followed by the same 6-digit approval.
 
-**How the app reaches this panel.** The address put in the code is, in order: the public HTTPS address in `XDC_ORIGIN`, the app address, or the address you opened the panel on if it is HTTPS and not local. A panel reachable only through an SSH tunnel has none of these, so the card *How the app reaches this panel* offers **Create address**: it creates `vigil-<server>.<domain>` on a domain already served by the Cloudflare Tunnel. That address carries only the app's signed routes (pairing and the device API); the sign-in page and the rest of the panel answer 404 there, even in SSH-tunnel-only mode. A device paired through it opens the panel in a browser only after it opens a temporary tunnel.
+**Private network.** Vigil reaches this panel only over the server's [private network](#private-network), and the phone and the computer must be on it too. The address in the code is this server's address on that network (with Tailscale, `https://<host>.<tailnet>.ts.net` when HTTPS is on, otherwise `http://<100.x>:8095`), and pairing is refused until the network is ready. Vigil requests from anywhere else, the public internet included, are refused even when signed. The Vigil app page shows the network's state and links to the *Private network* tab.
 
 Paired devices are listed on the same page and can be revoked at once; revoking a phone also revokes the computers it authorised. **Machine type** sets the picture Vigil shows for this server (Mac mini, iMac, laptop, mini PC, Raspberry Pi, NAS, VPS, cloud and more): the panel detects it from what the system already exposes, nothing leaves the machine, and you can correct it. Every Vigil action is in the audit log. The full protocol is in [vigil-pairing.md](vigil-pairing.md).
 
@@ -249,7 +266,7 @@ File `/etc/xdc-panel/panel.env` (then: `sudo systemctl restart xdc-panel`):
 
 ## Security
 
-- By default it only answers over an **SSH tunnel**; direct access is optional and requires your password.
+- By default it only answers over an **SSH tunnel**; direct access is optional and requires your password, and a private network (Tailscale and others) can open it too.
 - HttpOnly cookie, CSRF, rate-limited attempts, 2FA and roles (admin, operator, read-only). Console, server files and restart are admin-only.
 - Commands are always argument lists (never a shell) and operations go through an audited queue. In *Settings → Audit log* you can export the full record (CSV) to keep off the server.
 - Per-version list of changes in [CHANGELOG.md](../CHANGELOG.md).

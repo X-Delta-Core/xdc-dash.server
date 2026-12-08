@@ -12,7 +12,7 @@ XDC Keel läuft auf dem Server, den es verwaltet, mit den Rechten, die es brauch
 
 Schick eine E-Mail an **operations@xdeltacore.com** oder eine private Nachricht an den Autor auf GitHub ([@Leonwardo](https://github.com/Leonwardo)), mit:
 
-- was betroffen ist (das Panel in `server/` oder `web/`, der Installer in `scripts/install.sh`, Panel-Updates, die [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server)-Kopplung auf Seite des Panels) und die Version oder der Commit;
+- was betroffen ist (das Panel in `server/` oder `web/`, der Installer in `scripts/install.sh`, Panel-Updates, die Vigil-Kopplung auf Seite des Panels) und die Version oder der Commit;
 - den Schritten zum Nachstellen oder einem Proof of Concept;
 - was ein Angreifer gewinnt und was er vorher braucht (Position im Netzwerk, ein angemeldetes Konto und dessen Rolle, Zugang zum Server…);
 - ob du genannt werden möchtest, und unter welchem Namen.
@@ -28,20 +28,23 @@ Bitte nutze nur Testserver. Greif nicht auf Daten zu, die dir nicht gehören, be
 
 ## Geltungsbereich
 
-Im Geltungsbereich: das Panel und seine Oberfläche (`server/`, `web/`), der Installer und Deinstaller (`scripts/install.sh`), Update und Rollback des Panels, die Statusanzeige (`xdc-screen`), die [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server)-Kopplung und signierte Geräteanfragen, wie sie in `server/vigil.py` umgesetzt sind, und alles, was es jemandem erlauben würde:
+Im Geltungsbereich: das Panel und seine Oberfläche (`server/`, `web/`), der Installer und Deinstaller (`scripts/install.sh`), Update und Rollback des Panels, die Statusanzeige (`xdc-screen`), die Vigil-Kopplung und signierte Geräteanfragen, wie sie in `server/vigil.py` umgesetzt sind, das private Netz des Servers in `server/privatenet.py` und alles, was es jemandem erlauben würde:
 
 - sich anzumelden, eine Sitzung zu halten oder zu handeln, ohne die Prüfungen, die das Panel anwendet: das Cookie `xdc_session` (HttpOnly, SameSite=Strict, nur als SHA-256-Hash gespeichert), der Header `x-csrf-token` und die Origin-Prüfung bei jeder Änderung, das Limit von 10 Versuchen pro Adresse in 15 Minuten, Rollen (Admin, Operator, Nur-Lesen) und Zwei-Faktor-Authentifizierung (TOTP, mit einmaligen Wiederherstellungscodes, die nur als Hashes gespeichert sind);
-- das Panel aus dem Netzwerk zu erreichen, während es auf „nur SSH-Tunnel“ eingestellt ist;
+- das Panel aus dem Netzwerk zu erreichen, während es auf „nur SSH-Tunnel“ eingestellt ist, oder über das private Netz, nachdem dieses abgeschaltet wurde;
+- eine Geräteroute von Vigil von außerhalb des privaten Netzes des Servers zu erreichen oder das Panel dazu zu bringen, eine öffentliche Adresse in einen Kopplungscode zu legen;
 - einen Befehl über eine Shell auszuführen oder aus dem isolierten Systembenutzer einer Website oder API auszubrechen;
 - Geheimnisse zu lesen, die das Panel ruhend verschlüsselt aufbewahrt (Tokens, SMTP-Passwörter, 2FA-Geheimnisse, versiegelt mit einem Schlüssel in `secret.key` außerhalb der Datenbank), oder `.env`-Werte, die nie an den Browser zurückgehen;
 - das Panel dazu zu bringen, anderen Code als den exakt bestätigten Commit zu installieren, oder die Prüfungen zu umgehen, die vor dem Ersetzen durch ein Update stattfinden;
-- ein [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server)-Gerät hinzuzufügen, sich als eines auszugeben oder es gekoppelt zu halten, ohne das Passwort des Administrators, 2FA und den passenden 6-stelligen Code, wie in der [Architektur](architecture.md#kopplung-mit-vigil) beschrieben.
+- ein Vigil-Gerät hinzuzufügen, sich als eines auszugeben oder es gekoppelt zu halten, ohne das Passwort des Administrators, 2FA und den passenden 6-stelligen Code, wie in der [Architektur](architecture.md#kopplung-mit-vigil) beschrieben.
+
+**Vigil und das private Netz.** Die Routen von Vigil sind nie dem öffentlichen Internet ausgesetzt. Die App spricht mit dem Panel nur über das private Netz des Servers (Tailscale empfohlen, NetBird, ZeroTier, das lokale Netz oder ein anderes VPN), die Adresse in einem Kopplungscode ist immer eine private, und die Geräterouten antworten mit 403 auf jede Adresse außerhalb der Adressbereiche dieses Netzes, selbst mit gültiger Signatur. Ein gestohlener Geräteschlüssel reicht daher allein nicht aus: Ein Angreifer muss außerdem im privaten Netz sein.
 
 Nicht im Geltungsbereich: Probleme, die bereits root auf dem Server voraussetzen, Angriffe auf GitHub, Cloudflare oder andere Dienste, mit denen das Panel spricht, und Meldungen automatischer Scanner ohne funktionierendes Beispiel.
 
 Zu den `XDC-SIG`-Zeilen: Sie sind ein Urheberschaftsvermerk, dessen Entfernung die Lizenz verbietet, und werden beim Start von `server/provenance.py` geprüft. Sie sind ein SHA-256 aus Autor und Dateipfad, keine kryptografische Signatur, und sagen daher für sich allein nichts darüber aus, ob Code sicher ist. Ein Panel-Update vertraut dem exakten Commit, den du auf GitHub bestätigt hast, und, wenn du es unter **Einstellungen → Panel-Updates** einschaltest, einer von GitHub verifizierten Commit-Signatur.
 
-Probleme in [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server) selbst gehen an dieselbe Adresse; seine eigene Richtlinie steht in der `SECURITY.md` des [Vigil-Repositorys](https://github.com/X-Delta-Core/xdc-vigil.server).
+Probleme in Vigil selbst gehen an dieselbe Adresse; seine eigene Richtlinie steht in der `SECURITY.md` des [Vigil-Repositorys](https://github.com/X-Delta-Core/xdc-vigil.server).
 
 ## Unterstützte Versionen
 

@@ -73,7 +73,7 @@ Funções no painel: **administrador** (tudo, incluindo o terminal e as configur
 | **Rede e firewall** | UFW e firewalld, portas expostas com nota de proteção e ações recomendadas, Fail2ban e endereços bloqueados, um servidor TURN para chamadas de vídeo |
 | **Terminal** | Um terminal real e um navegador de arquivos no estilo SFTP no navegador; só administradores, exige senha, auditado, fecha após 20 minutos sem digitação |
 | **Backups** | restic e rclone para um disco local, outro servidor ou a nuvem; várias tarefas e destinos; criptografados e incrementais; chave de recuperação; teste automático de restauração mensal; espaço usado e livre em cada destino |
-| **Contas e painel** | Funções, 2FA TOTP (que pode ser obrigatório), sessões, exportação da auditoria, seis idiomas na interface, marca própria, atualizações automáticas com rollback, tour guiado |
+| **Contas e painel** | Funções, 2FA TOTP (que pode ser obrigatório), sessões, uma rede privada para o servidor (Tailscale e outras), exportação da auditoria, seis idiomas na interface, marca própria, atualizações automáticas com rollback, tour guiado |
 
 <a name="requisitos-nao-funcionais"></a>
 <img src="../assets/v1/prd-br-05.svg" width="100%" alt="05 — Requisitos não funcionais"/>
@@ -134,7 +134,7 @@ O **Vigil** é o app companheiro (em desenvolvimento): uma pequena visão de tod
 | V8 | As falhas são auditadas e têm limite de tentativas por endereço |
 | V9 | Antes do pareamento, o painel oferece o próprio app: um QR code para o APK de Android e os downloads para Windows e macOS, direto da versão mais recente do Vigil no GitHub; o iPhone vem em uma fase posterior |
 | V10 | O Keel informa ao Vigil que tipo de máquina o servidor é, detectado localmente e corrigível pelo administrador |
-| V11 | O administrador nunca digita um endereço: o Keel coloca no código um que o dispositivo consiga alcançar. Um painel acessível só por um túnel SSH recebe um endereço do app no Cloudflare Tunnel dele, que carrega só as rotas assinadas do app; o login e o resto do painel continuam fechados nele |
+| V11 | O Vigil só se comunica com o Keel pela rede privada do servidor (*Configurações → Rede privada*: Tailscale recomendado, NetBird, ZeroTier, a rede local ou outra VPN) na qual os dispositivos também entram: o código sempre leva um endereço privado, e as rotas dos dispositivos recusam requisições de fora dessa rede, mesmo quando assinadas |
 
 Como o protocolo funciona está desenhado em [Arquitetura → Pareamento com o Vigil](architecture.md#pareamento-com-o-vigil).
 

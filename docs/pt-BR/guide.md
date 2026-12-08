@@ -22,6 +22,8 @@ O token é guardado **criptografado** no servidor, só é usado para as atualiza
 | Fixar um commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
 | Pular as otimizações do sistema | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Outra porta | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (só na primeira instalação; depois, edite `/etc/xdc-panel/panel.env`) |
+| Conectar o servidor ao Tailscale durante a instalação | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE_AUTHKEY=tskey-auth-… bash` |
+| Instalar sem o Tailscale | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE=0 bash` |
 | Ver a chave de instalação (antes de criar o administrador) | `sudo cat /var/lib/xdc-panel/setup-token` |
 | Status do painel | `systemctl status xdc-panel` · logs: `journalctl -u xdc-panel -n 100` |
 | Remover o painel (mantém dados e sites) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
@@ -106,7 +108,7 @@ Não dê mais nada ao token: evite Registrar **Administrador** e Zona **Editar**
 | **Domínios e SSL** | Domínio principal (Cloudflare ou wildcard), **Cloudflare Tunnel** para servidores sem IP público, links públicos temporários, subdomínios em um passo, Let's Encrypt e wildcard. Mostra e encaminha os domínios dos proxies já instalados (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Rede e firewall** | UFW e firewalld, portas expostas, Fail2ban e uma **configuração recomendada** que analisa o servidor. |
 | **Terminal** | Um terminal real e um navegador de arquivos no estilo SFTP. |
-| **Configurações** | Usuários e 2FA, alertas por e-mail e Telegram, GitHub, atualizações do painel, log de auditoria, o **app Vigil** (instalação e pareamento) e o **idioma da interface** (Português de Portugal e do Brasil, English, Español, Français, Deutsch). |
+| **Configurações** | Usuários e 2FA, alertas por e-mail e Telegram, GitHub, atualizações do painel, log de auditoria, a **rede privada**, o **app Vigil** (instalação e pareamento) e o **idioma da interface** (Português de Portugal e do Brasil, English, Español, Français, Deutsch). |
 
 ### Interface
 
@@ -149,7 +151,7 @@ Um terminal completo no navegador (cores, `vim`, `htop`, histórico) com **copia
 
 ### Segurança do acesso ao painel
 
-Em **Configurações → Segurança** você escolhe como o painel é acessado: **Só túnel SSH** (segurança máxima, a porta 8095 não responde na rede) ou **Acesso direto**. O login é sempre exigido, as sessões aparecem em uma lista e podem ser encerradas, e a verificação em duas etapas está disponível para todos os usuários.
+Em **Configurações → Segurança** você escolhe como o painel é acessado: **Só túnel SSH** (segurança máxima, a porta 8095 não responde na rede) ou **Acesso direto**. Uma rede privada configurada em **Configurações → Rede privada** também abre o painel por essa rede, a menos que você desative isso lá. O login é sempre exigido, as sessões aparecem em uma lista e podem ser encerradas, e a verificação em duas etapas está disponível para todos os usuários.
 
 ![Versão anterior: Configurações, Segurança e sessões, com as opções só túnel SSH e acesso direto](../screenshots/09-acesso-painel.jpg)
 
@@ -183,15 +185,30 @@ Escolha o que entra (bancos de dados, volumes, sites, dados do painel e pastas),
 
 Cada cartão de destino mostra o seu espaço: o tamanho das cópias deste servidor, quanto da conta está usado no total e quanto está livre. Ele é lido com `rclone about` e `rclone size`, guardado por uma hora e medido de novo depois de cada cópia bem-sucedida, e o cartão avisa quando a conta passa de 90% de uso. Uma nuvem lenta não faz uma cópia falhar: a primeira verificação do destino tenta de novo, e o restic espera até 5 minutos pelo rclone (o Google Drive pode levar esse tempo para listar uma pasta grande).
 
+## Rede privada
+
+Em **Configurações → Rede privada** (grupo *Acesso e segurança*) você conecta o servidor a uma rede privada entre os seus dispositivos: Tailscale (recomendado), NetBird, ZeroTier, a rede local ou outra VPN (WireGuard, Headscale e assim por diante) com as faixas de endereços dela. Nada é aberto para a internet.
+
+**Tailscale em quatro passos.**
+
+1. Se quiser, digite um nome para este servidor na tailnet e depois clique em **Entrar no Tailscale**. Isso faz o que `tailscale up` faz em um terminal: o painel instala o Tailscale com o script oficial, se estiver faltando, e mostra o link de login `login.tailscale.com/a/…` com um QR code.
+2. Abra o link em qualquer dispositivo e entre com a sua conta do Tailscale (Google, Microsoft, GitHub ou e-mail). A página se atualiza sozinha assim que o servidor estiver na tailnet.
+3. Para o HTTPS, ative **MagicDNS** e **HTTPS Certificates** na página **DNS** do console de administração do Tailscale e depois ative **HTTPS na tailnet** (Tailscale Serve). **Abrir o painel** passa então a mostrar `https://<host>.<tailnet>.ts.net`, acessível apenas dentro da tailnet.
+4. Instale o Tailscale no celular e no computador e entre na mesma tailnet.
+
+Sem navegador, use uma auth key: crie-a em `login.tailscale.com` → **Settings → Keys** e cole-a em *Usar uma chave de autenticação*; a chave passa por um arquivo que só o painel consegue ler, nunca pela linha de comando. O instalador oferece o mesmo (`XDC_TAILSCALE_AUTHKEY`; `XDC_TAILSCALE=0` pula esse passo), e um servidor instalado sem isso pode entrar depois por esta página.
+
+**O que passa pela rede privada.** O painel: depois de configurada uma rede, ele abre por ela, com login e verificação em duas etapas; desative isso para manter só o túnel SSH. O app Vigil: ele só funciona por esta rede (veja [App Vigil](#app-vigil)).
+
 ## App Vigil
 
 Em **Configurações → App Vigil** você pareia este servidor com o [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), o app companheiro para o desktop e o celular (um protótipo, em desenvolvimento). Só administradores podem parear dispositivos, e só com a verificação em duas etapas ativada na própria conta.
 
 1. **Instale o app.** O pareamento começa perguntando se o celular já tem o Vigil. Se não tiver, a janela de instalação mostra um QR code que baixa o APK de Android direto da versão mais recente do Vigil no GitHub (o arquivo nunca passa pelo painel), e botões de download para Windows (`Vigil-Setup-x64.exe`) e macOS (`Vigil-macOS.dmg`). São protótipos sem assinatura: no Windows, escolha *Mais informações → Executar assim mesmo*; no macOS, arraste o Vigil para Aplicativos e abra-o na primeira vez com o botão direito → *Abrir*. O iPhone vem em uma fase posterior. Se ainda não houver nenhuma versão publicada, o painel avisa em vez de mostrar links quebrados.
-2. **Pareie um celular.** Digite a sua senha e o código de 6 dígitos da verificação em duas etapas, escolha o acesso do dispositivo (operador, ou administrador, que também pode abrir túneis temporários e autorizar computadores) e depois leia o QR code com o Vigil. Você não digita nenhum endereço: o painel escolhe um que o dispositivo consiga alcançar (veja abaixo). O código é de uso único e vale por 120 segundos. As duas telas mostram então o mesmo código de 6 dígitos, e você o aprova no painel. Só o administrador que gerou o código pode aprová-lo, e uma sessão aberta a partir do Vigil não pode parear mais dispositivos.
+2. **Pareie um celular.** Digite a sua senha e o código de 6 dígitos da verificação em duas etapas, escolha o acesso do dispositivo (operador, ou administrador, que também pode abrir túneis temporários e autorizar computadores) e depois leia o QR code com o Vigil. Você não digita nenhum endereço: o código leva o endereço deste servidor na rede privada (veja abaixo). O código é de uso único e vale por 120 segundos. As duas telas mostram então o mesmo código de 6 dígitos, e você o aprova no painel. Só o administrador que gerou o código pode aprová-lo, e uma sessão aberta a partir do Vigil não pode parear mais dispositivos.
 3. **Pareie um computador sem celular.** Escolha a opção de computador: depois das mesmas verificações, o painel mostra o código de pareamento como texto para copiar e colar no app Vigil para desktop, válido por 5 minutos, seguido da mesma aprovação de 6 dígitos.
 
-**Como o app chega a este painel.** O endereço colocado no código é, nesta ordem: o endereço HTTPS público em `XDC_ORIGIN`, o endereço do app, ou o endereço em que você abriu o painel, se for HTTPS e não for local. Um painel acessível só por um túnel SSH não tem nenhum deles, então o cartão *Como o app chega a este painel* oferece **Criar endereço**: ele cria `vigil-<server>.<domain>` em um domínio já servido pelo Cloudflare Tunnel. Esse endereço carrega só as rotas assinadas do app (pareamento e API dos dispositivos); a tela de login e o resto do painel respondem 404 nele, mesmo no modo só por túnel SSH. Um dispositivo pareado por ele só abre o painel no navegador depois de abrir um túnel temporário.
+**Rede privada.** O Vigil só chega a este painel pela [rede privada](#rede-privada) do servidor, e o celular e o computador também precisam estar nela. O endereço no código é o endereço deste servidor nessa rede (com o Tailscale, `https://<host>.<tailnet>.ts.net` quando o HTTPS está ativado, senão `http://<100.x>:8095`), e o pareamento é recusado até a rede estar pronta. Requisições do Vigil vindas de qualquer outro lugar, incluindo a internet pública, são recusadas mesmo quando assinadas. A página do app Vigil mostra o estado da rede e tem um link para a aba *Rede privada*.
 
 Os dispositivos pareados aparecem na mesma página e podem ser revogados na hora; revogar um celular também revoga os computadores que ele autorizou. **Tipo de máquina** define a imagem que o Vigil mostra para este servidor (Mac mini, iMac, notebook, mini PC, Raspberry Pi, NAS, VPS, nuvem e outros): o painel o detecta a partir do que o sistema já expõe, nada sai da máquina, e você pode corrigi-lo. Toda ação do Vigil fica no log de auditoria. O protocolo completo está em [vigil-pairing.md](../vigil-pairing.md) (em inglês).
 
@@ -249,7 +266,7 @@ Arquivo `/etc/xdc-panel/panel.env` (depois: `sudo systemctl restart xdc-panel`):
 
 ## Segurança
 
-- Por padrão, só responde por um **túnel SSH**; o acesso direto é opcional e exige a sua senha.
+- Por padrão, só responde por um **túnel SSH**; o acesso direto é opcional e exige a sua senha, e uma rede privada (Tailscale e outras) também pode abri-lo.
 - Cookie HttpOnly, CSRF, tentativas limitadas, 2FA e funções (admin, operador, somente leitura). Terminal, arquivos do servidor e reinicialização são só para administradores.
 - Os comandos são sempre listas de argumentos (nunca um shell) e as operações passam por uma fila auditada. Em *Configurações → Log de auditoria* você pode exportar o registro completo (CSV) para guardar fora do servidor.
 - Lista de mudanças por versão no [CHANGELOG.md](../../CHANGELOG.md) (em inglês).

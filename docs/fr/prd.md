@@ -73,7 +73,7 @@ Rôles dans le panneau : **administrateur** (tout, y compris la console et les r
 | **Réseau et pare-feu** | UFW et firewalld, ports exposés avec un score de protection et des actions recommandées, Fail2ban et adresses bloquées, un serveur TURN pour les appels vidéo |
 | **Console** | Un vrai terminal et un navigateur de fichiers façon SFTP dans le navigateur ; administrateurs uniquement, mot de passe requis, audité, fermeture après 20 minutes sans frappe au clavier |
 | **Sauvegardes** | restic et rclone vers un disque local, un autre serveur ou le cloud ; plusieurs tâches et destinations ; chiffrées, incrémentales ; clé de récupération ; test de restauration automatique mensuel ; espace utilisé et libre sur chaque destination |
-| **Comptes et panneau** | Rôles, 2FA TOTP (exigible), sessions, export de l'audit, six langues d'interface, personnalisation de la marque, mises à jour automatiques avec retour arrière, visite guidée |
+| **Comptes et panneau** | Rôles, 2FA TOTP (exigible), sessions, un réseau privé pour le serveur (Tailscale et autres), export de l'audit, six langues d'interface, personnalisation de la marque, mises à jour automatiques avec retour arrière, visite guidée |
 
 <a name="exigences-non-fonctionnelles"></a>
 <img src="../assets/v1/prd-fr-05.svg" width="100%" alt="05 — Exigences non fonctionnelles"/>
@@ -134,7 +134,7 @@ Reste pour la 1.0, dans l'ordre : restaurer une base de données depuis la sauve
 | V8 | Les échecs sont audités et limités en débit par adresse |
 | V9 | Avant l'appairage, le panneau propose l'app elle-même : un QR code pour l'APK Android et les téléchargements pour Windows et macOS, directement depuis la dernière version de Vigil publiée sur GitHub ; l'iPhone viendra dans une phase ultérieure |
 | V10 | Keel indique à Vigil de quel type de machine il s'agit, détecté localement et corrigeable par l'administrateur |
-| V11 | L'administrateur ne saisit jamais d'adresse : Keel place dans le code une adresse que l'appareil peut joindre. Un panneau joignable uniquement par un tunnel SSH reçoit une adresse pour l'app sur son Cloudflare Tunnel, qui ne transporte que les routes signées de l'app ; la connexion et le reste du panneau y restent fermés |
+| V11 | Vigil ne parle à Keel que par le réseau privé du serveur (*Réglages → Réseau privé* : Tailscale recommandé, NetBird, ZeroTier, le réseau local ou un autre VPN) que les appareils rejoignent aussi : le code transporte toujours une adresse privée, et les routes des appareils refusent les requêtes venant de l'extérieur de ce réseau, même signées |
 
 Le déroulement du protocole est illustré dans [Architecture → Appairage avec Vigil](architecture.md#appairage-avec-vigil).
 

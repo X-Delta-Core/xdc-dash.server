@@ -22,7 +22,7 @@ from server import store, vigil
 
 PASSWORD = 'a-test-password-1234'
 OTP = '123456'
-URL = 'https://panel.example.com'
+URL = 'https://srv.tail1234.ts.net'
 
 
 def raw_public(key):
@@ -79,12 +79,14 @@ class VigilTests(unittest.TestCase):
         for table in ('vigil_offers', 'vigil_requests', 'vigil_devices', 'vigil_nonces', 'vigil_links'):
             store.execute(f'DELETE FROM {table}')
         vigil._attempts.clear()
-        store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%' OR key IN ('vigil:sessions', 'vigil:hardware', 'vigil:address')")
-        vigil._address_cache['at'] = 0
+        store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%' OR key IN ('vigil:sessions', 'vigil:hardware', 'privatenet')")
         # A conta de teste passa a ter segundo passo: o emparelhamento exige-o (código de teste: OTP).
         real_admin = vigil._admin
+        # O cliente de teste não tem IP («testclient»): conta como estando na rede privada (há um teste próprio que a recusa).
+        from server import privatenet
         for p in (patch.object(vigil, '_admin', lambda request: {**real_admin(request), 'totp_enabled': 1}),
-                  patch.object(vigil.accounts, 'verify_second_factor', lambda user, code: code == OTP)):
+                  patch.object(vigil.accounts, 'verify_second_factor', lambda user, code: code == OTP),
+                  patch.object(privatenet, 'peer_allowed', lambda ip: True)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -158,45 +160,63 @@ class VigilTests(unittest.TestCase):
         other = Device(self.client, 'windows')                                                 # e não autoriza outros computadores
         self.assertEqual(mac.signed('POST', '/api/vigil/v1/devices', {'device_key': other.public, 'name': 'PC', 'platform': 'windows'}).status_code, 403)
 
-    def test_app_address_reaches_only_the_signed_vigil_routes(self):
-        from server import app as module, nginx, tunnel
-        written = {}
-        with patch.object(vigil, 'tunnel_zones', lambda: ['example.com']), patch.object(tunnel, 'covers', lambda host: host.endswith('.example.com')), \
-                patch.object(vigil, 'address_slug', lambda: 'srv01'), patch.object(nginx, 'write', lambda name, text: written.update({name: text})):
-            r = self.client.post('/api/vigil/address', headers=self.headers, json={'zone': 'example.com'})
-            self.assertEqual(r.status_code, 200, r.text)
-            self.assertEqual(r.json()['url'], 'https://vigil-srv01.example.com')
-            self.assertEqual(self.client.post('/api/vigil/address', headers=self.headers, json={'zone': 'other.org'}).status_code, 400)
-        conf = written[vigil.ADDRESS_NGINX]
-        self.assertIn('location / { return 404; }', conf)                                       # o Nginx só deixa passar a Vigil
-        self.assertIn('pair/claim|pair/status|v1/', conf)
-        vigil._address_cache['at'] = 0
-        host = {'host': 'vigil-srv01.example.com', 'x-forwarded-for': '203.0.113.9'}
+    def test_vigil_only_answers_from_the_private_network(self):
+        from server import app as module, privatenet
         d = self.pair()
-        with patch.object(module, 'tunnel_only', lambda: True):
-            # por esse nome, a API assinada entra mesmo com o painel «só por túnel SSH»…
-            self.assertEqual(d.signed('GET', '/api/vigil/v1/summary', extra=host).status_code, 200)
-            message_ok = self.client.get('/api/vigil/v1/summary', headers=host)
-            self.assertEqual(message_ok.status_code, 401)                                      # sem assinatura: não autenticado, mas chegou
-            # …e tudo o resto dá 404, com ou sem sessão
-            self.assertEqual(self.client.get('/api/auth/status', headers=host).status_code, 404)
-            self.assertEqual(self.client.post('/api/auth/login', headers=host, json={'username': 'a', 'password': 'b'}).status_code, 404)
-            self.assertEqual(self.client.get('/api/vigil/devices', headers=host).status_code, 404)
-            self.assertEqual(self.client.get('/', headers=host).status_code, 404)
-            # por outro nome, de fora, continua fechado
-            self.assertEqual(self.client.get('/api/vigil/v1/summary', headers={'x-forwarded-for': '203.0.113.9'}).status_code, 403)
-        # sem XDC_ORIGIN, o código QR aponta para o endereço da aplicação
-        with patch.dict('os.environ', {'XDC_ORIGIN': ''}):
-            o = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP}).json()
-        self.assertEqual(o['url'], 'https://vigil-srv01.example.com')
-        reach = self.client.get('/api/vigil/devices').json()['reach']
-        self.assertEqual(reach['address']['host'], 'vigil-srv01.example.com')
-        with patch.object(nginx, 'remove', lambda name: written.pop(name, None)):
-            self.assertEqual(self.client.delete('/api/vigil/address', headers=self.headers).status_code, 200)
-        self.assertNotIn(vigil.ADDRESS_NGINX, written)
-        vigil._address_cache['at'] = 0
-        self.assertFalse(vigil.address_allowed('vigil-srv01.example.com', '/api/vigil/v1/summary'))
+        with patch.object(privatenet, 'peer_allowed', lambda ip: ip.startswith('100.')), patch.object(module, 'tunnel_only', lambda: True), \
+                patch.object(module, 'forwarded_peer', lambda request: request.headers.get('x-test-peer')):
+            # pelo Tailscale (100.x) a API assinada entra…
+            self.assertEqual(d.signed('GET', '/api/vigil/v1/summary', extra={'x-test-peer': '100.101.102.103'}).status_code, 200)
+            # …da internet não, nem assinada, nem o código de emparelhamento
+            r = d.signed('GET', '/api/vigil/v1/summary', extra={'x-test-peer': '203.0.113.9'})
+            self.assertEqual(r.status_code, 403)
+            self.assertTrue(r.json()['private_network_required'])
+            self.assertEqual(self.client.post('/api/vigil/pair/claim', headers={'x-test-peer': '203.0.113.9'}, json={}).status_code, 403)
+            # o resto do painel continua só pelo túnel SSH para quem vem de fora
+            self.assertEqual(self.client.get('/api/overview', headers={'x-test-peer': '203.0.113.9'}).status_code, 403)
 
+    def test_pairing_url_is_always_on_the_private_network(self):
+        from server import privatenet
+        for bad in ('https://panel.example.com', 'http://127.0.0.1:8095', 'http://203.0.113.9:8095'):
+            r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP, 'url': bad})
+            self.assertEqual(r.status_code, 409, bad)
+        for good in ('https://srv.tail1234.ts.net', 'http://100.101.102.103:8095', 'http://10.147.17.5:8095', 'http://192.168.1.20:8095'):
+            self.assertEqual(vigil.panel_url(None, good), good)
+        with patch.object(privatenet, 'vigil_url', lambda: None):
+            r = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('rede privada', r.json()['detail'])
+        with patch.object(privatenet, 'vigil_url', lambda: 'https://srv.tail1234.ts.net'):
+            o = self.client.post('/api/vigil/pair/offer', headers=self.headers, json={'password': PASSWORD, 'otp': OTP}).json()
+        self.assertEqual(o['url'], 'https://srv.tail1234.ts.net')
+
+    def test_private_network_settings_are_validated(self):
+        from server import privatenet
+        ok = self.client.post('/api/privatenet', headers=self.headers, json={'provider': 'zerotier', 'cidrs': ['10.147.17.0/24'], 'address': 'http://10.147.17.5:8095'})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertTrue(privatenet.in_ranges('10.147.17.9'))
+        self.assertFalse(privatenet.in_ranges('8.8.8.8'))
+        self.assertFalse(privatenet.in_ranges('203.0.113.9'))                                  # intervalo de documentação: não é rede privada
+        self.assertEqual(vigil.panel_url(None), 'http://10.147.17.5:8095')
+        for body in ({'provider': 'other', 'cidrs': ['0.0.0.0/0']}, {'provider': 'other', 'cidrs': ['8.8.8.0/24']},
+                     {'provider': 'lan', 'address': 'https://panel.example.com'}):
+            self.assertEqual(self.client.post('/api/privatenet', headers=self.headers, json=body).status_code, 400, body)
+        self.assertEqual(self.client.post('/api/privatenet/tailscale/key', headers=self.headers, json={'authkey': 'not-a-key-1234'}).status_code, 400)
+        self.assertEqual(self.client.post('/api/privatenet/tailscale/login', headers=self.headers, json={'hostname': 'Mau Nome'}).status_code, 400)
+        # a rede é do servidor: o painel também abre por ela, a menos que o administrador o desligue
+        self.assertTrue(privatenet.panel_allowed())
+        self.client.post('/api/privatenet', headers=self.headers, json={'provider': 'zerotier', 'cidrs': ['10.147.17.0/24'], 'panel': False})
+        self.assertFalse(privatenet.panel_allowed())
+        store.execute("DELETE FROM settings WHERE key='privatenet'")
+
+    def test_tailscale_login_link_is_shown_with_a_qr_code(self):
+        from server import privatenet
+        status = {'installed': True, 'running': False, 'ip': None, 'dns': None, 'tailnet': None, 'serve': False,
+                  'login_url': 'https://login.tailscale.com/a/abc123'}
+        with patch.object(privatenet, 'tailscale_status', lambda: dict(status)):
+            n = self.client.get('/api/privatenet').json()
+        self.assertEqual(n['tailscale']['login_url'], 'https://login.tailscale.com/a/abc123')
+        self.assertTrue(n['login_qr'].startswith('data:image/svg+xml'))
     def test_app_downloads_come_from_the_latest_release(self):
         class Reply:
             def __init__(self, status, body=None):

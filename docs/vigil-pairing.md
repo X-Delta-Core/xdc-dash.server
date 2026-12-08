@@ -4,6 +4,7 @@ This is the contract between **XDC Keel** (the server panel, this repository) an
 
 ## Principles
 
+- Vigil and Keel only talk over a **private network** (Tailscale recommended; section 1.2).
 - A server is added from a **phone**, by scanning the QR code that Keel shows, or, for someone without a phone, on a **computer**, by pasting the same code as text (section 1.1). There is no manual URL entry and no shared password. Either way the code carries Keel's key, is single-use and short-lived, and ends with the administrator approving a 6-digit code in Keel.
 - Keel shows the QR code only to a signed-in administrator whose account has **two-step verification turned on**, who has just re-entered their password **and** their 6-digit code, in a session that was not opened by a Vigil dashboard link.
 - Each device holds its own **Ed25519** key pair, generated on the device and kept in the platform keystore (Secure Enclave, StrongBox/Android Keystore, TPM/DPAPI). The private key never leaves the device. Keel stores only public keys.
@@ -48,22 +49,25 @@ The offer body takes `"target": "phone"` (default) or `"target": "desktop"`.
 - **Limits:** a computer paired this way is a top-level device. It cannot authorise other devices (`POST /api/vigil/v1/devices` stays phone-only). Revoking it in Keel works as for any device.
 - **The pasted code is a secret** for its 5 minutes. The panel warns not to send it by message or email; even if it leaks, nobody gets in without the administrator approving the 6-digit code in Keel.
 
-### 1.2 Panels reachable only through an SSH tunnel
+### 1.2 Private network only
 
-`u` must be an address the device can reach. Keel picks, in order:
-1. the public HTTPS origin in `XDC_ORIGIN`;
-2. the **app address**;
-3. the address the admin opened the panel on, if it is HTTPS and not loopback.
+Vigil talks to Keel **only over a private network** between devices, and the phone and the desktop must be on it too. Supported networks:
+- **Tailscale** (recommended);
+- **NetBird**;
+- **ZeroTier**;
+- **the local network**;
+- **another VPN** (WireGuard, Headscale and so on) with its address ranges.
 
-The admin no longer types an address.
-
-- **What the app address is:** `vigil-<server>.<domain>`, created in **Settings → Vigil app** on a domain already served by Keel's Cloudflare Tunnel (`POST /api/vigil/address {"zone"}`, `DELETE /api/vigil/address`).
-- **What it lets through:**
-  - Nginx proxies only `/api/vigil/pair/claim`, `/api/vigil/pair/status` and `/api/vigil/v1/*` to the panel. Every other path answers 404.
-  - Keel accepts that host name, even when the panel is "SSH tunnel only", for those routes only. Everything else on that host is 404, including the login and the panel itself.
-  - The routes it accepts are either single-use (claim) or signed by a device key.
-- **Dashboard link:** `POST /api/vigil/v1/dashboard` answers `409` for a device paired through the app address while no temporary tunnel is open, because that address never serves the panel in a browser. Open the temporary tunnel first.
-
+- **`u` in the QR code** is always this server's private-network address:
+  - with Tailscale, `https://<host>.<tailnet>.ts.net` when Tailscale Serve is on, otherwise `http://<100.x>:8095`;
+  - for the others, `http://<private IP>:8095` or the address the administrator set.
+  - Keel refuses to create an offer (`409`) while the private network is not ready, and refuses any `u` outside private ranges.
+- **Private ranges:** `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `fc00::/7`.
+- **Enforced by the panel:** every Vigil device route (`/api/vigil/pair/claim`, `/pair/status`, `/v1/*`, `/open/*`) answers `403` with `"private_network_required": true` unless the real client address (after a local proxy such as Tailscale Serve) is inside the ranges of the chosen network. Requests from the public internet are refused even when correctly signed.
+- **Panel in the browser:** once a private network is configured, the panel also opens over it (login and two-step verification still apply), so "Abrir Keel" works from the app.
+- **Setup:** Settings → Vigil app → "Rede privada da aplicação" chooses the network.
+  - The private network belongs to the server and is set up in **Settings → Rede privada** (`/api/privatenet`). With Tailscale, the panel installs it (official script) and joins the tailnet either through the browser sign-in link, as `tailscale up` does (`POST /api/privatenet/tailscale/login`), or with an auth key passed through a 0600 file, never on the command line (`POST /api/privatenet/tailscale/key`). It then turns on HTTPS inside the tailnet (`POST /api/privatenet/tailscale/serve`).
+  - The server installer does the same when `XDC_TAILSCALE_AUTHKEY` is set or a key is pasted.
 ## Errors
 
 Errors are JSON `{"detail": "<message in Portuguese>"}` with these statuses: `400` malformed, `401` signature/time/nonce/device check failed (deliberately vague), `403` role too low, `404` unknown request, `409` already paired, `410` offer expired or used, `413` body over 64 KiB, `429` rate-limited.

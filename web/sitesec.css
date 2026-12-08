@@ -7,6 +7,18 @@
 /* Vigil: código de confirmação de 6 dígitos, grande para comparar com o ecrã do telemóvel */
 .vigil-sas { text-align: center; font-size: 40px; font-weight: 700; letter-spacing: .12em; margin: 14px 0 6px; color: var(--text); }
 .ui-dialog .center { text-align: center; }
+.net-row { align-items: center; gap: 8px; }
+.net-row input { flex: 1 1 220px; min-width: 0; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); }
+.net-login { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.net-login img { flex: none; border-radius: 12px; background: #fff; padding: 6px; }
+.net-login > div { flex: 1 1 220px; min-width: 0; display: grid; gap: 6px; justify-items: start; }
+.net-more summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.vigil-ts { align-items: center; gap: 8px; }
+.vigil-ts input { flex: 1 1 200px; min-width: 0; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); }
+.vigil-mark { flex: none; width: 56px; height: 56px; padding: 6px; border-radius: 16px; background: #0b0c0f; box-shadow: inset 0 0 0 1px color-mix(in srgb, #cfa95f 30%, transparent); }
+.vigil-mark.sm { width: 36px; height: 36px; padding: 4px; border-radius: 11px; }
+.vigil-install-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.vigil-install-head .vigil-mark { width: 48px; height: 48px; }
 .vigil-code { display: grid; gap: 8px; justify-items: start; margin: 10px 0; }
 .vigil-code code { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
 .vigil-install { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); gap: 12px; }

@@ -7,7 +7,7 @@
 #   Repositório privado:   curl -fsSL … | sudo XDC_GITHUB_TOKEN=github_pat_… bash
 #   Remover o painel:      sudo bash scripts/install.sh --uninstall [--purge]
 #
-# Variáveis: XDC_SCREEN=0 (sem ecrã de estado no monitor), XDC_LANG (en|pt|pt-br|es|fr|de; por omissão en, perguntado na primeira instalação), XDC_REPO, XDC_BRANCH, XDC_COMMIT (fixa um commit), XDC_GITHUB_TOKEN, XDC_PORT, XDC_TUNE=0 (sem otimizações do sistema).
+# Variáveis: XDC_TAILSCALE_AUTHKEY=tskey-auth-… (liga o Tailscale para a aplicação Vigil), XDC_TAILSCALE=0 (sem Tailscale), XDC_SCREEN=0 (sem ecrã de estado no monitor),XDC_LANG (en|pt|pt-br|es|fr|de; por omissão en, perguntado na primeira instalação), XDC_REPO, XDC_BRANCH, XDC_COMMIT (fixa um commit), XDC_GITHUB_TOKEN, XDC_PORT, XDC_TUNE=0 (sem otimizações do sistema).
 # Não instala nem substitui servidores web; os dados ficam em /var/lib/xdc-panel e nunca são tocados numa atualização.
 set -euo pipefail
 
@@ -247,6 +247,44 @@ if [[ -z ${READY:-} ]]; then
     journalctl -u xdc-panel -n 25 --no-pager || true
     die 'O painel não respondeu em 30 s. Consulta: journalctl -u xdc-panel'
 fi
+# ---------------------------------------------------------------- rede privada (Tailscale) para a aplicação Vigil
+# A Vigil só fala com o painel por uma rede privada. Recomendado: Tailscale. XDC_TAILSCALE=0 salta este passo;
+# XDC_TAILSCALE_AUTHKEY=tskey-auth-… liga o servidor sem perguntas. Também se faz depois em Definições → Aplicação Vigil.
+setup_tailscale() {
+    local key=${XDC_TAILSCALE_AUTHKEY:-} answer=''
+    if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
+        ok "$(m 'Tailscale already connected.' 'Tailscale já ligado.')"; return 0
+    fi
+    if [[ -z $key ]] && (: </dev/tty) 2>/dev/null; then
+        {
+            printf '\n  %s\n' "$(m 'The Vigil app reaches this server only through a private network. Tailscale is recommended.' 'A aplicação Vigil só chega a este servidor por uma rede privada. Recomendado: Tailscale.')"
+            printf '  %s\n' "$(m 'Paste a Tailscale auth key (login.tailscale.com → Settings → Keys), or press Enter to skip:' 'Cola uma chave de autenticação do Tailscale (login.tailscale.com → Settings → Keys) ou carrega em Enter para saltar:')"
+            printf '  > '
+        } >/dev/tty
+        read -r -s -t 120 answer </dev/tty || answer=''; printf '\n' >/dev/tty
+        key=$answer
+    fi
+    [[ -n $key ]] || { echo "  $(m '(Tailscale skipped: set it up later in Settings → Vigil app)' '(Tailscale saltado: liga-o depois em Definições → Aplicação Vigil)')"; return 0; }
+    [[ $key =~ ^tskey-(auth|client)-[A-Za-z0-9_-]{10,}$ ]] || { echo "  $(m '(invalid Tailscale key: skipped)' '(chave do Tailscale inválida: passo saltado)')"; return 0; }
+    if ! command -v tailscale >/dev/null 2>&1; then
+        say "$(m 'Installing Tailscale (official script)…' 'A instalar o Tailscale (script oficial)…')"
+        curl -fsSL https://tailscale.com/install.sh | sh >/dev/null || { echo "  $(m '(Tailscale install failed)' '(a instalação do Tailscale falhou)')"; return 0; }
+        systemctl enable --now tailscaled >/dev/null 2>&1 || true
+    fi
+    local keyfile; keyfile=$(mktemp "$DATA/tailscale-key.XXXXXX"); chmod 600 "$keyfile"; printf '%s' "$key" > "$keyfile"
+    if tailscale up --auth-key="file:$keyfile" --accept-dns=false >/dev/null 2>&1; then
+        ok "$(m 'Tailscale connected:' 'Tailscale ligado:') $(tailscale ip -4 2>/dev/null | head -n 1)"
+        # HTTPS só dentro da tailnet (precisa de MagicDNS e HTTPS Certificates ativos na consola do Tailscale)
+        tailscale serve --bg --https=443 "http://127.0.0.1:$PORT" >/dev/null 2>&1 \
+            && ok "$(m 'Panel available over HTTPS inside the tailnet.' 'Painel disponível por HTTPS dentro da tailnet.')" \
+            || echo "  $(m '(HTTPS inside the tailnet not enabled: turn on MagicDNS and HTTPS Certificates in the Tailscale console, then Settings → Vigil app)' '(HTTPS na tailnet por ativar: liga MagicDNS e HTTPS Certificates na consola do Tailscale e depois Definições → Aplicação Vigil)')"
+    else
+        echo "  $(m '(Tailscale could not connect with that key)' '(o Tailscale não ligou com essa chave)')"
+    fi
+    rm -f "$keyfile"
+}
+[[ ${XDC_TAILSCALE:-1} == 0 ]] || setup_tailscale
+
 # ---------------------------------------------------------------- ecrã de estado no monitor do servidor
 install -m 755 "$TARGET/scripts/xdc-screen" /usr/local/bin/xdc-screen
     # letras grandes para a consola em monitores grandes (opcional)

@@ -28,14 +28,17 @@ Please use test servers only. Do not access data that is not yours, do not degra
 
 ## Scope
 
-In scope: the panel and its interface (`server/`, `web/`), the installer and uninstaller (`scripts/install.sh`), the panel update and rollback, the status screen (`xdc-screen`), the Vigil pairing and signed device requests as implemented in `server/vigil.py`, and anything that would let someone:
+In scope: the panel and its interface (`server/`, `web/`), the installer and uninstaller (`scripts/install.sh`), the panel update and rollback, the status screen (`xdc-screen`), the Vigil pairing and signed device requests as implemented in `server/vigil.py`, the server's private network in `server/privatenet.py`, and anything that would let someone:
 
 - sign in, keep a session or act without the checks the panel applies: the `xdc_session` cookie (HttpOnly, SameSite=Strict, stored only as a SHA-256 hash), the `x-csrf-token` header and Origin check on every change, the limit of 10 attempts per address in 15 minutes, roles (admin, operator, read-only) and two-factor authentication (TOTP, with single-use recovery codes stored only as hashes);
-- reach the panel from the network while it is set to SSH tunnel only;
+- reach the panel from the network while it is set to SSH tunnel only, or over the private network after that was switched off;
+- reach a Vigil device route from outside the server's private network, or get the panel to put a public address in a pairing code;
 - run a command through a shell, or escape the isolated system user of a site or API;
 - read secrets the panel keeps encrypted at rest (tokens, SMTP passwords, 2FA secrets, sealed with a key in `secret.key` outside the database) or `.env` values that never return to the browser;
 - get the panel to install code other than the exact commit that was confirmed, or skip the checks made before an update replaces anything;
 - add a Vigil device, act as one or keep it paired without the administrator's password, 2FA and the matching 6-digit code described in the [architecture](docs/architecture.md#pairing-with-vigil).
+
+**Vigil and the private network.** Vigil routes are never exposed to the public internet. The app talks to the panel only over the server's private network (Tailscale recommended, NetBird, ZeroTier, the local network or another VPN), the address in a pairing code is always a private one, and device routes answer 403 to any address outside that network's ranges, even with a valid signature. A stolen device key is therefore not enough on its own: an attacker also has to be on the private network.
 
 Out of scope: problems that need root on the server already, attacks on GitHub, Cloudflare or other services the panel talks to, and reports from automated scanners without a working case.
 

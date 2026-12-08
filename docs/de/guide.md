@@ -22,6 +22,8 @@ Das Token wird **verschlüsselt** auf dem Server gespeichert, nur für Panel-Upd
 | Einen Commit festlegen | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
 | Systemoptimierungen überspringen | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Ein anderer Port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (nur bei der Erstinstallation; danach `/etc/xdc-panel/panel.env` bearbeiten) |
+| Den Server bei der Installation mit Tailscale verbinden | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE_AUTHKEY=tskey-auth-… bash` |
+| Ohne Tailscale installieren | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE=0 bash` |
 | Den Einrichtungsschlüssel anzeigen (vor dem Anlegen des Administrators) | `sudo cat /var/lib/xdc-panel/setup-token` |
 | Status des Panels | `systemctl status xdc-panel` · Logs: `journalctl -u xdc-panel -n 100` |
 | Panel entfernen (Daten und Websites bleiben) | `curl -fsSL …/install.sh \| sudo bash -s -- --uninstall` |
@@ -106,7 +108,7 @@ Gib dem Token nichts weiter: Vermeide Registrar **Admin** und Zone **Edit**, mit
 | **Domains und SSL** | Hauptdomain (Cloudflare oder Wildcard), **Cloudflare Tunnel** für Server ohne öffentliche IP, temporäre öffentliche Links, Subdomains in einem Schritt, Let's Encrypt und Wildcard. Zeigt und leitet die Domains bereits installierter Proxys (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Netzwerk und Firewall** | UFW und firewalld, offene Ports, Fail2ban und eine **empfohlene Konfiguration**, die den Server analysiert. |
 | **Konsole** | Ein echtes Terminal und ein Dateibrowser im SFTP-Stil. |
-| **Einstellungen** | Benutzer und 2FA, Warnungen per E-Mail und Telegram, GitHub, Panel-Updates, Audit-Protokoll, die **Vigil-App** (Installation und Kopplung) und die **Sprache der Oberfläche** (Português aus Portugal und Brasilien, English, Español, Français, Deutsch). |
+| **Einstellungen** | Benutzer und 2FA, Warnungen per E-Mail und Telegram, GitHub, Panel-Updates, Audit-Protokoll, das **private Netz**, die **Vigil-App** (Installation und Kopplung) und die **Sprache der Oberfläche** (Português aus Portugal und Brasilien, English, Español, Français, Deutsch). |
 
 ### Oberfläche
 
@@ -149,7 +151,7 @@ Ein vollständiges Terminal im Browser (Farben, `vim`, `htop`, Verlauf) mit **Ko
 
 ### Sicherheit des Panel-Zugriffs
 
-Unter **Einstellungen → Sicherheit** wählst du, wie das Panel erreichbar ist: **Nur SSH-Tunnel** (maximale Sicherheit, Port 8095 antwortet nicht im Netzwerk) oder **Direktzugriff**. Die Anmeldung ist immer erforderlich, Sitzungen werden aufgelistet und können beendet werden, und die Zwei-Faktor-Authentifizierung steht jedem Benutzer zur Verfügung.
+Unter **Einstellungen → Sicherheit** wählst du, wie das Panel erreichbar ist: **Nur SSH-Tunnel** (maximale Sicherheit, Port 8095 antwortet nicht im Netzwerk) oder **Direktzugriff**. Ein unter **Einstellungen → Privates Netz** eingerichtetes privates Netz öffnet das Panel ebenfalls über dieses Netz, sofern du das dort nicht abschaltest. Die Anmeldung ist immer erforderlich, Sitzungen werden aufgelistet und können beendet werden, und die Zwei-Faktor-Authentifizierung steht jedem Benutzer zur Verfügung.
 
 ![Frühere Version: Einstellungen, Sicherheit und Sitzungen, mit den Optionen Nur SSH-Tunnel und Direktzugriff](../screenshots/09-acesso-painel.jpg)
 
@@ -183,15 +185,30 @@ Wähle, was hineinkommt (Datenbanken, Volumes, Websites, Panel-Daten und Ordner)
 
 Die Karte jedes Ziels zeigt seinen Platz: die Größe der Kopien dieses Servers, wie viel des Kontos insgesamt belegt ist und wie viel frei ist. Er wird mit `rclone about` und `rclone size` gelesen, eine Stunde lang zwischengespeichert und nach jeder erfolgreichen Kopie neu gemessen, und die Karte warnt, wenn das Konto zu über 90 % voll ist. Eine langsame Cloud lässt eine Kopie nicht scheitern: Die erste Prüfung des Ziels wird wiederholt, und restic wartet bis zu 5 Minuten auf rclone (Google Drive kann so lange brauchen, um einen großen Ordner aufzulisten).
 
+## Privates Netz
+
+Unter **Einstellungen → Privates Netz** (Gruppe *Zugriff und Sicherheit*) verbindest du den Server mit einem privaten Netz zwischen deinen Geräten: Tailscale (empfohlen), NetBird, ZeroTier, das lokale Netz oder ein anderes VPN (WireGuard, Headscale usw.) mit seinen Adressbereichen. Nichts wird zum Internet hin geöffnet.
+
+**Tailscale in vier Schritten.**
+
+1. Gib optional einen Namen für diesen Server im Tailnet ein und drücke dann **Bei Tailscale anmelden**. Das tut, was `tailscale up` in einem Terminal tut: Das Panel installiert Tailscale mit dem offiziellen Skript, falls es fehlt, und zeigt den Anmeldelink `login.tailscale.com/a/…` mit einem QR-Code.
+2. Öffne den Link auf einem beliebigen Gerät und melde dich mit deinem Tailscale-Konto an (Google, Microsoft, GitHub oder E-Mail). Die Seite aktualisiert sich von selbst, sobald der Server im Tailnet ist.
+3. Für HTTPS aktivierst du **MagicDNS** und **HTTPS Certificates** auf der Seite **DNS** der Tailscale-Verwaltungskonsole und schaltest dann **HTTPS im Tailnet** (Tailscale Serve) ein. **Panel öffnen** zeigt danach `https://<host>.<tailnet>.ts.net`, nur innerhalb des Tailnets erreichbar.
+4. Installiere Tailscale auf dem Handy und dem Computer und melde dich im selben Tailnet an.
+
+Ohne Browser nutzt du stattdessen einen Auth-Key: Erstelle ihn in `login.tailscale.com` → **Settings → Keys** und füge ihn unter *Einen Auth-Key verwenden* ein; der Key läuft über eine Datei, die nur das Panel lesen kann, nie über die Befehlszeile. Der Installer bietet dasselbe an (`XDC_TAILSCALE_AUTHKEY`; `XDC_TAILSCALE=0` überspringt das), und ein ohne ihn installierter Server kann später über diese Seite beitreten.
+
+**Was über das private Netz läuft.** Das Panel: Sobald ein Netz eingerichtet ist, öffnet es sich darüber, mit Anmeldung und Zwei-Schritt-Verifizierung; schalte das ab, um nur den SSH-Tunnel zu behalten. Die Vigil-App: Sie funktioniert nur über dieses Netz (siehe [Vigil-App](#vigil-app)).
+
 ## Vigil-App
 
 Unter **Einstellungen → Vigil-App** koppelst du diesen Server mit [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), der Begleit-App für Desktop und Handy (ein Prototyp, in Entwicklung). Nur Administratoren können Geräte koppeln, und nur, wenn die Zwei-Schritt-Verifizierung für ihr Konto aktiviert ist.
 
 1. **Die App installieren.** Die Kopplung beginnt mit der Frage, ob das Handy Vigil schon hat. Wenn nicht, zeigt der Installationsdialog einen QR-Code, der die Android-APK direkt aus dem neuesten Vigil-Release auf GitHub herunterlädt (die Datei läuft nie über das Panel), sowie Download-Schaltflächen für Windows (`Vigil-Setup-x64.exe`) und macOS (`Vigil-macOS.dmg`). Das sind unsignierte Prototypen: Wähle unter Windows *Weitere Informationen → Trotzdem ausführen*; ziehe Vigil unter macOS in die Programme und öffne es beim ersten Mal mit Rechtsklick → *Öffnen*. Das iPhone folgt in einer späteren Phase. Ist noch kein Release veröffentlicht, sagt das Panel das, statt defekte Links zu zeigen.
-2. **Ein Handy koppeln.** Gib dein Passwort und den 6-stelligen Code der Zwei-Schritt-Verifizierung ein, wähle den Zugriff des Geräts (Operator oder Administrator, der außerdem temporäre Tunnel öffnen und Computer autorisieren kann) und scanne dann den QR-Code mit Vigil. Du gibst keine Adresse ein: Das Panel wählt eine, die das Gerät erreichen kann (siehe unten). Der Code ist einmalig und 120 Sekunden gültig. Danach zeigen beide Bildschirme denselben 6-stelligen Code, und du genehmigst ihn im Panel. Nur der Administrator, der den Code erzeugt hat, kann ihn genehmigen, und eine aus Vigil geöffnete Sitzung kann keine weiteren Geräte koppeln.
+2. **Ein Handy koppeln.** Gib dein Passwort und den 6-stelligen Code der Zwei-Schritt-Verifizierung ein, wähle den Zugriff des Geräts (Operator oder Administrator, der außerdem temporäre Tunnel öffnen und Computer autorisieren kann) und scanne dann den QR-Code mit Vigil. Du gibst keine Adresse ein: Der Code enthält die Adresse dieses Servers im privaten Netz (siehe unten). Der Code ist einmalig und 120 Sekunden gültig. Danach zeigen beide Bildschirme denselben 6-stelligen Code, und du genehmigst ihn im Panel. Nur der Administrator, der den Code erzeugt hat, kann ihn genehmigen, und eine aus Vigil geöffnete Sitzung kann keine weiteren Geräte koppeln.
 3. **Einen Computer ohne Handy koppeln.** Wähle die Option für den Computer: Nach denselben Prüfungen zeigt das Panel den Kopplungscode als Text, den du kopierst und in die Desktop-App von Vigil einfügst, 5 Minuten gültig, gefolgt von derselben 6-stelligen Genehmigung.
 
-**Wie die App dieses Panel erreicht.** Die Adresse im Code ist, in dieser Reihenfolge: die öffentliche HTTPS-Adresse in `XDC_ORIGIN`, die App-Adresse oder die Adresse, unter der du das Panel geöffnet hast, wenn sie HTTPS und nicht lokal ist. Ein Panel, das nur über einen SSH-Tunnel erreichbar ist, hat keine davon, daher bietet die Karte *Wie die App dieses Panel erreicht* **Adresse anlegen** an: Sie legt `vigil-<server>.<domain>` auf einer Domain an, die bereits vom Cloudflare Tunnel bedient wird. Diese Adresse trägt nur die signierten Routen der App (Kopplung und die Geräte-API); die Anmeldeseite und der Rest des Panels antworten dort mit 404, auch im Modus „nur SSH-Tunnel“. Ein darüber gekoppeltes Gerät öffnet das Panel in einem Browser erst, nachdem es einen temporären Tunnel geöffnet hat.
+**Privates Netz.** Vigil erreicht dieses Panel nur über das [private Netz](#privates-netz) des Servers, und Handy und Computer müssen ebenfalls darin sein. Die Adresse im Code ist die Adresse dieses Servers in diesem Netz (mit Tailscale `https://<host>.<tailnet>.ts.net`, wenn HTTPS aktiv ist, sonst `http://<100.x>:8095`), und die Kopplung wird abgelehnt, bis das Netz bereit ist. Vigil-Anfragen von überall sonst, auch aus dem öffentlichen Internet, werden abgelehnt, selbst wenn sie signiert sind. Die Seite der Vigil-App zeigt den Zustand des Netzes und verlinkt auf den Reiter *Privates Netz*.
 
 Gekoppelte Geräte werden auf derselben Seite aufgeführt und können sofort widerrufen werden; das Widerrufen eines Handys widerruft auch die Computer, die es autorisiert hat. **Maschinentyp** legt das Bild fest, das Vigil für diesen Server zeigt (Mac mini, iMac, Laptop, Mini-PC, Raspberry Pi, NAS, VPS, Cloud und mehr): Das Panel erkennt ihn aus dem, was das System ohnehin preisgibt, nichts verlässt die Maschine, und du kannst ihn korrigieren. Jede Aktion von Vigil steht im Audit-Protokoll. Das vollständige Protokoll steht in [vigil-pairing.md](../vigil-pairing.md) (auf Englisch).
 
@@ -249,7 +266,7 @@ Datei `/etc/xdc-panel/panel.env` (danach: `sudo systemctl restart xdc-panel`):
 
 ## Sicherheit
 
-- Standardmäßig antwortet es nur über einen **SSH-Tunnel**; der Direktzugriff ist optional und verlangt dein Passwort.
+- Standardmäßig antwortet es nur über einen **SSH-Tunnel**; der Direktzugriff ist optional und verlangt dein Passwort, und auch ein privates Netz (Tailscale und andere) kann es öffnen.
 - HttpOnly-Cookie, CSRF, begrenzte Anmeldeversuche, 2FA und Rollen (Admin, Operator, Nur-Lesen). Konsole, Serverdateien und Neustart sind Administratoren vorbehalten.
 - Befehle sind immer Argumentlisten (nie eine Shell), und Operationen laufen über eine auditierte Warteschlange. Unter *Einstellungen → Audit-Protokoll* kannst du das vollständige Protokoll (CSV) exportieren, um es außerhalb des Servers aufzubewahren.
 - Liste der Änderungen pro Version im [CHANGELOG.md](../../CHANGELOG.md) (auf Englisch).

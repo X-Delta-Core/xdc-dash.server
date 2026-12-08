@@ -28,14 +28,17 @@ Usa só servidores de teste. Não acedas a dados que não são teus, não degrad
 
 ## Âmbito
 
-Dentro do âmbito: o painel e a interface (`server/`, `web/`), o instalador e desinstalador (`scripts/install.sh`), a atualização do painel e a reposição de versões, o ecrã de estado (`xdc-screen`), o emparelhamento do Vigil e os pedidos assinados dos dispositivos tal como implementados em `server/vigil.py`, e tudo o que permita a alguém:
+Dentro do âmbito: o painel e a interface (`server/`, `web/`), o instalador e desinstalador (`scripts/install.sh`), a atualização do painel e a reposição de versões, o ecrã de estado (`xdc-screen`), o emparelhamento do Vigil e os pedidos assinados dos dispositivos tal como implementados em `server/vigil.py`, a rede privada do servidor em `server/privatenet.py`, e tudo o que permita a alguém:
 
 - entrar, manter uma sessão ou agir sem as verificações que o painel aplica: o cookie `xdc_session` (HttpOnly, SameSite=Strict, guardado só como hash SHA-256), o cabeçalho `x-csrf-token` e a verificação da origem em cada alteração, o limite de 10 tentativas por endereço em 15 minutos, as funções (admin, operador, só leitura) e a verificação em dois passos (TOTP, com códigos de recuperação de uso único guardados só como hash);
-- chegar ao painel pela rede quando está configurado só para túnel SSH;
+- chegar ao painel pela rede quando está configurado só para túnel SSH, ou pela rede privada depois de essa opção ter sido desligada;
+- chegar a uma rota de dispositivo do Vigil de fora da rede privada do servidor, ou levar o painel a pôr um endereço público num código de emparelhamento;
 - correr um comando através de uma shell, ou sair do utilizador de sistema isolado de um site ou API;
 - ler segredos que o painel guarda cifrados em repouso (tokens, palavras-passe SMTP, segredos 2FA, selados com uma chave em `secret.key` fora da base de dados) ou valores do `.env`, que nunca voltam ao navegador;
 - levar o painel a instalar código que não seja o commit exato que foi confirmado, ou saltar as verificações feitas antes de uma atualização substituir alguma coisa;
 - adicionar um dispositivo Vigil, agir como um ou mantê-lo emparelhado sem a palavra-passe do administrador, o 2FA e o código de 6 dígitos coincidente descritos na [arquitetura](arquitetura.md#emparelhamento-com-o-vigil).
+
+**O Vigil e a rede privada.** As rotas do Vigil nunca ficam expostas à internet pública. A app só fala com o painel pela rede privada do servidor (Tailscale recomendado, NetBird, ZeroTier, a rede local ou outra VPN), o endereço num código de emparelhamento é sempre privado, e as rotas dos dispositivos respondem 403 a qualquer endereço fora das gamas dessa rede, mesmo com uma assinatura válida. Por isso, uma chave de dispositivo roubada não chega sozinha: o atacante também tem de estar na rede privada.
 
 Fora do âmbito: problemas que já exigem root no servidor, ataques ao GitHub, à Cloudflare ou a outros serviços com que o painel fala, e relatos de scanners automáticos sem um caso que funcione.
 
