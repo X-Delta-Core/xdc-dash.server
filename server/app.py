@@ -372,7 +372,7 @@ async def security(request: Request, call_next):
     # pede (já sem o proxy local, p.ex. Tailscale Serve) tem de estar nos intervalos dessa rede. Da internet, nem assinado entra.
     real_peer = forwarded_peer(request) or (request.client.host if request.client else '')
     private_peer = privatenet.peer_allowed(real_peer) if not is_loopback(real_peer) else False
-    if vigil.is_device_route(path) and not is_loopback(real_peer) and not private_peer:
+    if vigil.is_device_route(path) and (vigil_tunnel or (not is_loopback(real_peer) and not private_peer)):
         return JSONResponse({'detail': 'A aplicação Vigil só funciona pela rede privada deste servidor (Tailscale ou a VPN escolhida).',
                              'private_network_required': True}, status_code=403)
     # O acesso direto ao painel depende da opção da rede privada. A API Vigil continua disponível nessa rede.
@@ -408,7 +408,8 @@ async def security(request: Request, call_next):
         if origin and origin not in allowed:
             return JSONResponse({'detail': 'Origem não autorizada.'}, status_code=403)
     response = await call_next(request)
-    response.headers.update({'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin'})
+    response.headers.update({'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY'})
+    response.headers.setdefault('Referrer-Policy', 'same-origin')
     extra = await asyncio.to_thread(reach_origins) if path == '/' else ''
     response.headers.setdefault('Content-Security-Policy', f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; connect-src 'self'{' ' + extra if extra else ''}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     if path.startswith('/api/') and 'cache-control' not in response.headers:

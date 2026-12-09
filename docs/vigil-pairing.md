@@ -146,14 +146,18 @@ Keel rejects the request if the clock differs by more than **60 seconds**, if th
 |---|---|---|
 | `GET /api/vigil/v1/summary` | operator | Server name, Keel version, uptime, CPU, memory, disks, load, network, sites up/down, open alerts. |
 | `GET /api/vigil/v1/alerts` | operator | Recent alerts. |
-| `POST /api/vigil/v1/dashboard` | operator | One-time link that signs the user into the Keel dashboard in a browser: `{"path", "url", "expires"}`. `url` uses the open tunnel when there is one, otherwise the panel address. Valid 60 s, single use; the app opens it in the system browser. |
+| `POST /api/vigil/v1/dashboard` | operator | One-time link that signs the user into the Keel dashboard in a browser: `{"path", "url", "expires"}`. Requires the server's open HTTPS tunnel. Valid 60 s, single use; the app opens it in the system browser. |
 | `GET /api/vigil/v1/tunnel` | operator | Tunnel state: `{"state": "open", "url", "expires"}`, `{"state": "starting"}` or `{"state": "closed"}`. |
 | `POST /api/vigil/v1/tunnel` | admin | Starts temporary Keel access (body `{"minutes": 5..120}`, default 15). The response is `starting` while the tunnel is being started and `open` with its existing URL once available. Poll `GET` every 2 s. A repeated request reuses the running service and preserves its expiry. |
 | `DELETE /api/vigil/v1/tunnel` | admin | Closes it early. |
 | `POST /api/vigil/v1/devices` | admin | Delegation: an already paired **phone** registers a **desktop** device key (body `{"device_key", "name", "platform"}`). Answers `{"device", "role", "server": {"id", "name", "url"}, "keel_key", "keel_sig"}`. This is how the desktop app gets servers without its own camera; see 6.1. |
 | `DELETE /api/vigil/v1/devices/self` | any | The device unpairs itself. |
 
-The cloudflared service targets the Keel instance's own loopback port, configured by `XDC_PORT` (8095 by default). Two machines can use 8095 at the same time because each has its own loopback and HTTPS tunnel hostname. The service uses the current systemd invocation to find that hostname and stops at its deadline. Hosting multiple Keel instances on one machine would also require separate services and data directories.
+In Keel, open **Definições → Aplicação Vigil → Endereço do túnel Vigil** and select a connected Cloudflare zone. The default is `vigil.<zone>`. Choose an available hostname in the selected zone for each Keel, for example `vigil.example.com` and `vigil2.example.com`. The zone token needs DNS Edit and Cloudflare Tunnel Edit for the zone and account. On first open, Keel provisions a dedicated named tunnel and a proxied CNAME. If the hostname is already in use, choose a different one. When changing the address, the old CNAME stays in Cloudflare and can be removed there after confirming it is no longer needed.
+
+The connector forwards the configured hostname to the instance's loopback port, set by `XDC_PORT` (8095 by default). Different machines can reuse port 8095. The connector stops when the access window ends. The signed API and pairing still run over the server's private network. The browser redeems the one-time link only on the active tunnel hostname.
+
+To verify a deployment, open Keel from a paired Android device and a paired Windows device while on the configured private network. Repeat with a second server using a different hostname. Check that the signed API fails after disconnecting the private network, each browser opens the correct server, and the tunnel stops responding after closure.
 
 The summary can also include one hour of telemetry as `history` points `[unix time, CPU %, memory %, disk %]` and a list of site names and publication states in `sites.items`. Older Keel builds can omit both fields.
 

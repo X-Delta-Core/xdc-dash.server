@@ -126,6 +126,7 @@ class VigilTests(unittest.TestCase):
         for table in ('vigil_offers', 'vigil_requests', 'vigil_devices', 'vigil_nonces', 'vigil_links'):
             store.execute(f'DELETE FROM {table}')
         vigil._attempts.clear()
+        vigil._tunnel_cache['at'] = 0
         store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%' OR key IN ('vigil:sessions', 'vigil:hardware', 'privatenet')")
         # A conta de teste passa a ter segundo passo: o emparelhamento exige-o (código de teste: OTP).
         real_admin = vigil._admin
@@ -287,14 +288,13 @@ class VigilTests(unittest.TestCase):
         self.assertTrue(a['available'])
         self.assertEqual(a['version'], '0.1.0')
         self.assertEqual(set(a['assets']), {'android', 'windows'})                                   # sem .dmg nesta versão: não aparece
-        self.assertEqual(a['assets']['android']['url'], 'https://github.com/X-Delta-Core/xdc-vigil.server/releases/latest/download/vigil-android.apk')
+        self.assertEqual(a['assets']['android']['url'], 'https://github.com/X-Delta-Core/xdc-vigil.server/releases/download/v0.1.0/vigil-android.apk')
         self.assertTrue(a['android_qr'].startswith('data:image/svg+xml'))
         with patch.object(gitops, 'gh', lambda path, **kw: Reply(404)):
             none = self.client.get('/api/vigil/app?refresh=true').json()
         self.assertFalse(none['available'])
-        # sem versão conhecida, os links estáveis já existem (funcionam assim que a versão sair)
-        self.assertTrue(none['android_qr'].startswith('data:image/svg+xml'))
-        self.assertEqual(none['links']['windows'], 'https://github.com/X-Delta-Core/xdc-vigil.server/releases/latest/download/Vigil-Setup-x64.exe')
+        self.assertIsNone(none['android_qr'])
+        self.assertEqual(none['links'], {})
         with patch.object(gitops, 'gh', lambda path, **kw: (_ for _ in ()).throw(gitops.GitError('Sem ligação ao GitHub'))):
             offline = self.client.get('/api/vigil/app?refresh=true').json()
         self.assertIn('Sem ligação', offline['error'])
@@ -430,11 +430,14 @@ class VigilTests(unittest.TestCase):
                 return invocation
             if args[0] == 'journalctl':
                 self.assertIn(f'_SYSTEMD_INVOCATION_ID={invocation}', args)
-                return TUNNEL
+                return 'INF Registered tunnel connection'
             return ''
 
         with TemporaryDirectory() as folder, patch.object(tunnel, 'UNIT_DIR', Path(folder)), \
                 patch.object(tunnel, 'install_binary', return_value='/usr/bin/cloudflared'), \
+                patch.object(tunnel, '_token', return_value='api-token'), \
+                patch.object(vigil, 'tunnel_configuration', return_value={'zone': 'example.com', 'zones': ['example.com'], 'host': 'vigil.example.com', 'port': 8195}), \
+                patch.object(vigil, 'provision_tunnel', return_value='a' * 80) as provision, \
                 patch.object(module, 'enqueue', side_effect=enqueue), \
                 patch.object(module, 'running_job', side_effect=lambda _: 'job-1' if jobs else None), \
                 patch.object(vigil.system, 'require_linux'), patch.object(vigil.system, 'run', side_effect=run), \
@@ -445,28 +448,76 @@ class VigilTests(unittest.TestCase):
             self.assertEqual(len(jobs), 1)
             jobs[0](lambda _: None)
             unit = (Path(folder) / f'{vigil.TUNNEL_UNIT}.service').read_text(encoding='utf-8')
-            self.assertIn('http://127.0.0.1:8195', unit)
+            self.assertEqual(provision.call_args.args[0]['port'], 8195)
+            self.assertIn('tunnel --no-autoupdate run', unit)
+            self.assertNotIn('a' * 80, unit)
             self.assertIn('Restart=no', unit)
-            self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['url'], TUNNEL)
+            self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['url'], 'https://vigil.example.com')
             self.assertEqual(sum(call[:2] == ['systemctl', 'restart'] for call in calls), 1)
 
     def test_dashboard_link_is_single_use_and_starts_a_session(self):
         from server import app as module
         from fastapi.testclient import TestClient
         d = self.pair()
-        open_tunnel()
+        host = 'vigil.example.com'
+        url = f'https://{host}'
+        store.set_setting('vigil:tunnel', {'url': url, 'host': host, 'expires': time.time() + 60})
         link = d.signed('POST', '/api/vigil/v1/dashboard').json()
-        self.assertTrue(link['url'].startswith(TUNNEL + '/api/vigil/open/'))
+        self.assertTrue(link['url'].startswith(url + '/api/vigil/open/'))
         direct = TestClient(module.app, client=('100.101.102.103', 50000))
-        browser = TestClient(module.app, client=('127.0.0.1', 50000))
+        headers = {'cf-connecting-ip': '203.0.113.25', 'x-forwarded-proto': 'https'}
+        browser = TestClient(module.app, base_url=url, client=('127.0.0.1', 50000), headers=headers)
         self.addCleanup(direct.close)
         self.addCleanup(browser.close)
-        self.assertEqual(direct.get(link['path'], headers={'host': TUNNEL_HOST}).status_code, 403)
-        r = browser.get(link['path'], headers={'host': TUNNEL_HOST})
+        self.assertEqual(direct.get(link['path'], headers={'host': host}).status_code, 403)
+        self.assertEqual(browser.get('/api/vigil/v1/tunnel').json()['private_network_required'], True)
+        r = browser.get(link['path'])
         self.assertEqual(r.status_code, 200)
         self.assertIn('http-equiv="refresh"', r.text)
+        self.assertIn('Secure', r.headers['set-cookie'])
+        self.assertEqual(r.headers['referrer-policy'], 'no-referrer')
         self.assertTrue(browser.get('/api/auth/status').json()['authenticated'])
-        self.assertEqual(browser.get(link['path'], headers={'host': TUNNEL_HOST}).status_code, 410)
+        self.assertEqual(browser.get(link['path']).status_code, 410)
+
+    def test_named_tunnel_routes_only_its_host_to_the_keel_port(self):
+        from server import tunnel, zones
+
+        zone = {'name': 'example.com', 'mode': 'cloudflare', 'zone_id': 'zone'}
+        config = {'zone': 'example.com', 'host': 'vigil2.example.com', 'port': 8195}
+        records = '/zones/zone/dns_records'
+        endpoint = '/accounts/account/cfd_tunnel/tunnel-id'
+        with patch.object(zones, 'zones_all', return_value=[zone]), \
+                patch.object(tunnel, '_token', return_value='api-token'), \
+                patch.object(tunnel, 'account_of', return_value='account'), \
+                patch.object(tunnel, 'call', side_effect=[[], [], {'id': 'tunnel-id'}, {}, {}, 'connector-token']) as cf:
+            self.assertEqual(vigil.provision_tunnel(config, lambda _: None), 'connector-token')
+            self.assertEqual(cf.call_args_list[3].args[:2], ('PUT', endpoint + '/configurations'))
+            self.assertEqual(cf.call_args_list[3].kwargs['json']['config']['ingress'], [
+                {'hostname': 'vigil2.example.com', 'service': 'http://127.0.0.1:8195'},
+                {'service': 'http_status:404'}])
+            self.assertEqual(cf.call_args_list[4].args[:2], ('POST', records))
+            self.assertEqual(cf.call_args_list[4].kwargs['json'], {'type': 'CNAME',
+                'name': 'vigil2.example.com', 'content': 'tunnel-id.cfargotunnel.com', 'proxied': True})
+            cf.reset_mock(side_effect=True)
+            cf.side_effect = [[{'type': 'A'}], []]
+            with self.assertRaisesRegex(ValueError, 'já tem um registo DNS'):
+                vigil.provision_tunnel(config, lambda _: None)
+            self.assertEqual([call.args[0] for call in cf.call_args_list], ['GET', 'GET'])
+
+    def test_tunnel_settings_accept_available_zones_and_default_to_vigil(self):
+        from server import zones
+
+        zone = {'name': 'example.com', 'mode': 'cloudflare', 'zone_id': 'zone'}
+        path = '/api/vigil/tunnel/config'
+        with patch.object(zones, 'zones_all', return_value=[zone]):
+            self.assertEqual(vigil.tunnel_configuration()['host'], 'vigil.example.com')
+            invalid = self.client.put(path, headers=self.headers,
+                                      json={'zone': 'example.com', 'host': 'vigil.other.example'})
+            self.assertEqual(invalid.status_code, 400)
+            valid = self.client.put(path, headers=self.headers,
+                                    json={'zone': 'example.com', 'host': 'Vigil2.Example.com.'})
+            self.assertEqual(valid.status_code, 200, valid.text)
+            self.assertEqual(valid.json()['host'], 'vigil2.example.com')
 
     def test_dashboard_opens_only_through_the_tunnel(self):
         from server import app as module

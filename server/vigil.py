@@ -185,7 +185,7 @@ def server_name():
 # ---------------------------------------------------------------- rede privada (server/privatenet.py)
 # A Vigil só fala com o painel por uma rede privada entre aparelhos: Tailscale (recomendado), NetBird, ZeroTier, a rede local
 # ou outra VPN. O endereço do código QR é o da rede privada e os pedidos da Vigil vindos de outro lado são recusados (app.py).
-DEVICE_ROUTES = re.compile(r'^/api/vigil/(pair/claim|pair/status|v1/|open/)')
+DEVICE_ROUTES = re.compile(r'^/api/vigil/(pair/claim|pair/status|v1/)')
 
 
 def is_device_route(path):
@@ -536,6 +536,7 @@ def open_link(token: str, request: Request):
     response = HTMLResponse(_page('A abrir o painel…', 'Sessão iniciada pela aplicação Vigil.', refresh=True))
     response.headers.append('set-cookie', issued.headers['set-cookie'])
     response.headers['Cache-Control'] = 'no-store'
+    response.headers['Referrer-Policy'] = 'no-referrer'
     return response
 
 
@@ -594,7 +595,7 @@ _tunnel_cache = {'at': 0.0, 'value': None}
 def tunnel_host_allowed(host):
     """True se `host` é o endereço do túnel Vigil ainda dentro do prazo (o painel aceita-o mesmo em modo «só túnel SSH»).
     Corre em todos os pedidos: a leitura da base de dados fica em cache 2 s (o prazo confere-se sempre)."""
-    if not host or not host.endswith('.trycloudflare.com'):
+    if not host:
         return False
     if time.time() - _tunnel_cache['at'] > 2:
         try:
@@ -614,6 +615,75 @@ def request_uses_tunnel(request):
     except ValueError:
         return False
     return bool(local and tunnel_host_allowed(request.headers.get('host', '')))
+
+
+def tunnel_configuration():
+    from . import privatenet, zones
+    available = [z['name'] for z in zones.zones_all() if z['mode'] == 'cloudflare' and z.get('zone_id')]
+    saved = store.setting('vigil:tunnel:config') or {}
+    origin = os.environ.get('XDC_ORIGIN', '').split(',')[0].strip().lower()
+    primary = next((name for name in available if origin == f'https://{name}' or origin == f'https://www.{name}'), None)
+    zone = saved.get('zone') or primary or next(iter(available), '')
+    return {'zones': available, 'zone': zone, 'host': saved.get('host') or (f'vigil.{zone}' if zone else ''),
+            'port': privatenet.port(), 'error': store.setting('vigil:tunnel:error')}
+
+
+class TunnelConfigIn(BaseModel):
+    zone: str = Field(max_length=253)
+    host: str = Field('', max_length=253)
+
+
+@router.put('/tunnel/config')
+def set_tunnel_configuration(data: TunnelConfigIn, request: Request):
+    from . import zones
+    user = _admin(request)
+    zone = data.zone.strip().lower()
+    host = data.host.strip().lower().rstrip('.') or f'vigil.{zone}'
+    if not zones.LABEL.fullmatch(host) or not (host == zone or host.endswith('.' + zone)):
+        raise HTTPException(400, 'Escolhe um domínio Cloudflare ligado a este Keel e um endereço dentro desse domínio.')
+    with _tunnel_request_lock:
+        config = tunnel_configuration()
+        if zone not in config['zones']:
+            raise HTTPException(400, 'Escolhe um domínio Cloudflare ligado a este Keel.')
+        if (zone, host) != (config['zone'], config['host']) and (
+                tunnel_state() or time.time() - (store.setting('vigil:tunnel:starting') or 0) < TUNNEL_START_TTL):
+            raise HTTPException(409, 'Fecha o túnel antes de mudar o endereço.')
+        store.set_setting('vigil:tunnel:config', {'zone': zone, 'host': host})
+        store.execute('DELETE FROM settings WHERE key=?', ('vigil:tunnel:error',))
+    store.audit('vigil.tunnel.config', host, actor=user['username'])
+    return tunnel_configuration()
+
+
+def provision_tunnel(config, log):
+    """Provisiona um túnel exclusivo da Vigil, sem alterar os túneis dos projetos."""
+    from . import tunnel
+    zone = tunnel._cloudflare_zone(config['zone'])
+    token = tunnel._token(config['zone'])
+    host = config['host']
+    if store.query('SELECT 1 FROM domains WHERE name=?', (host,)) or any(
+            site.get('domain') == host for site in store.sites()):
+        raise ValueError(f'{host} já pertence a um projeto deste Keel. Escolhe outro endereço.')
+    records_path = f"/zones/{zone['zone_id']}/dns_records"
+    records = tunnel.call('GET', records_path, token, params={'name': host})
+    account = tunnel.account_of(zone, token)
+    base = f'/accounts/{account}/cfd_tunnel'
+    name = 'xdc-vigil-' + server_id()[3:]
+    found = tunnel.call('GET', base, token, params={'name': name, 'is_deleted': 'false'})
+    existing = found[0]['id'] if found else None
+    target = f'{existing}.cfargotunnel.com'
+    routing = [r for r in records if r['type'] in {'A', 'AAAA', 'CNAME'}]
+    if routing and (not existing or any(r['type'] != 'CNAME' or r['content'].rstrip('.') != target or not r.get('proxied') for r in routing)):
+        raise ValueError(f'{host} já tem um registo DNS. Escolhe outro endereço ou liberta este endereço na Cloudflare.')
+    tunnel_id = existing or tunnel.call('POST', base, token, json={'name': name, 'config_src': 'cloudflare'})['id']
+    endpoint = f'{base}/{tunnel_id}'
+    origin = f"http://127.0.0.1:{config['port']}"
+    tunnel.call('PUT', f'{endpoint}/configurations', token, json={'config': {'ingress': [
+        {'hostname': host, 'service': origin}, {'service': 'http_status:404'}]}})
+    if not routing:
+        tunnel.call('POST', records_path, token, json={
+            'type': 'CNAME', 'name': host, 'content': f'{tunnel_id}.cfargotunnel.com', 'proxied': True})
+    log(f'{host} → {origin}')
+    return tunnel.call('GET', f'{endpoint}/token', token)
 
 
 @router.get('/v1/tunnel')
@@ -641,40 +711,55 @@ async def tunnel_open(request: Request):
         if store.setting(starting_key) != attempt or time.time() - attempt >= TUNNEL_START_TTL:
             return
         command = tunnel.install_binary(log)
-        port = int(os.environ.get('XDC_PORT', '8095'))
+        if store.setting(starting_key) != attempt or time.time() - attempt >= TUNNEL_START_TTL:
+            return
+        token = provision_tunnel(config, log)
+        if not tunnel.TOKEN.fullmatch(token or ''):
+            raise RuntimeError('A Cloudflare não devolveu um token válido para o túnel.')
         unit = TUNNEL_UNIT
         with _tunnel_request_lock:
             if store.setting(starting_key) != attempt or time.time() - attempt >= TUNNEL_START_TTL:
                 return
-            (tunnel.UNIT_DIR / f'{unit}.service').write_text(tunnel._unit(
-                'XDC Keel: túnel temporário pedido pela aplicação Vigil',
-                f'{command} tunnel --no-autoupdate --url http://127.0.0.1:{port}',
-                f'RuntimeMaxSec={minutes * 60}\n', restart='no'), encoding='utf-8')
-            system.run(['systemctl', 'daemon-reload'])
-            system.run(['systemctl', 'restart', unit])
+            env = store.DATA / 'vigil-tunnel.env'
+            try:
+                with os.fdopen(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as stream:
+                    stream.write(f'TUNNEL_TOKEN={token}\n')
+                (tunnel.UNIT_DIR / f'{unit}.service').write_text(tunnel._unit(
+                    'XDC Keel: túnel temporário pedido pela aplicação Vigil',
+                    f'{command} tunnel --no-autoupdate run',
+                    f'RuntimeMaxSec={minutes * 60}\nEnvironmentFile={env.as_posix()}\n', restart='no'), encoding='utf-8')
+                system.run(['systemctl', 'daemon-reload'])
+                system.run(['systemctl', 'restart', unit])
+            finally:
+                env.unlink(missing_ok=True)
             expires = time.time() + minutes * 60
             invocation = _tunnel_invocation()
             if not re.fullmatch(r'[0-9a-f]{32}', invocation) or invocation == '0' * 32:
                 raise RuntimeError('Não foi possível identificar o arranque do túnel.')
-        for _ in range(30):
+        while time.time() - attempt < TUNNEL_START_TTL:
             time.sleep(2)
-            found = tunnel.QUICK_URL.findall(system.run(
-                ['journalctl', f'_SYSTEMD_INVOCATION_ID={invocation}', '--no-pager', '-o', 'cat'], check=False))
+            journal = system.run(
+                ['journalctl', f'_SYSTEMD_INVOCATION_ID={invocation}', '--no-pager', '-o', 'cat'], timeout=3, check=False)
             with _tunnel_request_lock:
                 if store.setting(starting_key) != attempt:
                     return
-                if found:
-                    url = found[-1]
-                    store.set_setting('vigil:tunnel', {'url': url, 'host': url.split('://', 1)[1].lower(), 'expires': expires,
+                if 'Registered tunnel connection' in journal:
+                    url = 'https://' + config['host']
+                    store.set_setting('vigil:tunnel', {'url': url, 'host': config['host'], 'expires': expires,
                                                        'device': device['id'], 'invocation': invocation})
                     _tunnel_cache['at'] = 0.0
                     log(f'Túnel Vigil aberto por {minutes} min: {url}')
                     return
-        raise RuntimeError('A Cloudflare não devolveu um endereço para o túnel.')
+        raise RuntimeError('O servidor não conseguiu ligar o túnel à Cloudflare a tempo.')
 
     def perform(log):
         try:
             start(log)
+        except Exception as exc:
+            with _tunnel_request_lock:
+                if store.setting(starting_key) == attempt:
+                    store.set_setting('vigil:tunnel:error', str(exc)[:500])
+            raise
         finally:
             with _tunnel_request_lock:
                 if store.setting(starting_key) == attempt:
@@ -688,6 +773,11 @@ async def tunnel_open(request: Request):
             return {'state': 'open', 'url': saved['url'], 'expires': saved['expires']}
         if store.setting(starting_key) and (existing := _core().running_job('vigil.tunnel')):
             return {'state': 'starting', 'job': existing}
+        config = tunnel_configuration()
+        if config['zone'] not in config['zones'] or not config['host']:
+            raise HTTPException(409, 'Configura um domínio Cloudflare em Definições → Aplicação Vigil no Keel.')
+        tunnel._token(config['zone'])
+        store.execute('DELETE FROM settings WHERE key=?', ('vigil:tunnel:error',))
         attempt = time.time()
         store.set_setting(starting_key, attempt)
         try:
@@ -777,7 +867,7 @@ def devices(request: Request):
     return {'devices': rows, 'fingerprint': fingerprint(keel), 'server': {'id': server_id(), 'name': server_name()}, 'tunnel': tunnel_state(),
             'hardware': {'detected': machine.detect(), 'chosen': machine.chosen_kind(), 'kinds': [[k, machine.LABELS[k]] for k in machine.KINDS]},
             'two_factor': bool(accounts.current_user(request).get('totp_enabled')),
-            'network': _network_brief()}
+            'network': _network_brief(), 'tunnel_config': tunnel_configuration()}
 
 
 def _network_brief():

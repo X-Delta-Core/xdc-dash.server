@@ -38,6 +38,13 @@ SettingsTabs.vigil = async function () {
     + `<div class="kv-list"><div><span>Detetado</span><strong>${esc(labels[found.kind] || found.kind || '—')}${found.model ? ` <small class="muted">· ${esc(found.model)}</small>` : ''}${found.provider ? ` <small class="muted">· ${esc(found.provider)}</small>` : ''}</strong></div>`
     + `<div><span>Mostrado na Vigil</span><strong><select data-vigil-hw aria-label="Tipo de máquina mostrado na Vigil"><option value="">Automático (${esc(labels[found.kind] || 'Servidor')})</option>${(hw.kinds || []).map(([k, l]) => `<option value="${esc(k)}" ${hw.chosen === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></strong></div></div></section>`;
   const t = d.tunnel;
+  const c = d.tunnel_config;
+  const tunnelConfig = `<section class="panel pad stack" data-vigil-tunnel-config><h2>Endereço do túnel Vigil</h2>
+    <p class="muted">O endereço HTTPS encaminha para a porta local ${esc(c.port)} deste Keel. Para outro servidor, escolhe um endereço diferente.</p>
+    ${c.zones.length ? `<div class="row wrap"><label>Domínio Cloudflare <select data-vigil-zone ${t ? 'disabled' : ''}>${c.zones.map(z => `<option value="${esc(z)}" ${z === c.zone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
+      <label>Endereço <input data-vigil-host value="${esc(c.host)}" maxlength="253" ${t ? 'disabled' : ''}></label>${t ? '' : H.btn('Guardar endereço', 'vigil-tunnel-save', 'check', 'sm')}</div>`
+      : H.notice('Liga um domínio Cloudflare no Keel para configurar o túnel da Vigil.', 'warning')}
+    ${c.error ? H.notice(esc(c.error), 'warning') : ''}</section>`;
   const tunnel = t ? `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Túnel temporário ${badge('warn', 'Aberto')}</h2><p class="muted">Aberto pela Vigil até <strong>${esc(new Date(t.expires * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }))}</strong>: <span class="mono">${esc(t.url)}</span>. Fecha-se sozinho no fim do prazo.</p></div>${H.btn('Fechar agora', 'vigil-tunnel-close', 'lock', 'danger sm')}</div></section>` : '';
   const table = d.devices.length ? UI.table({ id: 'vigil-devices', rows: d.devices, search: false, footer: false, columns: [
     { key: 'name', label: 'Dispositivo', render: x => `<span class="table-name">${H.tile(x.platform in { android: 1, ios: 1 } ? 'key' : 'monitor', 'info', 'sm')}<span><strong>${esc(x.name)}</strong><small>${esc(VIGIL_PLATFORM[x.platform] || x.platform)}${x.parent ? ` · autorizado por ${esc(byId[x.parent]?.name || 'telemóvel')}` : ' · código QR'}</small></span></span>` },
@@ -46,7 +53,7 @@ SettingsTabs.vigil = async function () {
     { key: 'last_seen', label: 'Último contacto', render: x => x.last_seen ? `${fmt.ago(x.last_seen)}<small class="mono">${esc(x.last_ip || '')}</small>` : '<span class="muted">nunca</span>' },
     { label: '', sort: false, align: 'right', render: x => `<button class="icon-button danger" data-action="vigil-revoke" data-id="${esc(x.id)}" data-name="${esc(x.name)}" aria-label="Revogar ${esc(x.name)}">${icon('trash')}</button>` },
   ] }) : `<div class="panel-body">${H.empty('Nenhum dispositivo', 'Emparelha um telemóvel para começar.', 'key')}</div>`;
-  return intro + (d.network ? vigilNetworkCard(d.network) : '') + waiting + tunnel + machine + `<section class="panel"><div class="panel-head"><div><h2>Dispositivos ligados</h2><p>Revogar um telemóvel revoga também os computadores que ele autorizou. Cada ação da Vigil fica na Auditoria.</p></div></div>${table}</section>`
+  return intro + (d.network ? vigilNetworkCard(d.network) : '') + tunnelConfig + tunnel + waiting + machine + `<section class="panel"><div class="panel-head"><div><h2>Dispositivos ligados</h2><p>Revogar um telemóvel revoga também os computadores que ele autorizou. Cada ação da Vigil fica na Auditoria.</p></div></div>${table}</section>`
     + `<section class="panel pad stack"><h2>Como fica protegido</h2><div class="kv-list">`
     + `<div><span>Rede privada</span><strong>A aplicação só fala com este servidor pela rede privada (Tailscale ou a VPN escolhida). Da internet, nenhum pedido da aplicação entra, mesmo assinado.</strong></div>`
     + `<div><span>Código QR</span><strong>Uso único, válido 2 minutos. Só aparece a um administrador com verificação em dois passos ativa, depois de confirmar a palavra-passe e o código, e nunca numa sessão aberta pela própria Vigil.</strong></div>`
@@ -200,12 +207,24 @@ Object.assign(ACTIONS, {
   },
   'vigil-revoke': el => operation({ title: 'Revogar ' + el.dataset.name, danger: true, icon: 'trash', confirmLabel: 'Revogar', message: `<strong>${esc(el.dataset.name)}</strong> deixa de ter acesso a este painel. Os computadores que ele autorizou também perdem o acesso.`, request: () => api('/vigil/devices/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' }), success: 'Dispositivo revogado.' }),
   'vigil-tunnel-close': () => operation({ title: 'Fechar túnel', icon: 'lock', confirmLabel: 'Fechar', message: 'O endereço temporário deixa de funcionar de imediato.', request: () => api('/vigil/tunnel', { method: 'DELETE' }), success: 'Túnel fechado.' }),
+  'vigil-tunnel-save': async el => {
+    const card = el.closest('[data-vigil-tunnel-config]');
+    el.disabled = true;
+    try {
+      await api('/vigil/tunnel/config', { method: 'PUT', body: JSON.stringify({ zone: card.querySelector('[data-vigil-zone]').value, host: card.querySelector('[data-vigil-host]').value }) });
+      UI.toast('Endereço do túnel guardado.', { type: 'success' });
+      App.rerender();
+    } catch (e) { UI.toast(e.message, { type: 'error' }); }
+    finally { el.disabled = false; }
+  },
 
 
 });
 
 // Tipo de máquina mostrado na Vigil: grava logo ao escolher («» volta à deteção automática).
 document.addEventListener('change', async e => {
+  const zone = e.target.closest?.('[data-vigil-zone]');
+  if (zone) zone.closest('[data-vigil-tunnel-config]').querySelector('[data-vigil-host]').value = 'vigil.' + zone.value;
   const sel = e.target.closest?.('[data-vigil-hw]'); if (!sel) return;
   sel.disabled = true;
   try { await post('/vigil/hardware', { kind: sel.value }); UI.toast('A Vigil passa a mostrar este servidor assim.', { type: 'success' }); }
