@@ -18,6 +18,7 @@ import re
 import secrets
 import threading
 import time
+from urllib.parse import quote
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -798,10 +799,6 @@ APP_CACHE = 1800
 _app_cache = {'at': 0.0, 'value': None}
 
 
-def latest_url(name):
-    return f'https://github.com/{APP_REPOSITORY}/releases/latest/download/{name}'
-
-
 def app_release(refresh=False):
     """Última versão publicada da Vigil no GitHub (guardada 30 min). Sem versão publicada, diz isso em vez de dar links partidos."""
     if not refresh and _app_cache['value'] and time.time() - _app_cache['at'] < APP_CACHE:
@@ -813,18 +810,38 @@ def app_release(refresh=False):
         r = gitops.gh(f'/repos/{APP_REPOSITORY}/releases/latest', timeout=8)
         if r.status_code == 200:
             release = r.json()
-            names = {a.get('name'): a for a in release.get('assets') or []}
-            for platform, name in APP_DOWNLOADS.items():
-                if name in names:
-                    value['assets'][platform] = {'name': name, 'url': latest_url(name), 'size': names[name].get('size')}
-            value.update(available=bool(value['assets']), version=str(release.get('tag_name') or '').lstrip('v') or None,
-                         published=release.get('published_at'), page=release.get('html_url') or value['page'])
-        elif r.status_code != 404:
+            value.update(version=str(release.get('tag_name') or '').lstrip('v') or None,
+                         published=release.get('published_at'))
+        else:
+            release = None
+        if r.status_code not in (200, 404):
             value['error'] = f'O GitHub respondeu {r.status_code}.'
+
+        def add_assets(item):
+            tag = item.get('tag_name')
+            if not isinstance(tag, str) or not tag or item.get('draft'):
+                return
+            names = {a.get('name'): a for a in item.get('assets') or [] if a.get('state', 'uploaded') == 'uploaded'}
+            for platform, name in APP_DOWNLOADS.items():
+                if platform not in value['assets'] and name in names:
+                    url = f"https://github.com/{APP_REPOSITORY}/releases/download/{quote(tag, safe='')}/{name}"
+                    value['assets'][platform] = {'name': name, 'url': url, 'size': names[name].get('size'),
+                                                 'version': tag.removeprefix('v')}
+
+        if release:
+            add_assets(release)
+        if len(value['assets']) < len(APP_DOWNLOADS):
+            recent = gitops.gh(f'/repos/{APP_REPOSITORY}/releases', params={'per_page': 20}, timeout=8)
+            if recent.status_code == 200:
+                for item in recent.json():
+                    add_assets(item)
+                    if len(value['assets']) == len(APP_DOWNLOADS):
+                        break
     except Exception as exc:   # sem internet ou GitHub em baixo: o painel continua, só sem links
         value['error'] = str(exc)[:200]
     # sem versão (ou sem resposta) volta a perguntar ao fim de 1 minuto: a primeira versão aparece logo depois de publicada
-    _app_cache.update(at=time.time() if value['available'] else time.time() - APP_CACHE + 60, value=value)
+    value['available'] = bool(value['assets'])
+    _app_cache.update(at=time.time() if len(value['assets']) == len(APP_DOWNLOADS) else time.time() - APP_CACHE + 60, value=value)
     return value
 
 
@@ -832,10 +849,9 @@ def app_release(refresh=False):
 def app_downloads(request: Request, refresh: bool = False):
     _admin(request)
     value = dict(app_release(refresh))
-    # Links estáveis para a última versão: servem mesmo antes de o painel saber que ela existe (cache de 1 min).
-    value['links'] = {p: latest_url(name) for p, name in APP_DOWNLOADS.items()}
-    # O telemóvel lê este código com a câmara e descarrega o APK diretamente do GitHub (nunca passa pelo painel).
-    value['android_qr'] = qr.data_uri(value['links']['android'], scale=5)
+    value['links'] = {p: asset['url'] for p, asset in value['assets'].items()}
+    android = value['links'].get('android')
+    value['android_qr'] = qr.data_uri(android, scale=5) if android else None
     return value
 
 

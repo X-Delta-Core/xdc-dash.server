@@ -129,7 +129,7 @@ async function vigilInstallDialog() {
   catch (err) { h.setBody(H.notice(esc(err.message), 'danger')); return; }
   const size = p => a.assets?.[p]?.size ? ` · ${fmt.bytes(a.assets[p].size)}` : '';
   const head = `<div class="vigil-install-head"><img class="vigil-mark" src="/assets/brand/vigil-mark.svg" alt="" width="48" height="48"><div><strong>XDC Vigil</strong><br><small class="muted">${a.version ? `Versão ${esc(a.version)}` : 'Última versão'} · ligada ao servidor pela rede privada (Tailscale recomendado)</small></div></div>`;
-  const pending = a.available ? '' : H.notice(`A primeira versão ainda está a ser publicada. Se o link não abrir, tenta daqui a uns minutos ou vê <a href="${esc(a.page)}" target="_blank" rel="noopener">as versões no GitHub</a>.`, 'info');
+  const pending = a.available ? '' : H.notice(`O painel não conseguiu confirmar os ficheiros disponíveis. Consulta <a href="${esc(a.page)}" target="_blank" rel="noopener">as versões no GitHub</a>.`, 'info');
   const choose = () => {
     h.setTitle('Descarregar a Vigil');
     h.setBody(head + `<p class="muted">Onde vais instalar a Vigil?</p><div class="kind-grid vigil-where">`
@@ -139,11 +139,16 @@ async function vigilInstallDialog() {
   };
   const show = where => {
     const back = `<button type="button" class="button sm" data-where-back>${icon('arrow-left')}Escolher outro</button>`;
-    if (where === 'android') h.setBody(head + `<div class="vigil-install-qr"><img src="${esc(a.android_qr)}" alt="Código QR para descarregar a Vigil para Android" width="180" height="180"><div><strong>Android</strong><p class="muted">Aponta a câmara do telemóvel a este código para descarregar o APK${size('android')}.</p>`
+    const url = a.links?.[where], version = a.assets?.[where]?.version;
+    if (where !== 'ios' && !url) {
+      h.setBody(head + H.notice(`Nenhum ficheiro confirmado para esta plataforma. Consulta <a href="${esc(a.page)}" target="_blank" rel="noopener">as versões no GitHub</a>.`, 'info') + `<div class="row">${back}</div>`);
+      return;
+    }
+    if (where === 'android') h.setBody(head + `<div class="vigil-install-qr"><img src="${esc(a.android_qr)}" alt="Código QR para descarregar a Vigil para Android" width="180" height="180"><div><strong>Android${version ? ` · ${esc(version)}` : ''}</strong><p class="muted">Lê o QR noutro aparelho ou descarrega o APK neste dispositivo.</p><a class="button primary" href="${esc(url)}" rel="noopener" data-vigil-dl>${icon('download')}Descarregar APK${esc(size('android'))}</a>`
       + `<ol class="muted vigil-steps"><li>Abre o ficheiro descarregado.</li><li>Se o Android pedir, permite <em>Instalar apps desconhecidas</em> para o navegador.</li><li>Liga o Tailscale no telemóvel (mesma conta do servidor) e abre a Vigil.</li></ol></div></div>${pending}<div class="row">${back}</div>`);
     else if (where === 'ios') h.setBody(head + H.notice('A Vigil para iPhone chega numa segunda fase, pela App Store. Por agora usa o Android ou o computador.', 'info') + `<div class="row">${back}</div>`);
     else {
-      const mac = where === 'macos', url = a.links[where];
+      const mac = where === 'macos';
       const hint = mac ? 'Abre o ficheiro .dmg e arrasta a Vigil para Aplicações. Na primeira vez: botão direito › Abrir (protótipo sem certificado da Apple).'
         : 'Abre o instalador. Se o Windows mostrar «O Windows protegeu o computador»: Mais informações › Executar mesmo assim (protótipo sem certificado).';
       h.setBody(head + `<div class="stack"><strong>${mac ? 'macOS' : 'Windows'}</strong><p class="muted">${hint} A Vigil fica numa faixa no topo do ecrã.</p>`

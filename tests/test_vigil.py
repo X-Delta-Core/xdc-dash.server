@@ -76,6 +76,45 @@ class Device:
         return self.client.request(method, path, content=data, headers=headers)
 
 
+class AppDownloadsTests(unittest.TestCase):
+    def test_partial_release_uses_previous_android_asset_and_matching_qr(self):
+        from types import SimpleNamespace
+
+        from server import gitops
+
+        latest = {'tag_name': 'v0.1.5-proto.5',
+                  'assets': [{'name': 'Vigil-Setup-x64.exe'}, {'name': 'Vigil-macOS.dmg'}]}
+        previous = {'tag_name': 'v0.1.4-proto.4', 'assets': [{'name': 'vigil-android.apk', 'size': 100}]}
+        draft = {**previous, 'tag_name': 'v0.1.6', 'draft': True}
+        responses = [SimpleNamespace(status_code=200, json=lambda: latest),
+                     SimpleNamespace(status_code=200, json=lambda: [draft, latest, previous])]
+        with patch.object(gitops, 'gh', side_effect=responses), patch.object(vigil, '_admin'), \
+                patch.object(vigil.qr, 'data_uri', return_value='qr') as qr:
+            data = vigil.app_downloads(None, refresh=True)
+        android = 'https://github.com/X-Delta-Core/xdc-vigil.server/releases/download/v0.1.4-proto.4/vigil-android.apk'
+        self.addCleanup(vigil._app_cache.update, at=0, value=None)
+        self.assertEqual(data['links']['android'], android)
+        self.assertEqual(data['assets']['android']['version'], '0.1.4-proto.4')
+        self.assertIn('/v0.1.5-proto.5/', data['links']['windows'])
+        self.assertEqual(data['android_qr'], 'qr')
+        qr.assert_called_once_with(android, scale=5)
+
+    def test_missing_android_asset_does_not_offer_a_link_or_qr(self):
+        from types import SimpleNamespace
+
+        from server import gitops
+
+        missing = SimpleNamespace(status_code=404)
+        with patch.object(gitops, 'gh', return_value=missing), patch.object(vigil, '_admin'), \
+                patch.object(vigil.qr, 'data_uri') as qr:
+            data = vigil.app_downloads(None, refresh=True)
+        self.addCleanup(vigil._app_cache.update, at=0, value=None)
+        self.assertFalse(data['available'])
+        self.assertNotIn('android', data['links'])
+        self.assertIsNone(data['android_qr'])
+        qr.assert_not_called()
+
+
 class VigilTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
