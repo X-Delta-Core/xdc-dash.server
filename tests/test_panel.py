@@ -241,6 +241,45 @@ class FeatureTests(unittest.TestCase):
     def setUp(self):
         module.attempts.clear()
 
+    def test_keel_is_the_default_and_saved_branding_takes_precedence(self):
+        from pathlib import Path
+        from server import offline, panel, screen
+        for saved, primary, secondary, expected in (
+            ({}, None, None, 'Keel'),
+            ({'page_color': '#aabbcc'}, None, None, 'Keel'),
+            ({'name': 'Acme', 'preset': ''}, None, None, 'Acme'),
+            ({'name': 'TechLab', 'preset': 'techlab'}, None, None, 'TechLab'),
+            ({}, Path(__file__), None, 'XDC Control'),
+            ({}, None, Path(__file__), 'XDC Control'),
+        ):
+            with self.subTest(saved=saved, primary=primary, secondary=secondary), \
+                    patch.object(panel.store, 'setting', return_value=saved), \
+                    patch.object(panel, '_logo_path', side_effect=lambda slot='logo': primary if slot == 'logo' else secondary):
+                brand = panel.branding()
+                self.assertEqual(brand['name'], expected)
+                self.assertEqual(screen.current_brand()['name'], expected)
+                if expected == 'Keel':
+                    self.assertEqual(brand['icon'], '/assets/brand/keel-mark.svg')
+                    self.assertEqual(brand['page_color'], saved.get('page_color'))
+                    self.assertTrue(offline.brand()['icon'].startswith('data:image/svg+xml'))
+
+    def test_uploading_a_logo_keeps_the_new_default_name(self):
+        from base64 import b64encode
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from server import panel
+        saved = {}
+        svg = b64encode(b'<svg xmlns="http://www.w3.org/2000/svg"/>').decode()
+        with TemporaryDirectory() as directory, patch.object(panel.store, 'DATA', Path(directory)), \
+                patch.object(panel.store, 'setting', return_value=saved), \
+                patch.object(panel.store, 'set_setting', side_effect=lambda key, value: saved.update(value)), \
+                patch.object(panel.store, 'audit'), patch.object(panel, '_brand_changed'):
+            brand = panel.branding_logo_set(panel.LogoIn(data='data:image/svg+xml;base64,' + svg))
+            self.assertEqual(brand['name'], 'Keel')
+            self.assertIsNotNone(brand['logo'])
+            self.assertEqual(panel.branding_logo_delete()['icon'], '/assets/brand/keel-mark.svg')
+
     def test_read_only_feature_endpoints(self):
         from server import gitops
         with patch.object(gitops, 'head', side_effect=gitops.GitError('offline')):

@@ -23,6 +23,14 @@ from server import store, vigil
 PASSWORD = 'a-test-password-1234'
 OTP = '123456'
 URL = 'https://srv.tail1234.ts.net'
+TUNNEL_HOST = 'abc-def.trycloudflare.com'
+TUNNEL = 'https://' + TUNNEL_HOST
+
+
+def open_tunnel(minutes=15):
+    """O túnel Vigil aberto (como o deixa POST /v1/tunnel quando o cloudflared responde)."""
+    store.set_setting('vigil:tunnel', {'url': TUNNEL, 'host': TUNNEL_HOST, 'expires': time.time() + minutes * 60})
+    vigil._tunnel_cache['at'] = 0
 
 
 def raw_public(key):
@@ -131,11 +139,13 @@ class VigilTests(unittest.TestCase):
         from server import app as module
         from fastapi.testclient import TestClient
         d = self.pair()
+        open_tunnel()
         link = d.signed('POST', '/api/vigil/v1/dashboard').json()
-        with TestClient(module.app) as browser:
-            browser.get(link['path'])
-            csrf = browser.get('/api/auth/status').json()['csrf']
-            r = browser.post('/api/vigil/pair/offer', headers={'x-csrf-token': csrf}, json={'password': PASSWORD, 'otp': OTP, 'url': URL})
+        browser = TestClient(module.app, client=('127.0.0.1', 50000))
+        self.addCleanup(browser.close)
+        browser.get(link['path'], headers={'host': TUNNEL_HOST})
+        csrf = browser.get('/api/auth/status').json()['csrf']
+        r = browser.post('/api/vigil/pair/offer', headers={'x-csrf-token': csrf}, json={'password': PASSWORD, 'otp': OTP, 'url': URL})
         self.assertEqual(r.status_code, 403, r.text)
 
     def test_a_computer_pairs_with_a_pasted_code_and_no_phone(self):
@@ -171,9 +181,15 @@ class VigilTests(unittest.TestCase):
             r = d.signed('GET', '/api/vigil/v1/summary', extra={'x-test-peer': '203.0.113.9'})
             self.assertEqual(r.status_code, 403)
             self.assertTrue(r.json()['private_network_required'])
+            with patch.object(vigil, 'request_uses_tunnel', return_value=True):
+                r = d.signed('GET', '/api/vigil/v1/summary', extra={'x-test-peer': '203.0.113.9'})
+                self.assertEqual(r.status_code, 403)
+                self.assertTrue(r.json()['private_network_required'])
             self.assertEqual(self.client.post('/api/vigil/pair/claim', headers={'x-test-peer': '203.0.113.9'}, json={}).status_code, 403)
             # o resto do painel continua só pelo túnel SSH para quem vem de fora
             self.assertEqual(self.client.get('/api/overview', headers={'x-test-peer': '203.0.113.9'}).status_code, 403)
+            with patch.object(privatenet, 'config', return_value={'provider': 'tailscale'}):
+                self.assertEqual(self.client.get('/', headers={'x-test-peer': '100.101.102.103'}).status_code, 403)
 
     def test_pairing_url_is_always_on_the_private_network(self):
         from server import privatenet
@@ -354,18 +370,84 @@ class VigilTests(unittest.TestCase):
         desktop = Device(self.client, 'windows')
         self.assertEqual(d.signed('POST', '/api/vigil/v1/devices', {'device_key': desktop.public, 'name': 'PC', 'platform': 'windows'}).status_code, 403)
 
+    def test_tunnel_reuses_open_address_and_only_reads_the_current_start(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+
+        from server import app as module, tunnel
+
+        d = self.pair('admin')
+        invocation = 'a' * 32
+        jobs, calls = [], []
+
+        def enqueue(kind, callback, unique):
+            jobs.append(callback)
+            return {'job_id': 'job-1'}
+
+        def run(args, **kwargs):
+            calls.append(args)
+            if args[:2] == ['systemctl', 'show']:
+                return invocation
+            if args[0] == 'journalctl':
+                self.assertIn(f'_SYSTEMD_INVOCATION_ID={invocation}', args)
+                return TUNNEL
+            return ''
+
+        with TemporaryDirectory() as folder, patch.object(tunnel, 'UNIT_DIR', Path(folder)), \
+                patch.object(tunnel, 'install_binary', return_value='/usr/bin/cloudflared'), \
+                patch.object(module, 'enqueue', side_effect=enqueue), \
+                patch.object(module, 'running_job', side_effect=lambda _: 'job-1' if jobs else None), \
+                patch.object(vigil.system, 'require_linux'), patch.object(vigil.system, 'run', side_effect=run), \
+                patch.object(vigil, 'time', SimpleNamespace(time=time.time, sleep=lambda _: None)), \
+                patch.dict(vigil.os.environ, {'XDC_PORT': '8195'}):
+            self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['state'], 'starting')
+            self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['job'], 'job-1')
+            self.assertEqual(len(jobs), 1)
+            jobs[0](lambda _: None)
+            unit = (Path(folder) / f'{vigil.TUNNEL_UNIT}.service').read_text(encoding='utf-8')
+            self.assertIn('http://127.0.0.1:8195', unit)
+            self.assertIn('Restart=no', unit)
+            self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['url'], TUNNEL)
+            self.assertEqual(sum(call[:2] == ['systemctl', 'restart'] for call in calls), 1)
+
     def test_dashboard_link_is_single_use_and_starts_a_session(self):
         from server import app as module
         from fastapi.testclient import TestClient
         d = self.pair()
+        open_tunnel()
         link = d.signed('POST', '/api/vigil/v1/dashboard').json()
-        self.assertTrue(link['url'].startswith(URL + '/api/vigil/open/'))
-        with TestClient(module.app) as browser:
-            r = browser.get(link['path'])
-            self.assertEqual(r.status_code, 200)
-            self.assertIn('http-equiv="refresh"', r.text)
-            self.assertTrue(browser.get('/api/auth/status').json()['authenticated'])
-            self.assertEqual(browser.get(link['path']).status_code, 410)
+        self.assertTrue(link['url'].startswith(TUNNEL + '/api/vigil/open/'))
+        direct = TestClient(module.app, client=('100.101.102.103', 50000))
+        browser = TestClient(module.app, client=('127.0.0.1', 50000))
+        self.addCleanup(direct.close)
+        self.addCleanup(browser.close)
+        self.assertEqual(direct.get(link['path'], headers={'host': TUNNEL_HOST}).status_code, 403)
+        r = browser.get(link['path'], headers={'host': TUNNEL_HOST})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('http-equiv="refresh"', r.text)
+        self.assertTrue(browser.get('/api/auth/status').json()['authenticated'])
+        self.assertEqual(browser.get(link['path'], headers={'host': TUNNEL_HOST}).status_code, 410)
+
+    def test_dashboard_opens_only_through_the_tunnel(self):
+        from server import app as module
+        from fastapi.testclient import TestClient
+        d = self.pair()
+        # Túnel fechado: não há link (o Vigil abre o túnel primeiro).
+        r = d.signed('POST', '/api/vigil/v1/dashboard')
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('túnel', r.json()['detail'])
+        open_tunnel()
+        link = d.signed('POST', '/api/vigil/v1/dashboard').json()
+        browser = TestClient(module.app, client=('127.0.0.1', 50000))
+        self.addCleanup(browser.close)
+        # Pelo endereço privado (IP do Tailscale): recusado, e o link não é gasto.
+        r = browser.get(link['path'], headers={'host': '100.101.102.103:8095'})
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(browser.get('/api/auth/status').json()['authenticated'])
+        # Pelo túnel: abre.
+        self.assertEqual(browser.get(link['path'], headers={'host': TUNNEL_HOST}).status_code, 200)
+        self.assertTrue(browser.get('/api/auth/status').json()['authenticated'])
 
     # ---------------------------------------------------------------- delegação e revogação
     def test_phone_delegates_a_desktop_and_revoking_the_phone_revokes_it(self):

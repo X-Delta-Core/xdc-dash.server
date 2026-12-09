@@ -18,10 +18,13 @@ from . import gitops, screen, store, system
 
 router = APIRouter(prefix='/api')
 BRAND = {'name': 'XDC Control', 'subtitle': 'X DELTA CORE', 'preset': ''}
+DEFAULT_PRESET = 'keel'
 # Marcas prontas: ícone e logótipo completo (um para fundos escuros, outro para o tema claro) que acompanham o painel. O nome, o subtítulo
 # (que pode ficar vazio) e o logótipo próprio escolhem-se em Definições → Aparência e marca. Só o rodapé («© 2026 X DELTA CORE») é fixo.
 # `accent`: a cor da marca (temas escuros e tema claro), aplicada ao painel enquanto a marca está ativa.
-PRESETS = {'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png', 'favicon': 'tl-icon-64.png', 'wordmark': {'dark': 'techlab-dark.png', 'light': 'techlab-light.png'}},
+PRESETS = {'keel': {'name': 'Keel', 'subtitle': 'X DELTA CORE', 'icon': 'keel-mark.svg', 'favicon': 'keel-mark.svg',
+                    'wordmark': {}},
+           'techlab': {'name': 'TechLab', 'subtitle': '', 'icon': 'tl-icon.png', 'favicon': 'tl-icon-64.png', 'wordmark': {'dark': 'techlab-dark.png', 'light': 'techlab-light.png'}},
            # X Delta Core: o X sem fundo (ícone e favicon) seguido do nome por extenso, «X DELTA CORE»; `touch` é o ícone com fundo que o iOS exige
            'xdeltacore': {'name': 'X Delta Core', 'subtitle': '', 'icon': 'xdc-mark.svg', 'favicon': 'xdc-mark.svg', 'touch': 'xdc-icon.png',
                           'wordmark': {'dark': 'xdeltacore-dark.svg', 'light': 'xdeltacore-light.svg'}, 'accent': {'dark': '#c9a45c', 'light': '#8a6a2c'},
@@ -90,15 +93,18 @@ def brand_name():
 @router.get('/branding')
 def branding():
     saved = store.setting('branding', {}) or {}
+    logo, second = _logo_path(), _logo_path('logo2')
+    if not logo and not second and not saved.keys() & {'name', 'subtitle', 'preset'}:
+        saved = {**saved, 'name': PRESETS[DEFAULT_PRESET]['name'],
+                 'subtitle': PRESETS[DEFAULT_PRESET]['subtitle'], 'preset': DEFAULT_PRESET}
     b = {**BRAND, **saved}
     preset = b['preset'] if b.get('preset') in PRESETS else ''
-    logo, second = _logo_path(), _logo_path('logo2')
     out = {'name': b['name'], 'subtitle': b['subtitle'], 'preset': preset, 'logo': f'/api/branding/logo?v={int(logo.stat().st_mtime)}' if logo else None,
            'logo_secondary': f'/api/branding/logo2?v={int(second.stat().st_mtime)}' if second else None, 'icon': None, 'favicon': None, 'touch': None, 'wordmark': None, 'lockup': None, 'accent': None,
            'page_color': b.get('page_color') if PAGE_COLOR.fullmatch(b.get('page_color') or '') else None}
     if preset:
         p = PRESETS[preset]
-        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", touch=f"/assets/brand/{p.get('touch') or p['icon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()}, accent=p.get('accent'),
+        out.update(icon=f"/assets/brand/{p['icon']}", favicon=f"/assets/brand/{p['favicon']}", touch=f"/assets/brand/{p.get('touch') or p['icon']}", wordmark={k: f'/assets/brand/{v}' for k, v in p['wordmark'].items()} or None, accent=p.get('accent'),
                    lockup={k: f'/assets/brand/{v}' for k, v in p['lockup'].items()} if p.get('lockup') else None)
     return out
 
@@ -154,7 +160,7 @@ def branding_preset(data: PresetIn):
         p = PRESETS[data.preset]
         store.set_setting('branding', {'name': p['name'], 'subtitle': p['subtitle'], 'preset': data.preset, **keep})
     else:
-        store.set_setting('branding', keep)
+        store.set_setting('branding', {**BRAND, **keep})
     store.audit('branding.preset', data.preset or 'original')
     _brand_changed()
     return branding()
@@ -217,11 +223,17 @@ def _logo_save(slot, data):
             raise HTTPException(400, 'SVG recusado: contém scripts, eventos ou referências externas.')
     elif not (raw[:8] == b'\x89PNG\r\n\x1a\n' or raw[:3] == b'\xff\xd8\xff' or (raw[:4] == b'RIFF' and raw[8:12] == b'WEBP')):
         raise HTTPException(400, 'O conteúdo não corresponde ao tipo de imagem.')
+    before = branding()
     folder = store.DATA / 'branding'
     folder.mkdir(mode=0o700, exist_ok=True)
     for ext in LOGO_TYPES.values():
         (folder / f'{slot}.{ext}').unlink(missing_ok=True)
     (folder / f'{slot}.{LOGO_TYPES[m[1]]}').write_bytes(raw)
+    if before['preset'] == DEFAULT_PRESET:
+        saved = store.setting('branding', {}) or {}
+        if not saved.keys() & {'name', 'subtitle', 'preset'}:
+            store.set_setting('branding', {**saved, 'name': before['name'],
+                                           'subtitle': before['subtitle'], 'preset': DEFAULT_PRESET})
     store.audit('branding.logo' if slot == 'logo' else 'branding.logo.secondary', m[1])
     _brand_changed()
     return branding()

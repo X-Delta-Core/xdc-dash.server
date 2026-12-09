@@ -194,6 +194,8 @@
   const setBar = (bar, percent, level) => { bar.className = `bar ${level}`; bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, percent))}%`; };
 
   // ---------------------------------------------------------------- cabeçalho e incidentes
+  const favicon = document.querySelector('link[rel="icon"]');
+  const defaultFavicon = favicon?.getAttribute('href');
   function renderBrand(brand) {
     // 0.9.1: com logótipo único (X + nome num só desenho) o ícone à parte esconde-se e fica um só logótipo
     const lockup = brand && brand.lockup;
@@ -204,6 +206,8 @@
     if (document.title !== name) document.title = name;
     // marca com logótipo completo (claro e escuro): substitui o texto do nome
     const shop = p => PREVIEW ? String(p).replace(/^\/brand\//, '/assets/brand/') : p;
+    const faviconHref = brand?.preset === 'keel' && brand.icon ? shop(brand.icon) : defaultFavicon;
+    if (favicon && faviconHref && favicon.getAttribute('href') !== faviconHref) favicon.href = faviconHref;
     $('wm-dark').hidden = $('wm-light').hidden = !wm; $('brand-name').hidden = !!wm;
     // só se troca a imagem quando muda: voltar a pôr o mesmo src recarrega-a (sem cache no monitor) e o logótipo piscava a cada leitura
     const setSrc = (img, src) => { if (img.getAttribute('src') !== src) img.src = src; };

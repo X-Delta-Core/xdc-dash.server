@@ -1033,7 +1033,7 @@ def current_brand():
              'preset': b.get('preset') or '', 'icon': None, 'wordmark': None, 'lockup': None, 'accent': b.get('accent')}
     if b.get('preset'):      # marca pronta: ícone e logótipo completo (claro e escuro) servidos pelo próprio ecrã
         brand['icon'] = _brand_url(b['icon'])
-        brand['wordmark'] = {k: _brand_url(v) for k, v in (b.get('wordmark') or {}).items()}
+        brand['wordmark'] = {k: _brand_url(v) for k, v in (b.get('wordmark') or {}).items()} or None
         if b.get('lockup'):  # logótipo único: o X e o nome num só desenho (o ecrã esconde o ícone à parte)
             brand['lockup'] = {k: _brand_url(v) for k, v in b['lockup'].items()}
     return brand

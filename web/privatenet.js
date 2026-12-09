@@ -54,12 +54,12 @@ SettingsTabs.rede = async function () {
   // à espera do login do Tailscale: volta a perguntar de 3 em 3 s até ficar ligado
   if (n.provider === 'tailscale' && n.tailscale?.login_url && !n.tailscale?.running) NET_POLL = setTimeout(() => { if (location.hash === '#settings/rede') App.rerender(); }, 3000);
   return `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Rede privada ${ready ? badge('ok', 'Pronta') : badge('warn', 'Por configurar')}</h2>`
-    + `<p class="muted">Uma rede privada entre os teus aparelhos e este servidor. Por ela abres o painel no teu computador (com login e 2FA) sem o expor à internet, e é por ela que a aplicação Vigil fala com o servidor. Recomendado: Tailscale.</p></div></div>`
+    + `<p class="muted">O Vigil comunica com o servidor pela rede privada. Para abrir o painel a partir da app, usa o túnel do servidor. Recomendado: Tailscale.</p></div></div>`
     + `<div class="row wrap"><label class="grow2"><small class="muted">Rede</small><br><select data-net-provider aria-label="Rede privada">${options}</select></label></div>`
     + (n.provider === 'tailscale' ? netTailscale(n) : netOther(n))
     + `</section>`
     + `<section class="panel pad stack"><h2>O que passa pela rede privada</h2><div class="kv-list">`
-    + `<div><span>Painel</span><strong>${switchBtn(n.panel, 'net-panel', 'aria-label="Abrir o painel pela rede privada"')} ${n.panel ? 'Abre pela rede privada, com login e verificação em dois passos.' : 'Só pelo túnel SSH.'}</strong></div>`
+    + `<div><span>Painel</span><strong>${switchBtn(n.panel, 'net-panel', 'aria-label="Abrir o painel pela rede privada"')} ${n.panel ? 'Abre pela rede privada, com login e verificação em dois passos.' : 'Acesso por túnel.'}</strong></div>`
     + `<div><span>Aplicação Vigil</span><strong>${n.url ? `Liga-se a <span class="mono">${esc(n.url)}</span>.` : 'Ainda sem endereço: liga a rede primeiro.'} Da internet, nenhum pedido da aplicação entra.</strong></div>`
     + `<div><span>Intervalos aceites</span><strong class="mono">${esc((n.ranges || []).join(', ') || '—')}</strong></div></div></section>`;
 };
@@ -87,7 +87,7 @@ Object.assign(ACTIONS, {
   'net-save': async el => {
     const box = el.closest('section'), provider = $('[data-net-provider]')?.value;
     const cidrs = ($('[data-net-cidrs]', box)?.value || '').split(/[,\s]+/).filter(Boolean), address = ($('[data-net-addr]', box)?.value || '').trim();
-    try { await post('/privatenet', { provider, cidrs, address, panel: true }); UI.toast('Rede privada guardada.', { type: 'success' }); App.rerender(); }
+    try { await post('/privatenet', { provider, cidrs, address }); UI.toast('Rede privada guardada.', { type: 'success' }); App.rerender(); }
     catch (e) { UI.toast(e.message, { type: 'error' }); }
   },
   'net-panel': async () => {
@@ -99,6 +99,6 @@ Object.assign(ACTIONS, {
 
 document.addEventListener('change', async e => {
   const sel = e.target.closest?.('[data-net-provider]'); if (!sel) return;
-  try { await post('/privatenet', { provider: sel.value, cidrs: [], address: '', panel: true }); App.rerender(); }
+  try { await post('/privatenet', { provider: sel.value, cidrs: [], address: '' }); App.rerender(); }
   catch (err) { UI.toast(err.message, { type: 'error' }); }
 });

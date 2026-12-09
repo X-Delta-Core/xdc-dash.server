@@ -198,13 +198,16 @@ const Brand = {
     });
     // paleta da marca pronta (CSS em xdc.css); a cor personalizada do utilizador continua a mandar
     document.documentElement.dataset.brand = d.preset || '';
+    document.documentElement.toggleAttribute('data-custom-brand-logo', Boolean(d.logo));
+    XdcTheme.apply(Theme.current(), Theme.accent());
     BrandText.on(d.name);
     document.title = App.page && Pages[App.page] ? `${Pages[App.page].title} · ${d.name}` : d.name;
   },
 };
 
-/** Marcas prontas lado a lado, cada uma com a pré-visualização do painel, do ecrã de entrada e do monitor. A XDC Control é a padrão. */
+/** Marcas prontas com pré-visualização do painel, da entrada e do monitor. */
 const BRAND_CARDS = [
+  { id: 'keel', key: 'xdc', name: 'Keel', sub: 'X DELTA CORE', about: 'A marca padrão do Keel.', icon: '/assets/brand/keel-mark.svg', wm: null },
   { id: '', key: 'xdc', name: 'XDC Control', sub: 'X DELTA CORE', about: 'A marca original do painel: azul, com o X da X Delta Core.', icon: null, wm: null },
   { id: 'xdeltacore', key: 'xdeltacore', name: 'X Delta Core', sub: '', about: 'Preto, branco e dourado, como em xdeltacore.com. O X sem fundo seguido do nome por extenso: X DELTA CORE.', icon: '/assets/brand/xdc-mark.svg', wm: '/assets/brand/xdeltacore-dark.svg', joined: true },
   { id: 'techlab', key: 'techlab', name: 'TechLab', sub: '', about: 'Ícone TL e logótipo TechLab em fundo escuro.', icon: '/assets/brand/tl-icon.png', wm: '/assets/brand/techlab-dark.png' },
@@ -223,11 +226,11 @@ const BrandGallery = {
     const custom = !b.preset && (b.logo || b.name !== 'XDC Control' || b.subtitle !== 'X DELTA CORE');
     const cards = BRAND_CARDS.map(c => {
       const on = !custom && (b.preset || '') === c.id;
-      return `<article class="brand-card ${on ? 'on' : ''}" data-bc="${c.key}"><header><span class="bp-ico">${c.icon ? `<img src="${esc(c.icon)}" alt="">` : XMARK}</span><strong>${esc(c.name)}</strong>${c.id ? '' : badge('info', 'Padrão')}${on ? badge('ok', 'Em uso') : ''}</header>${BrandGallery.preview(c)}`
+      return `<article class="brand-card ${on ? 'on' : ''}" data-bc="${c.key}"><header><span class="bp-ico">${c.icon ? `<img src="${esc(c.icon)}" alt="">` : XMARK}</span><strong>${esc(c.name)}</strong>${c.id === 'keel' ? badge('info', 'Padrão') : ''}${on ? badge('ok', 'Em uso') : ''}</header>${BrandGallery.preview(c)}`
         + `<footer><small>${esc(c.about)}</small>${on ? `<button type="button" class="button sm" disabled>${icon('check')}Aplicada</button>` : H.btn('Aplicar', 'brand-preset', 'sparkles', 'sm primary', `data-preset="${c.id}"`)}</footer></article>`;
     }).join('');
     return `<section class="set-section" data-brand-keep><h3>Marcas prontas</h3><div class="panel set-card"><div class="brand-gallery">${cards}</div>`
-      + `<div class="set-foot">${custom ? '<span class="muted">Estás a usar uma marca personalizada.</span>' : ''}${b.preset || custom ? H.btn('Repor padrão (XDC Control)', 'brand-preset', 'refresh', 'sm', 'data-preset=""') : ''}</div></div>`
+      + `<div class="set-foot">${custom ? '<span class="muted">Estás a usar uma marca personalizada.</span>' : ''}${b.preset !== 'keel' ? H.btn('Repor padrão (Keel)', 'brand-preset', 'refresh', 'sm', 'data-preset="keel"') : ''}</div></div>`
       + '<p class="set-note">Cada marca muda o ícone, o logótipo (claro e escuro), o nome, o favicon, o título da página, o ecrã de entrada, o ecrã do monitor, o assunto dos alertas e o nome no autenticador de dois passos. A X Delta Core muda também a cor de acento para dourado. O rodapé mantém sempre «© 2026 X DELTA CORE».</p></section>';
   },
 };

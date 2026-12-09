@@ -4,6 +4,10 @@
 
 The XDC Keel interface is plain HTML, CSS and JavaScript in `web/`, with no build step and no UI library. This page describes the design as it is in the code today: every value below is read from `web/style.css`, `web/xdc.css`, `web/glass.css`, `web/apple.css`, `web/theme.js` and `web/core.js`, with the file and line where it lives, so it can be checked and kept in step.
 
+## Keel and Vigil
+
+The two products share graphite, warm gold and the geometry of the rack units. The Vigil aperture identifies monitoring and the open Keel hull identifies the management panel. Keel supplies a gold accent when no theme or custom logo has been chosen. Light mode uses a deeper gold for readable controls.
+
 `web/index.html` loads the style sheets in this order, and the later ones win: `style.css` → `xdc.css` → `glass.css` → `apple.css` → `metrics.css` → `sitesec.css`. `apple.css` comes last and holds the final type, radii and control sizes.
 
 <a name="principles"></a>

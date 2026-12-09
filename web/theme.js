@@ -25,8 +25,10 @@ window.XdcTheme = (() => {
     root.classList.add('t-' + theme);
     for (const p of ['--acc', '--acc-ink', '--acc2']) root.style.removeProperty(p);
     const light = isLight(theme);
+    const keelDefault = root.dataset.brand === 'keel' && !root.hasAttribute('data-custom-brand-logo') && !stored('xdc-theme', '');
     if (light && ACCENTS[theme]) { accent = ACCENTS[theme]; }        // cor do tema sobre fundo claro: o mesmo caminho da personalizada
-    if (theme === 'custom' || (light && ACCENTS[theme])) {
+    if (keelDefault) accent = light ? '#80622a' : '#ddba72';
+    if (keelDefault || theme === 'custom' || (light && ACCENTS[theme])) {
       if (light) root.classList.add('t-claro');
       if (/^#[0-9a-f]{6}$/i.test(accent || '')) {
         root.style.setProperty('--acc', accent);
@@ -40,7 +42,7 @@ window.XdcTheme = (() => {
   let theme = stored('xdc-theme', 'azul');
   theme = legacy[theme] || theme;
   if (!['azul', 'indigo', 'esmeralda', 'ambar', 'rubi', 'claro', 'custom'].includes(theme)) theme = 'azul';
-  try { localStorage.setItem('xdc-theme', theme); } catch { }
+  if (stored('xdc-theme', '')) { try { localStorage.setItem('xdc-theme', theme); } catch { } }
   if (stored('xdc-side', '') === 'pinned') root.classList.add('side-pinned');   // barra lateral fixada
   // modo leve: escolhido pelo utilizador ou, em «automático», ligado em máquinas com pouco processador ou memória
   const effects = () => stored('xdc-fx', 'auto'), weak = () => (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2;

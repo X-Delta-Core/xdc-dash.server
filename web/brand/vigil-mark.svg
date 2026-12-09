@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="XDC Vigil">
-  <!-- XDC Vigil mark (from xdc-vigil.server docs/assets/brand/vigil-mark.svg): an eye whose pupil is a two-unit server stack. -->
+  <!-- XDC Vigil mark: an eye whose pupil is a two-unit server stack with status lights (vigilance over
+       servers). Gold on transparent. Paths use only M/L/H/V/A/Z (circular arcs) so tools/app_icons.py can
+       render every app icon from this file. Do not edit by hand without re-running that script. -->
   <defs>
     <linearGradient id="vigil-gold" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#F3DFA9"/>
@@ -8,11 +10,11 @@
     </linearGradient>
   </defs>
   <g id="vigil-mark" fill="url(#vigil-gold)" fill-rule="evenodd">
-    <!-- Eye: outer almond minus inner almond (pointed ends, thicker at top and bottom). -->
-    <path d="M152 512 A384.2 384.2 0 0 1 872 512 A384.2 384.2 0 0 1 152 512 Z M240 512 A311.2 311.2 0 0 1 784 512 A311.2 311.2 0 0 1 240 512 Z"/>
+    <!-- A broad aperture with clear space around the two rack units. -->
+    <path d="M120 512 A430 430 0 0 1 904 512 A430 430 0 0 1 120 512 Z M208 512 A355 355 0 0 1 816 512 A355 355 0 0 1 208 512 Z"/>
     <!-- Pupil: upper server unit with its status light. -->
-    <path d="M412 420 H612 A20 20 0 0 1 632 440 V482 A20 20 0 0 1 612 502 H412 A20 20 0 0 1 392 482 V440 A20 20 0 0 1 412 420 Z M581 461 A13 13 0 1 0 607 461 A13 13 0 1 0 581 461 Z"/>
+    <path d="M388 405 H636 A24 24 0 0 1 660 429 V462 A24 24 0 0 1 636 486 H388 A24 24 0 0 1 364 462 V429 A24 24 0 0 1 388 405 Z M584 446 A20 20 0 1 0 624 446 A20 20 0 1 0 584 446 Z"/>
     <!-- Pupil: lower server unit with its status light. -->
-    <path d="M412 522 H612 A20 20 0 0 1 632 542 V584 A20 20 0 0 1 612 604 H412 A20 20 0 0 1 392 584 V542 A20 20 0 0 1 412 522 Z M581 563 A13 13 0 1 0 607 563 A13 13 0 1 0 581 563 Z"/>
+    <path d="M388 538 H636 A24 24 0 0 1 660 562 V595 A24 24 0 0 1 636 619 H388 A24 24 0 0 1 364 595 V562 A24 24 0 0 1 388 538 Z M584 579 A20 20 0 1 0 624 579 A20 20 0 1 0 584 579 Z"/>
   </g>
 </svg>

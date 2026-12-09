@@ -103,7 +103,7 @@ def install_binary(log):
     return str(BINARY)
 
 
-def _unit(description, command, extra=''):
+def _unit(description, command, extra='', *, restart='always'):
     return f'''[Unit]
 Description={description}
 After=network-online.target
@@ -111,7 +111,7 @@ Wants=network-online.target
 
 [Service]
 {extra}ExecStart={command}
-Restart=always
+Restart={restart}
 RestartSec=5
 DynamicUser=yes
 NoNewPrivileges=yes

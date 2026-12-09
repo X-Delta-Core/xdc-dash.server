@@ -72,7 +72,8 @@ def brand():
     b = panel.branding()
     preset = panel.PRESETS.get(b.get('preset') or '') or {}
     second, first = _data_uri(panel._logo_path('logo2')), _data_uri(panel._logo_path('logo'))
-    wordmark = _data_uri(BRAND_DIR / preset['wordmark']['dark']) if preset else None
+    dark_wordmark = preset.get('wordmark', {}).get('dark')
+    wordmark = _data_uri(BRAND_DIR / dark_wordmark) if dark_wordmark else None
     icon = _data_uri(BRAND_DIR / preset['icon']) if preset else None
     accent = (preset.get('accent') or {}).get('dark') if preset else None
     accent = b.get('page_color') or accent           # a cor escolhida em Definições → Aparência ganha à da marca

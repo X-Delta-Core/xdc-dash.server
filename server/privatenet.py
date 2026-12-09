@@ -199,7 +199,13 @@ def save(data):
             pass
         if not private:
             raise ValueError('A aplicação só fala com o servidor pela rede privada: usa um IP privado ou um nome *.ts.net.')
-    store.set_setting('privatenet', {'provider': p, 'cidrs': cidrs, 'address': address})
+    panel = data.get('panel')
+    if panel is None:
+        panel = config().get('panel')
+    saved = {'provider': p, 'cidrs': cidrs, 'address': address}
+    if panel is not None:
+        saved['panel'] = panel
+    store.set_setting('privatenet', saved)
     return overview()
 
 
@@ -264,20 +270,11 @@ def disable_serve(log):
 
 
 def panel_allowed():
-    """O painel abre pela rede privada (com login e 2FA)? Por omissão sim, assim que houver uma rede escolhida ou o Tailscale ligado."""
+    """O Tailscale fica reservado à API Vigil por omissão. Respeita a escolha gravada para o painel."""
     cfg = config()
     if 'panel' in cfg:
         return bool(cfg['panel'])
-    return bool(cfg) or (provider() == 'tailscale' and _running_cached())
-
-
-_run_cache = {'at': 0.0, 'value': False}
-
-
-def _running_cached():
-    if time.time() - _run_cache['at'] > 15:
-        _run_cache.update(at=time.time(), value=bool(tailscale_status()['running']))
-    return _run_cache['value']
+    return bool(cfg) and provider() != 'tailscale'
 
 
 _login = {'proc': None, 'started': 0.0}
@@ -312,7 +309,7 @@ class SaveIn(BaseModel):
     provider: str = Field('tailscale', pattern='^(tailscale|netbird|zerotier|lan|other)$')
     cidrs: list[str] = Field([], max_length=10)
     address: str = Field('', max_length=200)
-    panel: bool = True
+    panel: bool | None = None
 
 
 @router.get('')
@@ -332,8 +329,7 @@ def save_route(data: SaveIn):
         save(data.model_dump())
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    store.set_setting('privatenet', {**config(), 'panel': data.panel})
-    store.audit('privatenet.saved', f"{data.provider}{'' if data.panel else ' (sem painel)'}")
+    store.audit('privatenet.saved', f"{data.provider}{'' if panel_allowed() else ' (sem painel)'}")
     return overview_route()
 
 

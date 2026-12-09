@@ -37,12 +37,14 @@ REQUEST_TTL = 300
 CLOCK_SKEW = 60
 NONCE_TTL = 600
 LINK_TTL = 60
+TUNNEL_START_TTL = 90
 MAX_OPEN_OFFERS = 3
 ROLES = ('operator', 'admin')
 PHONES = ('android', 'ios')
 DESKTOPS = ('macos', 'windows', 'linux')
 PLATFORMS = PHONES + DESKTOPS
 TUNNEL_UNIT = 'xdc-vigil-tunnel'
+_tunnel_request_lock = threading.Lock()
 # Caminhos sem sessão do painel: têm a sua própria autenticação (token da oferta, assinatura do dispositivo ou link de uso único).
 PUBLIC_PATHS = ('/api/vigil/pair/claim', '/api/vigil/pair/status')
 PUBLIC_PREFIXES = ('/api/vigil/v1/', '/api/vigil/open/')
@@ -471,7 +473,11 @@ async def summary(request: Request):
     except Exception:
         notes = []
     return {'server': {'id': server_id(), 'name': server_name(), 'keel': core.VERSION, 'host': system.host(), 'hardware': machine.hardware()},
-            'metrics': metric, 'sites': {'total': len(sites), 'published': sum(1 for s in sites if s.get('deployed_at'))},
+            'metrics': metric,
+            'history': [[p['time'], p['cpu'], p['memory']['percent'], p['disk']['percent']] for p in core.metrics(1)],
+            'sites': {'total': len(sites), 'published': sum(1 for s in sites if s.get('deployed_at')),
+                      'items': [{'name': s.get('name') or s['id'], 'published': bool(s.get('deployed_at'))}
+                                for s in sites[:50]]},
             'alerts': {'danger': sum(1 for n in notes if n.get('level') == 'danger'), 'warning': sum(1 for n in notes if n.get('level') == 'warning')},
             'device': {'id': device['id'], 'role': device['role']}, 'tunnel': tunnel_state()}
 
@@ -490,15 +496,17 @@ async def device_alerts(request: Request):
 
 @router.post('/v1/dashboard')
 async def dashboard_link(request: Request):
-    """Link de uso único (60 s) que abre o painel no navegador com a sessão do administrador que emparelhou o dispositivo."""
+    """Link de uso único (60 s) que abre o painel no navegador com a sessão do administrador que emparelhou o dispositivo.
+    Só pelo túnel deste servidor: sem túnel aberto não há link, e o link nunca usa o endereço privado (IP do Tailscale)."""
     device, _ = await _verify(request)
-    tunnel_url = (tunnel_state() or {}).get('url')
+    tunnel_url = (tunnel_state(check_running=True) or {}).get('url')
+    if not tunnel_url:
+        raise HTTPException(409, 'O painel só abre pelo túnel deste servidor. Abra o túnel na aplicação Vigil e tente de novo.')
     token = secrets.token_urlsafe(32)
     store.execute('DELETE FROM vigil_links WHERE expires<?', (time.time() - 3600,))
     store.execute('INSERT INTO vigil_links VALUES (?,?,?,?,NULL)', (hashlib.sha256(token.encode()).hexdigest(), device['id'], device['user_id'], time.time() + LINK_TTL))
     store.audit('vigil.dashboard.link', device['name'])
-    base = tunnel_url or device['url'] or ''
-    return {'path': f'/api/vigil/open/{token}', 'url': f'{base}/api/vigil/open/{token}' if base else None, 'expires': time.time() + LINK_TTL}
+    return {'path': f'/api/vigil/open/{token}', 'url': f'{tunnel_url}/api/vigil/open/{token}', 'expires': time.time() + LINK_TTL}
 
 
 @router.get('/open/{token}')
@@ -507,6 +515,10 @@ def open_link(token: str, request: Request):
     _throttle('open:' + _ip(request), limit=20)
     if not re.fullmatch(r'[A-Za-z0-9_-]{20,64}', token):
         raise HTTPException(404, 'Link inválido.')
+    # Só pelo túnel deste servidor: aberto pelo endereço privado (IP do Tailscale, rede local) o link é recusado sem ser
+    # gasto. O acesso normal ao painel (iniciar sessão no navegador) não muda.
+    if not request_uses_tunnel(request):
+        return HTMLResponse(_page('Só pelo túnel', 'Este link só abre pelo túnel do servidor. Abra o Keel a partir da aplicação Vigil.'), status_code=403)
     with _lock:
         rows = store.query('SELECT * FROM vigil_links WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
         if not rows or rows[0]['used'] or rows[0]['expires'] < time.time():
@@ -558,10 +570,20 @@ def _page(title, text, refresh=False):
 
 
 # ---------------------------------------------------------------- túnel temporário de acesso ao painel
-def tunnel_state():
+def _tunnel_invocation():
+    return system.run(['systemctl', 'show', '-p', 'InvocationID', '--value', TUNNEL_UNIT], timeout=3).strip()
+
+
+def tunnel_state(*, check_running=False):
     saved = store.setting('vigil:tunnel') or {}
     if not saved or saved.get('expires', 0) < time.time():
         return None
+    if check_running and saved.get('invocation'):
+        try:
+            if _tunnel_invocation() != saved['invocation']:
+                return None
+        except RuntimeError:
+            return None
     return saved
 
 
@@ -584,14 +606,23 @@ def tunnel_host_allowed(host):
     return bool(saved and host and saved.get('host') == host.lower().split(':')[0])
 
 
+def request_uses_tunnel(request):
+    """O cloudflared entrega o pedido à porta local do painel."""
+    try:
+        local = request.client and ipaddress.ip_address(request.client.host).is_loopback
+    except ValueError:
+        return False
+    return bool(local and tunnel_host_allowed(request.headers.get('host', '')))
+
+
 @router.get('/v1/tunnel')
 async def tunnel_get(request: Request):
     await _verify(request)
-    saved = tunnel_state()
+    saved = tunnel_state(check_running=True)
     starting = store.setting('vigil:tunnel:starting') or 0
     if saved:
         return {'state': 'open', 'url': saved['url'], 'expires': saved['expires']}
-    return {'state': 'starting' if time.time() - starting < 90 else 'closed'}
+    return {'state': 'starting' if time.time() - starting < TUNNEL_START_TTL else 'closed'}
 
 
 @router.post('/v1/tunnel')
@@ -603,43 +634,78 @@ async def tunnel_open(request: Request):
         raise HTTPException(400, 'A duração do túnel tem de ser entre 5 e 120 minutos.')
     system.require_linux()
     from . import tunnel
-    store.set_setting('vigil:tunnel:starting', time.time())
+    starting_key = 'vigil:tunnel:starting'
 
-    def perform(log):
+    def start(log):
+        if store.setting(starting_key) != attempt or time.time() - attempt >= TUNNEL_START_TTL:
+            return
         command = tunnel.install_binary(log)
         port = int(os.environ.get('XDC_PORT', '8095'))
         unit = TUNNEL_UNIT
-        (tunnel.UNIT_DIR / f'{unit}.service').write_text(tunnel._unit('XDC Keel: túnel temporário pedido pela aplicação Vigil',
-                                                                     f'{command} tunnel --no-autoupdate --url http://127.0.0.1:{port}',
-                                                                     f'RuntimeMaxSec={minutes * 60}\n'))
-        system.run(['systemctl', 'daemon-reload'])
-        since = int(time.time()) - 1
-        system.run(['systemctl', 'restart', unit])
+        with _tunnel_request_lock:
+            if store.setting(starting_key) != attempt or time.time() - attempt >= TUNNEL_START_TTL:
+                return
+            (tunnel.UNIT_DIR / f'{unit}.service').write_text(tunnel._unit(
+                'XDC Keel: túnel temporário pedido pela aplicação Vigil',
+                f'{command} tunnel --no-autoupdate --url http://127.0.0.1:{port}',
+                f'RuntimeMaxSec={minutes * 60}\n', restart='no'), encoding='utf-8')
+            system.run(['systemctl', 'daemon-reload'])
+            system.run(['systemctl', 'restart', unit])
+            expires = time.time() + minutes * 60
+            invocation = _tunnel_invocation()
+            if not re.fullmatch(r'[0-9a-f]{32}', invocation) or invocation == '0' * 32:
+                raise RuntimeError('Não foi possível identificar o arranque do túnel.')
         for _ in range(30):
             time.sleep(2)
-            found = tunnel.QUICK_URL.findall(system.run(['journalctl', '-u', unit, '--since', f'@{since}', '--no-pager', '-o', 'cat'], check=False))
-            if found:
-                url = found[-1]
-                store.set_setting('vigil:tunnel', {'url': url, 'host': url.split('://', 1)[1].lower(), 'expires': time.time() + minutes * 60,
-                                                   'device': device['id']})
-                _tunnel_cache['at'] = 0.0
-                log(f'Túnel Vigil aberto por {minutes} min: {url}')
-                return
-        tunnel.stop_service(unit)
+            found = tunnel.QUICK_URL.findall(system.run(
+                ['journalctl', f'_SYSTEMD_INVOCATION_ID={invocation}', '--no-pager', '-o', 'cat'], check=False))
+            with _tunnel_request_lock:
+                if store.setting(starting_key) != attempt:
+                    return
+                if found:
+                    url = found[-1]
+                    store.set_setting('vigil:tunnel', {'url': url, 'host': url.split('://', 1)[1].lower(), 'expires': expires,
+                                                       'device': device['id'], 'invocation': invocation})
+                    _tunnel_cache['at'] = 0.0
+                    log(f'Túnel Vigil aberto por {minutes} min: {url}')
+                    return
         raise RuntimeError('A Cloudflare não devolveu um endereço para o túnel.')
 
-    store.audit('vigil.tunnel.open', f"{device['name']} · {minutes} min")
-    job = _core().enqueue('vigil.tunnel', perform, unique=True)
-    return {'state': 'starting', 'job': job.get('job_id')}
+    def perform(log):
+        try:
+            start(log)
+        finally:
+            with _tunnel_request_lock:
+                if store.setting(starting_key) == attempt:
+                    store.execute('DELETE FROM settings WHERE key=?', (starting_key,))
+                    if not tunnel_state() and (tunnel.UNIT_DIR / f'{TUNNEL_UNIT}.service').exists():
+                        tunnel.stop_service(TUNNEL_UNIT)
+
+    with _tunnel_request_lock:
+        saved = tunnel_state(check_running=True)
+        if saved:
+            return {'state': 'open', 'url': saved['url'], 'expires': saved['expires']}
+        if store.setting(starting_key) and (existing := _core().running_job('vigil.tunnel')):
+            return {'state': 'starting', 'job': existing}
+        attempt = time.time()
+        store.set_setting(starting_key, attempt)
+        try:
+            job = _core().enqueue('vigil.tunnel', perform, unique=False)
+        except Exception:
+            store.execute('DELETE FROM settings WHERE key=?', (starting_key,))
+            raise
+        store.audit('vigil.tunnel.open', f"{device['name']} · {minutes} min")
+        return {'state': 'starting', 'job': job.get('job_id')}
 
 
 def close_tunnel():
-    if system.LINUX:
-        from . import tunnel
-        if (tunnel.UNIT_DIR / f'{TUNNEL_UNIT}.service').exists():
-            tunnel.stop_service(TUNNEL_UNIT)
-    store.execute('DELETE FROM settings WHERE key IN (?,?)', ('vigil:tunnel', 'vigil:tunnel:starting'))
-    _tunnel_cache['at'] = 0.0
+    with _tunnel_request_lock:
+        store.execute('DELETE FROM settings WHERE key IN (?,?)', ('vigil:tunnel', 'vigil:tunnel:starting'))
+        _tunnel_cache['at'] = 0.0
+        if system.LINUX:
+            from . import tunnel
+            if (tunnel.UNIT_DIR / f'{TUNNEL_UNIT}.service').exists():
+                tunnel.stop_service(TUNNEL_UNIT)
 
 
 @router.delete('/v1/tunnel')

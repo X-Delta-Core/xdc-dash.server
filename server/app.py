@@ -367,15 +367,15 @@ async def security(request: Request, call_next):
     if proxied and not is_loopback(proxied) and not os.environ.get('XDC_ORIGIN'):
         peer = proxied
     # o túnel temporário que a aplicação Vigil abriu (com prazo) também conta como acesso autorizado
-    vigil_tunnel = vigil.tunnel_host_allowed(request.headers.get('host', ''))
+    vigil_tunnel = vigil.request_uses_tunnel(request)
     # A Vigil só fala com o painel pela rede privada (Tailscale, NetBird, ZeroTier, rede local ou outra VPN): o endereço real de quem
     # pede (já sem o proxy local, p.ex. Tailscale Serve) tem de estar nos intervalos dessa rede. Da internet, nem assinado entra.
     real_peer = forwarded_peer(request) or (request.client.host if request.client else '')
     private_peer = privatenet.peer_allowed(real_peer) if not is_loopback(real_peer) else False
-    if vigil.is_device_route(path) and not is_loopback(real_peer) and not private_peer and not vigil_tunnel:
+    if vigil.is_device_route(path) and not is_loopback(real_peer) and not private_peer:
         return JSONResponse({'detail': 'A aplicação Vigil só funciona pela rede privada deste servidor (Tailscale ou a VPN escolhida).',
                              'private_network_required': True}, status_code=403)
-    # pela rede privada configurada o painel também abre (com login e 2FA), p.ex. «Abrir Keel» na aplicação
+    # O acesso direto ao painel depende da opção da rede privada. A API Vigil continua disponível nessa rede.
     if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/') and not vigil_tunnel \
             and not (private_peer and (vigil.is_device_route(path) or privatenet.panel_allowed())) \
             and not (await asyncio.to_thread(cfaccess.username_for, request.headers, request.cookies))[0]:   # login Cloudflare Access válido também serve
