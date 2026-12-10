@@ -640,9 +640,10 @@ class TailnetTests(unittest.TestCase):
         with patch.object(privatenet, 'provider', return_value='tailscale'), \
                 patch.object(privatenet.system, 'LINUX', True), \
                 patch.object(privatenet, '_tailnet_peers', (0, frozenset())), \
-                patch.object(privatenet.time, 'monotonic', side_effect=[10, 10, 10, 15]), \
+                patch.object(privatenet.time, 'monotonic', side_effect=[10, 10, 10, 10, 15]), \
                 patch.object(privatenet.system, 'run', side_effect=[json.dumps(snapshot), '{"BackendState":"Stopped"}']):
             self.assertTrue(privatenet.device_peer_allowed(member))
+            self.assertTrue(privatenet.device_peer_allowed('::ffff:100.101.102.103'))
             self.assertTrue(privatenet.device_peer_allowed('fd7a:115c:a1e0:0:0:0:0:3'))
             self.assertFalse(privatenet.device_peer_allowed('100.101.102.104'))
             self.assertFalse(privatenet.device_peer_allowed(member))

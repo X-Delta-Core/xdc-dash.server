@@ -482,6 +482,8 @@ async def summary(request: Request):
     core = _core()
     metric = core.latest or system.sample()
     sites = store.sites()
+    site_items = sites[:50]
+    operations = _project_operations(site_items)
     try:
         from . import features
         notes = features.cached('notifications', 15, features.notifications)
@@ -492,12 +494,23 @@ async def summary(request: Request):
             'history': [[p['time'], p['cpu'], p['memory']['percent'], p['disk']['percent']] for p in core.metrics(1)],
             'sites': {'total': len(sites), 'published': sum(1 for s in sites if s.get('deployed_at')),
                       'items': [{'id': s['id'], 'name': s.get('name') or s['id'], 'published': bool(s.get('deployed_at')),
-                                 'restartable': device['role'] == 'admin' and _restartable(s)}
-                                for s in sites[:50]]},
+                                 'restartable': device['role'] == 'admin' and _restartable(s),
+                                 'deployed_at': s.get('deployed_at'), 'restart_status': operations.get(s['id'])}
+                                for s in site_items]},
             'alerts': {'danger': sum(1 for n in notes if n.get('level') == 'danger'), 'warning': sum(1 for n in notes if n.get('level') == 'warning')},
             'device': {'id': device['id'], 'role': device['role']}, 'tunnel': tunnel_state(),
             'pin_digits': store.setting('vigil:pin-digits', 0),
             'processes': [{key: p[key] for key in ('pid', 'name', 'cpu', 'memory')} for p in core.cached_processes[:10]]}
+
+
+def _project_operations(sites):
+    kinds = [f"site.{site['id']}.restart" for site in sites]
+    if not kinds:
+        return {}
+    placeholders = ','.join('?' for _ in kinds)
+    rows = store.query(f'SELECT kind,status FROM jobs WHERE rowid IN (SELECT MAX(rowid) FROM jobs '
+                       f'WHERE kind IN ({placeholders}) GROUP BY kind)', tuple(kinds))
+    return {row['kind'][5:-8]: row['status'] for row in rows}
 
 
 @router.get('/v1/alerts')
@@ -1022,14 +1035,23 @@ def revoke(device_id, actor='admin'):
 
 @router.get('/devices')
 def devices(request: Request):
+    from . import tunnel
+
     ready()
     _admin(request)
     rows = store.query('SELECT id,name,platform,role,parent,created,last_seen,last_ip FROM vigil_devices WHERE revoked IS NULL ORDER BY created')
     keel = identity_public()
+    active = tunnel_state(check_running=True)
+    published_host = store.setting('vigil:tunnel:bound')
+    denied = store.query("SELECT time,detail FROM audit WHERE action='vigil.tunnel.denied' ORDER BY id DESC LIMIT 1")
     return {'devices': rows, 'fingerprint': fingerprint(keel), 'server': {'id': server_id(), 'name': server_name()}, 'tunnel': tunnel_state(),
             'hardware': {'detected': machine.detect(), 'chosen': machine.chosen_kind(), 'kinds': [[k, machine.LABELS[k]] for k in machine.KINDS]},
             'two_factor': bool(accounts.current_user(request).get('totp_enabled')),
-            'network': _network_brief(), 'tunnel_config': tunnel_configuration()}
+            'network': _network_brief(), 'tunnel_config': tunnel_configuration(),
+            'diagnostics': {'published_host': published_host, 'window_open': bool(active),
+                            'connector_running': bool(active) or bool(published_host and tunnel._active(TUNNEL_UNIT)),
+                            'last_contact': max((row['last_seen'] or 0 for row in rows), default=0),
+                            'last_denied': denied[0] if denied else None}}
 
 
 def _network_brief():

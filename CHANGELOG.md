@@ -76,6 +76,13 @@ XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use,
 
 <a name="v0-9-1"></a>
 
+## 0.9.2 · 2026-12-10
+
+- Added Vigil access diagnostics with the configured private route, published domain, access window and latest authenticated contact.
+- Added a stable GitHub release channel and optional automatic installation. Updates check available disk space and require a data snapshot before replacing panel files.
+- The Vigil summary now includes the last deployment and restart status for each project.
+- Project overviews show the last deployment, cached certificate check and latest general site backup.
+
 ## 0.9.1 · 2026-12-06
 
 <img src="docs/assets/v1/cl-0.9.1-en.svg" width="100%" alt="0.9.1 · 2026-12-06 — Visits for every site, video calls that work on any network, and each site state with its own words"/>

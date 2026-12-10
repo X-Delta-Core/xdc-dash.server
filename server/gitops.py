@@ -27,7 +27,7 @@ BRANCH_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,100}')
 PANEL_ROOT = Path(__file__).resolve().parents[1]
 PANEL_REPOSITORY = 'https://github.com/X-Delta-Core/xdc-keel.server.git'
 PANEL_DEFAULT = {'repository': PANEL_REPOSITORY, 'branch': 'main', 'credential': None,
-                 'auto_check': True, 'interval': 5, 'require_verified': False}
+                 'auto_check': True, 'auto_install': False, 'channel': 'branch', 'interval': 5, 'require_verified': False}
 # Endereços antigos do repositório oficial. O GitHub reencaminha-os, mas o painel passa a usar o nome novo para não depender disso.
 PANEL_RENAMED = {('x-delta-core', 'xdc-dash.server')}
 # Só o código do painel é substituído numa atualização; dados, sites, domínios, bases de dados e definições vivem fora (XDC_DATA, /srv/xdc).
@@ -475,6 +475,20 @@ def panel_current():
     return None
 
 
+def panel_target(cfg, token, etag=None):
+    if cfg.get('channel') != 'stable':
+        return head(cfg['repository'], cfg['branch'], token, etag=etag)
+    owner, repo = parse(cfg['repository'])
+    response = gh(f'/repos/{owner}/{repo}/releases/latest', token)
+    if response.status_code != 200:
+        raise GitError(f'Não foi possível obter a versão estável (HTTP {response.status_code}).')
+    release = response.json()
+    tag = release.get('tag_name', '')
+    if release.get('draft') or release.get('prerelease') or not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
+        raise GitError('A versão publicada não tem uma tag estável válida.')
+    return {**head(cfg['repository'], tag, token), 'tag': tag}
+
+
 def panel_status(force=False):
     cfg = panel_config()
     cached = store.setting('panel:status')
@@ -490,7 +504,7 @@ def panel_status(force=False):
         out = {'checked': time.time(), 'current': current, 'latest': None, 'available': False, 'compare': None, 'error': None}
         try:
             token = token_for(cfg.get('credential'))
-            latest = head(cfg['repository'], cfg['branch'], token, etag=(cached or {}).get('etag') if cached and cached.get('current') == current and not force else None)
+            latest = panel_target(cfg, token, etag=(cached or {}).get('etag') if cached and cached.get('current') == current and not force else None)
             if latest.get('not_modified') and cached:
                 cached['checked'] = time.time()
                 cached['error'] = None
@@ -511,7 +525,7 @@ def panel_status(force=False):
     caps = system.capabilities()
     dismissed = store.setting('panel:dismissed')
     hidden = any(c['id'] == cfg.get('credential') and c.get('purpose') == 'panel' for c in credentials())
-    shown = {k: cfg[k] for k in ['repository', 'branch', 'credential', 'auto_check', 'interval', 'require_verified']}
+    shown = {k: cfg[k] for k in ['repository', 'branch', 'channel', 'credential', 'auto_check', 'auto_install', 'interval', 'require_verified']}
     if hidden:
         shown['credential'] = None
     return {**out, 'config': {**shown, 'credential_hidden': hidden},
@@ -603,12 +617,16 @@ def panel_apply(log, sha=None):
     system.require_linux()
     cfg = panel_config()
     token = token_for(cfg.get('credential'))
-    target = head(cfg['repository'], cfg['branch'], token)
+    target = panel_target(cfg, token)
     if sha and target['sha'] != sha:
-        raise GitError('Há um commit mais recente na branch; revê a proposta de atualização.')
+        raise GitError('A proposta já não corresponde ao commit mais recente do canal; revê a atualização.')
     if cfg.get('require_verified') and not target.get('verified'):
         raise GitError('Atualização recusada: o commit não tem assinatura verificada pelo GitHub e a definição «Exigir commits assinados» está ativa.')
     owner, repo = parse(cfg['repository'])
+    space = 128 * 1024 * 1024
+    for location in (store.DATA, PANEL_ROOT):
+        if shutil.disk_usage(location).free < space:
+            raise GitError(f'Espaço insuficiente para preparar a atualização em {location}. São necessários pelo menos 128 MiB livres.')
     log(f"A descarregar {owner}/{repo}@{target['sha'][:12]}…")
     try:
         r = httpx.get(f"{GITHUB}/repos/{owner}/{repo}/tarball/{target['sha']}", headers=_headers(token), timeout=120, follow_redirects=True)
@@ -631,21 +649,21 @@ def panel_apply(log, sha=None):
         try:
             from . import snapshots
             log('Cópia dos dados do painel: ' + snapshots.create('antes-de-atualizar', log=lambda m: None))
-        except Exception as exc:  # a atualização não falha por causa da cópia, mas avisa
-            log(f'Aviso: não foi possível copiar os dados do painel ({exc}).')
+        except Exception as exc:
+            raise GitError(f'Atualização cancelada: não foi possível criar a cópia dos dados ({exc}).') from exc
         backup = _backup(panel_current() or 'local')
         log(f'Cópia de segurança: {backup.name}')
-        _install_tree(source, log)
         try:
+            _install_tree(source, log)
             if (PANEL_ROOT / 'requirements.txt').read_text() != old_req:
                 log('Dependências alteradas: pip install -r requirements.txt…')
                 log(system.run([_python(), '-m', 'pip', 'install', '-q', '-r', str(PANEL_ROOT / 'requirements.txt')], timeout=900))
             system.run([_python(), '-c', 'import server.app'], cwd=str(PANEL_ROOT), timeout=60)
+            (PANEL_ROOT / '.xdc-commit').write_text(target['sha'])
         except Exception as exc:
             log('A nova versão falhou a verificação; a repor a cópia de segurança…')
             _restore(backup, log)
             raise GitError('Atualização revertida: ' + str(exc)[-800:]) from exc
-        (PANEL_ROOT / '.xdc-commit').write_text(target['sha'])
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     store.set_setting('panel:status', None)
@@ -681,9 +699,24 @@ def panel_rollback(name, log):
 def watch_once(enqueue):
     """Called every minute from the app: refresh due checks and trigger auto deploys."""
     cfg = panel_config()
-    if cfg.get('auto_check'):
+    if cfg.get('auto_check') or cfg.get('auto_install'):
         try:
-            panel_status()
+            status = panel_status()
+            latest = status.get('latest') or {}
+            sha = latest.get('sha')
+            comparison = status.get('compare') or {}
+            if (system.LINUX and cfg.get('auto_install') and status.get('available') and not status.get('error')
+                    and comparison.get('status') == 'ahead' and sha
+                    and (not cfg.get('require_verified') or latest.get('verified'))
+                    and sha not in (store.setting('panel:auto-attempt'), store.setting('panel:dismissed'))):
+                def apply_automatic(log, target=sha, source=cfg):
+                    if panel_config() != source or store.setting('panel:dismissed') == target:
+                        return
+                    store.set_setting('panel:auto-attempt', target)
+                    store.audit('panel.update.automatic', target[:12])
+                    return panel_apply(log, target)
+
+                enqueue('panel.update', apply_automatic, unique=True)
         except Exception:
             pass
     from . import adopt, apis, deploy

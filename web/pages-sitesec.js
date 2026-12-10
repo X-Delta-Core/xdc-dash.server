@@ -86,8 +86,26 @@ const SiteHealth = {
 
 const _siteResumo = SiteTabs.resumo;
 SiteTabs.resumo = async (s, data, ctx) => {
-  const [html, health] = await Promise.all([_siteResumo(s, data, ctx), SiteHealth.panel(s).catch(() => '')]);
-  return html + health;
+  const project = encodeURIComponent(s.id);
+  const [html, health, security, backups] = await Promise.all([
+    _siteResumo(s, data, ctx),
+    SiteHealth.panel(s).catch(() => ''),
+    api(`/sites/${project}/security`).catch(() => null),
+    api('/backup/center').catch(() => null),
+  ]);
+  const certificate = security?.audit?.items?.find(i => i.id === 'cert');
+  const latestBackup = (backups?.tasks || [])
+    .filter(task => task.include?.sites)
+    .reduce((latest, task) => Math.max(latest, Number(task.state?.last_ok) || 0), 0);
+  const securityLabel = certificate ? esc(certificate.detail) : 'Sem verificação registada';
+  const backupLabel = latestBackup ? esc(fmt.ago(latestBackup)) : backups ? 'Sem cópia registada' : 'Estado indisponível';
+  const operations = `<section class="panel pad stack"><div class="row wrap"><h2>Operação do projeto</h2><a class="button sm" href="#settings/vigil">${icon('eye')} Diagnóstico Vigil</a></div>
+    <div class="kv-list">
+      <div><span>Última publicação</span><strong>${s.deployed_at ? esc(fmt.ago(s.deployed_at)) : 'Por publicar'}</strong></div>
+      <div><span>Certificado · última auditoria</span><a class="section-link" href="#sites/${project}?tab=seguranca">${securityLabel}</a></div>
+      <div><span>Última cópia geral de sites</span><a class="section-link" href="#backups">${backupLabel}</a></div>
+    </div></section>`;
+  return operations + html + health;
 };
 
 const _sitesMount = Pages.sites.mount;

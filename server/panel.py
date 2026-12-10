@@ -399,7 +399,8 @@ def site_git(site_id: str, force: bool = False):
 @router.get('/panel')
 def panel_info(force: bool = False):
     st = gitops.panel_status(force)
-    return {'version': _core().VERSION, 'channel': st['config']['branch'], 'data': str(store.DATA), 'update': st, 'capabilities': system.capabilities()}
+    return {'version': _core().VERSION, 'channel': 'stable' if st['config'].get('channel') == 'stable' else st['config']['branch'],
+            'data': str(store.DATA), 'update': st, 'capabilities': system.capabilities()}
 
 
 class PanelConfigIn(BaseModel):
@@ -407,8 +408,10 @@ class PanelConfigIn(BaseModel):
     branch: str = 'main'
     credential: str | None = None
     auto_check: bool = True
+    auto_install: bool = False
+    channel: str = Field('branch', pattern=r'^(branch|stable)$')
     interval: int = Field(5, ge=1, le=1440)
-    require_verified: bool = False
+    require_verified: bool | None = None
 
 
 class AccessData(BaseModel):
@@ -455,11 +458,16 @@ def panel_config_set(data: PanelConfigIn):
     if not gitops.BRANCH_RE.fullmatch(data.branch):
         raise HTTPException(400, 'Branch inválida.')
     config = data.model_dump()
-    previous = gitops.panel_config().get('credential')
+    saved = gitops.panel_config()
+    if data.require_verified is None:
+        config['require_verified'] = saved['require_verified']
+    previous = saved.get('credential')
     if not data.credential and previous and any(c['id'] == previous and c.get('purpose') == 'panel' for c in gitops.credentials()):
         config['credential'] = previous  # a credencial interna não se perde ao guardar o formulário
     gitops.token_for(config['credential'])
     store.set_setting('panel:update', config)
+    if data.auto_install:
+        store.set_setting('panel:auto-attempt', None)
     store.set_setting('panel:status', None)
     store.audit('panel.update.config', f'{data.repository}@{data.branch}')
     return gitops.panel_status(force=True)
@@ -482,7 +490,7 @@ def panel_update(data: ShaIn):
     st = gitops.panel_status()
     if not st.get('latest') or st['latest']['sha'] != data.sha:
         raise HTTPException(409, 'Existe uma versão mais recente; revê a proposta de atualização.')
-    return _core().enqueue('panel.update', lambda log: gitops.panel_apply(log, data.sha))
+    return _core().enqueue('panel.update', lambda log: gitops.panel_apply(log, data.sha), unique=True)
 
 
 class BackupIn(BaseModel):

@@ -138,7 +138,8 @@ def device_peer_allowed(peer):
     if provider() != 'tailscale' or not system.LINUX:
         return peer_allowed(peer)
     try:
-        address = str(ipaddress.ip_address(peer.split('%')[0]))
+        ip = ipaddress.ip_address((peer or '').split('%')[0])
+        address = str(getattr(ip, 'ipv4_mapped', None) or ip)
     except (AttributeError, ValueError):
         return False
     global _tailnet_peers
@@ -181,6 +182,9 @@ def vigil_url():
             return None
         if ts['serve'] and ts['dns']:
             return f"https://{ts['dns']}"
+        bind = os.environ.get('XDC_BIND', '0.0.0.0')
+        if bind not in ('0.0.0.0', '::', ts['ip']):
+            return None
         return f"http://{ts['ip']}:{port()}" if ts['ip'] else None
     if p == 'lan':
         lan = next((a for i, a in addresses() if a.version == 4 and is_private_ip(a) and not str(a).startswith('100.')

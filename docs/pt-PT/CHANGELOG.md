@@ -76,6 +76,13 @@ O XDC Keel (antes XDC Control) está na fase **0.x**: já funciona e é usado, m
 
 <a name="v0-9-1"></a>
 
+## 0.9.2 · 2026-12-10
+
+- Diagnóstico de acesso da Vigil com endereço privado, domínio publicado, estado da janela de acesso e último contacto autenticado.
+- Canal de versões estáveis do GitHub e instalação automática opcional, com verificação de espaço e cópia dos dados antes de atualizar.
+- Última publicação e estado do reinício de cada projeto no resumo da Vigil.
+- Resumo de cada projeto com a última publicação, auditoria do certificado e cópia geral de sites.
+
 ## 0.9.1 · 2026-12-06
 
 <img src="../assets/v1/cl-0.9.1-pt.svg" width="100%" alt="0.9.1 · 2026-12-06 — Visitas de todos os sites, videochamadas que funcionam em qualquer rede e cada estado do site com as suas palavras"/>
