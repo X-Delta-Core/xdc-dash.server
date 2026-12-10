@@ -146,6 +146,7 @@ Keel rejects the request if the clock differs by more than **60 seconds**, if th
 |---|---|---|
 | `GET /api/vigil/v1/summary` | operator | Server name, Keel version, uptime, CPU, memory, disks, load, network, sites up/down, open alerts. |
 | `GET /api/vigil/v1/alerts` | operator | Recent alerts. |
+| `POST /api/vigil/v1/sites/restart` | admin | Queues a restart of a published project with a managed runtime, given its ID. Reuses Keel's restart queue. |
 | `POST /api/vigil/v1/dashboard` | operator | One-time link that signs the user into the Keel dashboard in a browser: `{"path", "url", "expires"}`. Requires the server's open HTTPS tunnel. Valid 60 s, single use; the app opens it in the system browser. |
 | `GET /api/vigil/v1/tunnel` | operator | Tunnel state: `{"state": "open", "url", "expires"}`, `{"state": "starting"}` or `{"state": "closed"}`. |
 | `POST /api/vigil/v1/tunnel` | admin | Starts temporary Keel access (body `{"minutes": 5..120}`, default 15). The response is `starting` while the tunnel is being started and `open` with its existing URL once available. Poll `GET` every 2 s. A repeated request reuses the running service and preserves its expiry. |
@@ -155,9 +156,17 @@ Keel rejects the request if the clock differs by more than **60 seconds**, if th
 
 In Keel, open **Definições → Aplicação Vigil → Endereço do túnel Vigil** and select a connected Cloudflare zone. The default is `vigil.<zone>`. Choose an available hostname in the selected zone for each Keel, for example `vigil.example.com` and `vigil2.example.com`. The zone token needs DNS Edit and Cloudflare Tunnel Edit for the zone and account. On first open, Keel provisions a dedicated named tunnel and a proxied CNAME. If the hostname is already in use, choose a different one. When changing the address, the old CNAME stays in Cloudflare and can be removed there after confirming it is no longer needed.
 
-The connector forwards the configured hostname to the instance's loopback port, set by `XDC_PORT` (8095 by default). Different machines can reuse port 8095. The connector stops when the access window ends. The signed API and pairing still run over the server's private network. The browser redeems the one-time link only on the active tunnel hostname.
+The connector forwards the configured hostname to the instance's loopback port, set by `XDC_PORT` (8095 by default). Different machines can reuse port 8095. The connector stays online to serve the 403 page when the access window closes. The signed API and pairing still run over the server's private network. The browser redeems the one-time link only on the active tunnel hostname.
 
-To verify a deployment, open Keel from a paired Android device and a paired Windows device while on the configured private network. Repeat with a second server using a different hostname. Check that the signed API fails after disconnecting the private network, each browser opens the correct server, and the tunnel stops responding after closure.
+The browser session belongs to the paired device that requested its link. The app renews proof of private connectivity every eight seconds while it is able to run. The server blocks an expired proof at 25 seconds and closes its live streams. Closing the access window blocks subsequent requests immediately. Rejoining the network after expiry requires a new link. If the OS suspends the app while the browser is in use, the same time limit applies. A stopped connector or offline VPS cannot serve the Keel's 403 page.
+
+On Linux with Tailscale selected, Keel checks the source IP against the running daemon's tailnet view. This applies to the signed Vigil API and to the private proof behind browser sessions. Vigil hides server identities and telemetry when the signed refresh fails, and clears previously displayed data when a mobile session goes into the background. Other explicitly configured private network providers keep their existing rules.
+
+Blocked browser visits are recorded in Keel's Audit with the connecting IP, country or city when supplied by Cloudflare, and the reported browser user agent. The panel surfaces a notification and limits duplicate events from the same IP. In **Definições → Aplicação Vigil**, the administrator can require four or six PIN digits for the mobile UI. Each device sets its own PIN in its system vault and uses local biometrics when enabled.
+
+To verify a deployment, open Keel from a paired Android device and a paired Windows device while on the configured private network. Repeat with a second server using a different hostname. Check that the signed API fails after disconnecting the private network, each browser opens the correct server, and closing the access window replaces the panel with the deny page.
+
+On an upgrade from a temporary connector, open the Vigil tunnel once to install the new service configuration. Then close the access window and check that the hostname serves the 403 page while `xdc-vigil-tunnel.service` remains healthy. If the panel reports an older `xdc-visual-tunnel.service` failure, inspect that unit's journal and confirm whether it owns any active hostname before changing its state.
 
 The summary can also include one hour of telemetry as `history` points `[unix time, CPU %, memory %, disk %]` and a list of site names and publication states in `sites.items`. Older Keel builds can omit both fields.
 

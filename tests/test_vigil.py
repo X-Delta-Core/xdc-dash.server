@@ -126,6 +126,7 @@ class VigilTests(unittest.TestCase):
         for table in ('vigil_offers', 'vigil_requests', 'vigil_devices', 'vigil_nonces', 'vigil_links'):
             store.execute(f'DELETE FROM {table}')
         vigil._attempts.clear()
+        vigil._private_leases.clear()
         vigil._tunnel_cache['at'] = 0
         store.execute("DELETE FROM settings WHERE key LIKE 'vigil:tunnel%' OR key IN ('vigil:sessions', 'vigil:hardware', 'privatenet')")
         # A conta de teste passa a ter segundo passo: o emparelhamento exige-o (código de teste: OTP).
@@ -134,7 +135,8 @@ class VigilTests(unittest.TestCase):
         from server import privatenet
         for p in (patch.object(vigil, '_admin', lambda request: {**real_admin(request), 'totp_enabled': 1}),
                   patch.object(vigil.accounts, 'verify_second_factor', lambda user, code: code == OTP),
-                  patch.object(privatenet, 'peer_allowed', lambda ip: True)):
+                  patch.object(privatenet, 'peer_allowed', lambda ip: True),
+                  patch.object(privatenet, 'device_peer_allowed', lambda ip: privatenet.peer_allowed(ip))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -181,7 +183,7 @@ class VigilTests(unittest.TestCase):
         d = self.pair()
         open_tunnel()
         link = d.signed('POST', '/api/vigil/v1/dashboard').json()
-        browser = TestClient(module.app, client=('127.0.0.1', 50000))
+        browser = TestClient(module.app, base_url=TUNNEL, client=('127.0.0.1', 50000))
         self.addCleanup(browser.close)
         browser.get(link['path'], headers={'host': TUNNEL_HOST})
         csrf = browser.get('/api/auth/status').json()['csrf']
@@ -406,8 +408,27 @@ class VigilTests(unittest.TestCase):
     def test_operator_cannot_open_tunnels_or_delegate(self):
         d = self.pair('operator')
         self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {'minutes': 15}).status_code, 403)
+        self.assertEqual(d.signed('POST', '/api/vigil/v1/sites/restart', {'id': 'demo'}).status_code, 403)
         desktop = Device(self.client, 'windows')
         self.assertEqual(d.signed('POST', '/api/vigil/v1/devices', {'device_key': desktop.public, 'name': 'PC', 'platform': 'windows'}).status_code, 403)
+
+    def test_mobile_restart_queues_only_supported_published_projects(self):
+        from server import app as module, deploy
+        d = self.pair('admin')
+        project = {'id': 'demo', 'runtime': 'docker', 'deployed_at': 1}
+        with patch.object(store, 'site', return_value=project), \
+                patch.object(module, 'enqueue', return_value={'job_id': 'job'}) as enqueue, \
+                patch.object(deploy, 'restart') as restart:
+            path = '/api/vigil/v1/sites/restart'
+            self.assertEqual(d.signed('POST', path, {'id': '../demo'}).status_code, 400)
+            self.assertEqual(d.signed('POST', path, {'id': 'demo'}).json(), {'job_id': 'job'})
+            args = enqueue.call_args.args
+            self.assertEqual(args[0], 'site.demo.restart')
+            self.assertTrue(enqueue.call_args.kwargs['unique'])
+            args[1](lambda _: None)
+            restart.assert_called_once()
+            project['runtime'] = 'static'
+            self.assertEqual(d.signed('POST', path, {'id': 'demo'}).status_code, 409)
 
     def test_tunnel_reuses_open_address_and_only_reads_the_current_start(self):
         from pathlib import Path
@@ -434,6 +455,7 @@ class VigilTests(unittest.TestCase):
             return ''
 
         with TemporaryDirectory() as folder, patch.object(tunnel, 'UNIT_DIR', Path(folder)), \
+                patch.object(vigil, 'TUNNEL_ENV', Path(folder) / 'vigil-tunnel.env'), \
                 patch.object(tunnel, 'install_binary', return_value='/usr/bin/cloudflared'), \
                 patch.object(tunnel, '_token', return_value='api-token'), \
                 patch.object(vigil, 'tunnel_configuration', return_value={'zone': 'example.com', 'zones': ['example.com'], 'host': 'vigil.example.com', 'port': 8195}), \
@@ -441,7 +463,7 @@ class VigilTests(unittest.TestCase):
                 patch.object(module, 'enqueue', side_effect=enqueue), \
                 patch.object(module, 'running_job', side_effect=lambda _: 'job-1' if jobs else None), \
                 patch.object(vigil.system, 'require_linux'), patch.object(vigil.system, 'run', side_effect=run), \
-                patch.object(vigil, 'time', SimpleNamespace(time=time.time, sleep=lambda _: None)), \
+                patch.object(vigil, 'time', SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=lambda _: None)), \
                 patch.dict(vigil.os.environ, {'XDC_PORT': '8195'}):
             self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['state'], 'starting')
             self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['job'], 'job-1')
@@ -451,7 +473,8 @@ class VigilTests(unittest.TestCase):
             self.assertEqual(provision.call_args.args[0]['port'], 8195)
             self.assertIn('tunnel --no-autoupdate run', unit)
             self.assertNotIn('a' * 80, unit)
-            self.assertIn('Restart=no', unit)
+            self.assertIn('Restart=always', unit)
+            self.assertNotIn('RuntimeMaxSec', unit)
             self.assertEqual(d.signed('POST', '/api/vigil/v1/tunnel', {}).json()['url'], 'https://vigil.example.com')
             self.assertEqual(sum(call[:2] == ['systemctl', 'restart'] for call in calls), 1)
 
@@ -462,6 +485,7 @@ class VigilTests(unittest.TestCase):
         host = 'vigil.example.com'
         url = f'https://{host}'
         store.set_setting('vigil:tunnel', {'url': url, 'host': host, 'expires': time.time() + 60})
+        vigil._tunnel_cache['at'] = 0
         link = d.signed('POST', '/api/vigil/v1/dashboard').json()
         self.assertTrue(link['url'].startswith(url + '/api/vigil/open/'))
         direct = TestClient(module.app, client=('100.101.102.103', 50000))
@@ -477,7 +501,27 @@ class VigilTests(unittest.TestCase):
         self.assertIn('Secure', r.headers['set-cookie'])
         self.assertEqual(r.headers['referrer-policy'], 'no-referrer')
         self.assertTrue(browser.get('/api/auth/status').json()['authenticated'])
+        self.assertEqual(browser.get('/api/auth/me').json()['role'], 'operator')
         self.assertEqual(browser.get(link['path']).status_code, 410)
+        unused_link = d.signed('POST', '/api/vigil/v1/dashboard').json()
+        epoch, _ = vigil._private_leases[d.id]
+        vigil._private_leases[d.id] = (epoch, time.monotonic() - 1)
+        self.assertIn('Acesso negado', browser.get('/').text)
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/tunnel').status_code, 200)
+        self.assertEqual(browser.get('/api/auth/status').status_code, 403)
+        self.assertEqual(browser.get(unused_link['path']).status_code, 403)
+        new_link = d.signed('POST', '/api/vigil/v1/dashboard').json()
+        self.assertEqual(browser.get(new_link['path']).status_code, 200)
+        from server import privatenet
+        with patch.object(privatenet, 'device_peer_allowed', return_value=False):
+            self.assertEqual(browser.get('/').status_code, 403)
+        self.assertEqual(d.signed('GET', '/api/vigil/v1/tunnel').status_code, 200)
+        self.assertEqual(browser.get('/').status_code, 403)
+        final_link = d.signed('POST', '/api/vigil/v1/dashboard').json()
+        self.assertEqual(browser.get(final_link['path']).status_code, 200)
+        store.set_setting('vigil:tunnel:bound', host)
+        vigil.close_tunnel()
+        self.assertEqual(browser.get('/').status_code, 403)
 
     def test_named_tunnel_routes_only_its_host_to_the_keel_port(self):
         from server import tunnel, zones
@@ -537,7 +581,7 @@ class VigilTests(unittest.TestCase):
         self.assertFalse(browser.get('/api/auth/status').json()['authenticated'])
         # Pelo túnel: abre.
         self.assertEqual(browser.get(link['path'], headers={'host': TUNNEL_HOST}).status_code, 200)
-        self.assertTrue(browser.get('/api/auth/status').json()['authenticated'])
+        self.assertTrue(browser.get('/api/auth/status', headers={'host': TUNNEL_HOST}).json()['authenticated'])
 
     # ---------------------------------------------------------------- delegação e revogação
     def test_phone_delegates_a_desktop_and_revoking_the_phone_revokes_it(self):
@@ -586,6 +630,22 @@ class VigilTests(unittest.TestCase):
         sealed = store.setting('vigil:identity')
         from server import vault
         self.assertTrue(vault.sealed(sealed))
+
+
+class TailnetTests(unittest.TestCase):
+    def test_device_access_uses_the_running_tailnet_membership(self):
+        from server import privatenet
+        member = '100.101.102.103'
+        snapshot = {'BackendState': 'Running', 'Peer': {'node': {'TailscaleIPs': [member, 'fd7a:115c:a1e0::3']}}}
+        with patch.object(privatenet, 'provider', return_value='tailscale'), \
+                patch.object(privatenet.system, 'LINUX', True), \
+                patch.object(privatenet, '_tailnet_peers', (0, frozenset())), \
+                patch.object(privatenet.time, 'monotonic', side_effect=[10, 10, 10, 15]), \
+                patch.object(privatenet.system, 'run', side_effect=[json.dumps(snapshot), '{"BackendState":"Stopped"}']):
+            self.assertTrue(privatenet.device_peer_allowed(member))
+            self.assertTrue(privatenet.device_peer_allowed('fd7a:115c:a1e0:0:0:0:0:3'))
+            self.assertFalse(privatenet.device_peer_allowed('100.101.102.104'))
+            self.assertFalse(privatenet.device_peer_allowed(member))
 
 
 class VectorTests(unittest.TestCase):

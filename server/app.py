@@ -372,9 +372,13 @@ async def security(request: Request, call_next):
     # pede (já sem o proxy local, p.ex. Tailscale Serve) tem de estar nos intervalos dessa rede. Da internet, nem assinado entra.
     real_peer = forwarded_peer(request) or (request.client.host if request.client else '')
     private_peer = privatenet.peer_allowed(real_peer) if not is_loopback(real_peer) else False
-    if vigil.is_device_route(path) and (vigil_tunnel or (not is_loopback(real_peer) and not private_peer)):
+    if vigil.is_device_route(path) and (
+            vigil_tunnel or not await asyncio.to_thread(privatenet.device_peer_allowed, real_peer)):
         return JSONResponse({'detail': 'A aplicação Vigil só funciona pela rede privada deste servidor (Tailscale ou a VPN escolhida).',
                              'private_network_required': True}, status_code=403)
+    if vigil.is_tunnel_address(request) or vigil._session_from_vigil(request):
+        if not (vigil_tunnel and path.startswith('/api/vigil/open/')) and not await asyncio.to_thread(vigil.session_allowed, request):
+            return vigil.deny_tunnel_access(request)
     # O acesso direto ao painel depende da opção da rede privada. A API Vigil continua disponível nessa rede.
     if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/') and not vigil_tunnel \
             and not (private_peer and (vigil.is_device_route(path) or privatenet.panel_allowed())) \
@@ -420,6 +424,8 @@ async def security(request: Request, call_next):
     elif path == '/' or path.startswith('/assets/'):
         # Revalidate with the ETag so a panel update never runs new HTML against stale scripts.
         response.headers['Cache-Control'] = 'no-cache'
+    if vigil_tunnel:
+        response.headers['Cache-Control'] = 'no-store'
     return response
 
 
@@ -679,6 +685,9 @@ async def stream(request: Request):
     async def events():
         yield 'retry: 1000\n\n'          # depois de um corte, o navegador volta a ligar-se em 1 s (e não nos ~3 s habituais)
         while not await request.is_disconnected():
+            if vigil._session_from_vigil(request) and not vigil.session_allowed(request):
+                yield 'event: vigil-denied\ndata: {}\n\n'
+                return
             # Revalidate during long lived connections, including logout and expiry.
             token = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
             if not store.query('SELECT token FROM sessions WHERE token=? AND expires>?', (token, time.time())):
@@ -1386,8 +1395,14 @@ def jobs(request: Request):
 
 
 @app.get('/api/audit')
-def audit():
-    return store.query('SELECT * FROM audit ORDER BY id DESC LIMIT 200')
+def audit(request: Request):
+    user = accounts.current_user(request) or {}
+    rows = store.query('SELECT * FROM audit ORDER BY id DESC LIMIT 200')
+    if user.get('role') != 'admin':
+        for row in rows:
+            if row['action'] == 'vigil.tunnel.denied':
+                row['detail'] = ''
+    return rows
 
 
 def _csv_cell(value):
@@ -1457,9 +1472,11 @@ app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 
 
 @app.get('/')
-def index():
+def index(request: Request):
     from fastapi.responses import HTMLResponse
     html = (WEB / 'index.html').read_text(encoding='utf-8')
+    if vigil.request_uses_tunnel(request):
+        html = html.replace('</head>', '<meta name="vigil-tunnel-session" content="1"></head>', 1)
     return HTMLResponse(html.replace(f'?v={VERSION}"', f'?v={asset_build()}"'))
 
 
@@ -1478,7 +1495,8 @@ class TrustedProxy:
     async def __call__(self, scope, receive, send):
         if scope['type'] in ('http', 'websocket') and os.environ.get('XDC_TRUSTED_PROXY', '').lower() == 'cloudflare':
             client = scope.get('client')
-            if client and is_loopback(client[0]):
+            host = next((v.decode('latin-1') for k, v in scope.get('headers') or [] if k == b'host'), '')
+            if client and is_loopback(client[0]) and not vigil.tunnel_host_allowed(host) and host.split(':')[0].lower() != store.setting('vigil:tunnel:bound'):
                 real = next((v.decode('latin-1').strip() for k, v in scope.get('headers') or [] if k == self.HEADER), '')
                 try:
                     real = str(ipaddress.ip_address(real))

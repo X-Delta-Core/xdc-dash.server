@@ -39,12 +39,14 @@ CLOCK_SKEW = 60
 NONCE_TTL = 600
 LINK_TTL = 60
 TUNNEL_START_TTL = 90
+PRIVATE_LEASE_TTL = 25
 MAX_OPEN_OFFERS = 3
 ROLES = ('operator', 'admin')
 PHONES = ('android', 'ios')
 DESKTOPS = ('macos', 'windows', 'linux')
 PLATFORMS = PHONES + DESKTOPS
 TUNNEL_UNIT = 'xdc-vigil-tunnel'
+TUNNEL_ENV = store.DATA / 'vigil-tunnel.env'
 _tunnel_request_lock = threading.Lock()
 # Caminhos sem sessão do painel: têm a sua própria autenticação (token da oferta, assinatura do dispositivo ou link de uso único).
 PUBLIC_PATHS = ('/api/vigil/pair/claim', '/api/vigil/pair/status')
@@ -52,6 +54,7 @@ PUBLIC_PREFIXES = ('/api/vigil/v1/', '/api/vigil/open/')
 B64 = re.compile(r'[A-Za-z0-9_-]+')
 _lock = threading.RLock()   # reentrante: recusar um pedido (que regista a tentativa) acontece com o lock já tomado
 _attempts = {}
+_private_leases = {}
 
 
 def is_public(path):
@@ -92,6 +95,11 @@ def _ensure():
         # 1.1: o código também pode ser para um computador sem telemóvel (copiado e colado em vez de lido pela câmara)
         if 'target' not in {r[1] for r in db.execute('PRAGMA table_info(vigil_offers)')}:
             db.execute("ALTER TABLE vigil_offers ADD COLUMN target TEXT DEFAULT 'phone'")
+        link_columns = {r[1] for r in db.execute('PRAGMA table_info(vigil_links)')}
+        if 'lease_epoch' not in link_columns:
+            db.execute('ALTER TABLE vigil_links ADD COLUMN lease_epoch TEXT')
+        if 'window_expires' not in link_columns:
+            db.execute('ALTER TABLE vigil_links ADD COLUMN window_expires REAL')
 
 
 _ready = {'done': False}
@@ -99,8 +107,10 @@ _ready = {'done': False}
 
 def ready():
     if not _ready['done']:
-        _ensure()
-        _ready['done'] = True
+        with _lock:
+            if not _ready['done']:
+                _ensure()
+                _ready['done'] = True
 
 
 def _throttle(key, limit=20, window=900):
@@ -420,6 +430,10 @@ async def _verify(request: Request, by_key=False):
         store.execute('INSERT INTO vigil_nonces VALUES (?,?)', (b64e(nonce_raw), now))
     if device:
         store.execute('UPDATE vigil_devices SET last_seen=?, last_ip=? WHERE id=?', (now, ip, device['id']))
+        with _lock:
+            previous = _private_leases.get(device['id'])
+            epoch = previous[0] if previous and previous[1] > time.monotonic() else secrets.token_hex(16)
+            _private_leases[device['id']] = (epoch, time.monotonic() + PRIVATE_LEASE_TTL)
         return device, body
     return b64e(public), body
 
@@ -470,17 +484,20 @@ async def summary(request: Request):
     sites = store.sites()
     try:
         from . import features
-        notes = features.notifications()
+        notes = features.cached('notifications', 15, features.notifications)
     except Exception:
         notes = []
     return {'server': {'id': server_id(), 'name': server_name(), 'keel': core.VERSION, 'host': system.host(), 'hardware': machine.hardware()},
             'metrics': metric,
             'history': [[p['time'], p['cpu'], p['memory']['percent'], p['disk']['percent']] for p in core.metrics(1)],
             'sites': {'total': len(sites), 'published': sum(1 for s in sites if s.get('deployed_at')),
-                      'items': [{'name': s.get('name') or s['id'], 'published': bool(s.get('deployed_at'))}
+                      'items': [{'id': s['id'], 'name': s.get('name') or s['id'], 'published': bool(s.get('deployed_at')),
+                                 'restartable': device['role'] == 'admin' and _restartable(s)}
                                 for s in sites[:50]]},
             'alerts': {'danger': sum(1 for n in notes if n.get('level') == 'danger'), 'warning': sum(1 for n in notes if n.get('level') == 'warning')},
-            'device': {'id': device['id'], 'role': device['role']}, 'tunnel': tunnel_state()}
+            'device': {'id': device['id'], 'role': device['role']}, 'tunnel': tunnel_state(),
+            'pin_digits': store.setting('vigil:pin-digits', 0),
+            'processes': [{key: p[key] for key in ('pid', 'name', 'cpu', 'memory')} for p in core.cached_processes[:10]]}
 
 
 @router.get('/v1/alerts')
@@ -495,27 +512,60 @@ async def device_alerts(request: Request):
             'history': (store.setting('alerts:history', []) or [])[:10]}
 
 
+def _restartable(site):
+    from . import deploy
+    runtime = site.get('runtime')
+    return bool(site.get('deployed_at') and (runtime in deploy.SERVICED or runtime in ('docker', 'app')))
+
+
+@router.post('/v1/sites/restart')
+async def restart_site(request: Request):
+    device, raw = await _verify(request)
+    _role(device, 'admin')
+    site_id = _json(raw).get('id')
+    if not isinstance(site_id, str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,62}', site_id):
+        raise HTTPException(400, 'Projeto inválido.')
+    site = store.site(site_id)
+    if not site or not _restartable(site):
+        raise HTTPException(409, 'Este projeto não está disponível para reiniciar.')
+
+    def perform(log):
+        from . import deploy
+        current = store.site(site_id)
+        if not current or not _restartable(current):
+            raise RuntimeError('Este projeto deixou de estar disponível para reiniciar.')
+        deploy.restart(current, log)
+
+    store.audit('vigil.site.restart', f"{device['name']} · {site_id}")
+    return _core().enqueue(f'site.{site_id}.restart', perform, unique=True)
+
+
 @router.post('/v1/dashboard')
 async def dashboard_link(request: Request):
     """Link de uso único (60 s) que abre o painel no navegador com a sessão do administrador que emparelhou o dispositivo.
     Só pelo túnel deste servidor: sem túnel aberto não há link, e o link nunca usa o endereço privado (IP do Tailscale)."""
     device, _ = await _verify(request)
-    tunnel_url = (tunnel_state(check_running=True) or {}).get('url')
-    if not tunnel_url:
+    active = tunnel_state(check_running=True)
+    if not active:
         raise HTTPException(409, 'O painel só abre pelo túnel deste servidor. Abra o túnel na aplicação Vigil e tente de novo.')
     token = secrets.token_urlsafe(32)
+    expires = time.time() + LINK_TTL
+    with _lock:
+        epoch = _private_leases[device['id']][0]
     store.execute('DELETE FROM vigil_links WHERE expires<?', (time.time() - 3600,))
-    store.execute('INSERT INTO vigil_links VALUES (?,?,?,?,NULL)', (hashlib.sha256(token.encode()).hexdigest(), device['id'], device['user_id'], time.time() + LINK_TTL))
+    store.execute('INSERT INTO vigil_links (token_hash, device_id, user_id, expires, lease_epoch, window_expires) VALUES (?,?,?,?,?,?)',
+                  (hashlib.sha256(token.encode()).hexdigest(), device['id'], device['user_id'], expires, epoch, active['expires']))
     store.audit('vigil.dashboard.link', device['name'])
-    return {'path': f'/api/vigil/open/{token}', 'url': f'{tunnel_url}/api/vigil/open/{token}', 'expires': time.time() + LINK_TTL}
+    return {'path': f'/api/vigil/open/{token}', 'url': f"{active['url']}/api/vigil/open/{token}", 'expires': expires}
 
 
 @router.get('/open/{token}')
 def open_link(token: str, request: Request):
+    from . import privatenet
     ready()
     _throttle('open:' + _ip(request), limit=20)
     if not re.fullmatch(r'[A-Za-z0-9_-]{20,64}', token):
-        raise HTTPException(404, 'Link inválido.')
+        return deny_tunnel_access(request)
     # Só pelo túnel deste servidor: aberto pelo endereço privado (IP do Tailscale, rede local) o link é recusado sem ser
     # gasto. O acesso normal ao painel (iniciar sessão no navegador) não muda.
     if not request_uses_tunnel(request):
@@ -523,14 +573,20 @@ def open_link(token: str, request: Request):
     with _lock:
         rows = store.query('SELECT * FROM vigil_links WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
         if not rows or rows[0]['used'] or rows[0]['expires'] < time.time():
-            return HTMLResponse(_page('Link expirado', 'Este link já foi usado ou expirou. Pede um novo na aplicação Vigil.'), status_code=410)
+            return deny_tunnel_access(request, status=410)
+        link = rows[0]
+        lease = _private_leases.get(link['device_id'])
+        active = tunnel_state()
+        if not active or active['expires'] != link['window_expires'] or not lease or (
+                lease[0] != link['lease_epoch'] or lease[1] <= time.monotonic()):
+            return deny_tunnel_access(request)
         store.execute('UPDATE vigil_links SET used=? WHERE token_hash=?', (time.time(), rows[0]['token_hash']))
     devices = store.query('SELECT * FROM vigil_devices WHERE id=? AND revoked IS NULL', (rows[0]['device_id'],))
-    if not devices:
-        return HTMLResponse(_page('Dispositivo revogado', 'Este dispositivo já não tem acesso a este painel.'), status_code=403)
+    if not devices or not privatenet.device_peer_allowed(devices[0]['last_ip']):
+        return deny_tunnel_access(request)
     store.audit('session.login', f"{_ip(request)} (Vigil: {devices[0]['name']})", actor=(store.query('SELECT username FROM users WHERE id=?', (rows[0]['user_id'],)) or [{'username': 'admin'}])[0]['username'])
     issued = _core().session_response(request, rows[0]['user_id'])
-    _remember_vigil_session(issued.headers['set-cookie'])
+    _remember_vigil_session(issued.headers['set-cookie'], devices[0], link, active['host'])
     # A navegação veio de outra aplicação: o cookie SameSite=Strict só segue numa navegação iniciada por esta página,
     # por isso a página abre o painel com um refresh em vez de um redirecionamento.
     response = HTMLResponse(_page('A abrir o painel…', 'Sessão iniciada pela aplicação Vigil.', refresh=True))
@@ -543,24 +599,102 @@ def open_link(token: str, request: Request):
 VIGIL_SESSION_TTL = 72 * 3600
 
 
-def _remember_vigil_session(set_cookie):
+def _remember_vigil_session(set_cookie, device, link, host):
     """Marca a sessão aberta por um link do Vigil: essa sessão usa o painel, mas não emparelha novos dispositivos."""
     found = re.search(r'xdc_session=([^;]+)', set_cookie or '')
     if not found:
         return
     now = time.time()
     with _lock:
-        marked = {k: v for k, v in (store.setting('vigil:sessions', {}) or {}).items() if v > now}
-        marked[hashlib.sha256(found[1].encode()).hexdigest()] = now + VIGIL_SESSION_TTL
+        marked = {k: v for k, v in (store.setting('vigil:sessions', {}) or {}).items()
+                  if (v.get('expires', 0) if isinstance(v, dict) else v) > now}
+        marked[hashlib.sha256(found[1].encode()).hexdigest()] = {
+            'expires': now + VIGIL_SESSION_TTL, 'device': device['id'], 'role': device['role'], 'epoch': link['lease_epoch'],
+            'window': link['window_expires'], 'host': host}
         store.set_setting('vigil:sessions', marked)
 
 
-def _session_from_vigil(request):
+def _vigil_session(request):
     token = request.cookies.get('xdc_session', '')
     if not token:
-        return False
+        return None
     marked = store.setting('vigil:sessions', {}) or {}
-    return marked.get(hashlib.sha256(token.encode()).hexdigest(), 0) > time.time()
+    return marked.get(hashlib.sha256(token.encode()).hexdigest())
+
+
+def _session_from_vigil(request):
+    return _vigil_session(request) is not None
+
+
+def session_allowed(request):
+    from . import privatenet
+    session = _vigil_session(request)
+    if not isinstance(session, dict) or session['expires'] <= time.time():
+        return False
+    active = tunnel_state()
+    if not active or active['expires'] != session['window'] or not request_uses_tunnel(request):
+        return False
+    if active.get('host') != session.get('host'):
+        return False
+    cookie = hashlib.sha256(request.cookies.get('xdc_session', '').encode()).hexdigest()
+    with _lock:
+        lease = _private_leases.get(session['device'])
+        if not lease or lease[0] != session['epoch'] or lease[1] <= time.monotonic():
+            return False
+        rows = store.query('SELECT last_ip FROM vigil_devices, sessions WHERE vigil_devices.id=? AND revoked IS NULL '
+                           'AND sessions.user_id=vigil_devices.user_id AND sessions.token=? AND sessions.expires>?',
+                           (session['device'], cookie, time.time()))
+    if not rows:
+        return False
+    if privatenet.device_peer_allowed(rows[0]['last_ip']):
+        return True
+    with _lock:
+        if _private_leases.get(session['device']) == lease:
+            _private_leases.pop(session['device'], None)
+    return False
+
+
+def deny_tunnel_access(request, *, status=403):
+    from fastapi.responses import JSONResponse
+    headers = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+               'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"}
+    path = request.url.path
+    if path == '/' or path.startswith('/api/vigil/open/'):
+        try:
+            ip = _ip(request)
+            _throttle('tunnel-denied:' + ip, limit=1, window=300)
+            proxied = request.client and _core().is_loopback(request.client.host)
+            country = request.headers.get('cf-ipcountry', '') if proxied else ''
+            city = ' '.join(request.headers.get('cf-ipcity', '').split())[:64] if proxied else ''
+            region = ', '.join(filter(None, (city, country if re.fullmatch(r'[A-Z]{2}', country) else ''))) or '—'
+            agent = ' '.join(request.headers.get('user-agent', '').split())[:180]
+            store.audit('vigil.tunnel.denied', f'{ip} · {region} · {agent}', actor='vigil')
+        except HTTPException:
+            pass
+    if path.startswith('/api/') and not path.startswith('/api/vigil/open/'):
+        return JSONResponse({'detail': 'Acesso negado.', 'vigil_access_denied': True}, status_code=status, headers=headers)
+    return HTMLResponse(_denied_page(), status_code=status, headers=headers)
+
+
+def _denied_page():
+    return """<!doctype html><html lang="pt-PT"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Acesso negado · Vigil</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:24px;
+background:radial-gradient(ellipse at 75% 15%,#412a33,transparent 58%),radial-gradient(ellipse at 12% 89%,#20263d,transparent 55%),#100e16;
+color:#fff7fa;font:16px/1.6 system-ui,sans-serif}
+main{width:min(100%,520px);padding:clamp(28px,7vw,56px);border:1px solid #fff3;border-radius:32px;
+background:linear-gradient(145deg,#fff1,#ffffff06);box-shadow:0 28px 90px #0008;backdrop-filter:blur(24px)}
+span{display:inline-block;color:#ffc6d1;background:#ef759522;border:1px solid #ef759555;border-radius:999px;
+padding:5px 13px;font-size:.8rem;font-weight:650}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1;letter-spacing:-.055em;margin:28px 0 16px}
+p{color:#e4ccd7;margin:0}
+</style><main><span>Vigil · 403</span><h1>Acesso negado</h1><p>O acesso a este endereço está restrito.</p></main></html>"""
+
+
+def is_tunnel_address(request):
+    host = request.headers.get('host', '').lower().split(':')[0]
+    bound = store.setting('vigil:tunnel:bound')
+    return bool(host and (host == bound or tunnel_host_allowed(host)))
 
 
 def _page(title, text, refresh=False):
@@ -573,6 +707,7 @@ def _page(title, text, refresh=False):
 
 # ---------------------------------------------------------------- túnel temporário de acesso ao painel
 def _tunnel_invocation():
+    system.run(['systemctl', 'is-active', '--quiet', TUNNEL_UNIT], timeout=3)
     return system.run(['systemctl', 'show', '-p', 'InvocationID', '--value', TUNNEL_UNIT], timeout=3).strip()
 
 
@@ -590,6 +725,7 @@ def tunnel_state(*, check_running=False):
 
 
 _tunnel_cache = {'at': 0.0, 'value': None}
+_tunnel_running = {'at': 0.0, 'invocation': None, 'active': False}
 
 
 def tunnel_host_allowed(host):
@@ -605,7 +741,19 @@ def tunnel_host_allowed(host):
         _tunnel_cache['at'] = time.time()
     saved = _tunnel_cache['value']
     saved = saved if saved and saved.get('expires', 0) >= time.time() else None
-    return bool(saved and host and saved.get('host') == host.lower().split(':')[0])
+    if not saved or saved.get('host') != host.lower().split(':')[0]:
+        return False
+    expected = saved.get('invocation')
+    if not expected:
+        return True
+    now = time.monotonic()
+    if _tunnel_running['invocation'] != expected or now - _tunnel_running['at'] > 2:
+        try:
+            active = _tunnel_invocation() == expected
+        except RuntimeError:
+            active = False
+        _tunnel_running.update(at=now, invocation=expected, active=active)
+    return _tunnel_running['active']
 
 
 def request_uses_tunnel(request):
@@ -625,7 +773,22 @@ def tunnel_configuration():
     primary = next((name for name in available if origin == f'https://{name}' or origin == f'https://www.{name}'), None)
     zone = saved.get('zone') or primary or next(iter(available), '')
     return {'zones': available, 'zone': zone, 'host': saved.get('host') or (f'vigil.{zone}' if zone else ''),
-            'port': privatenet.port(), 'error': store.setting('vigil:tunnel:error')}
+            'port': privatenet.port(), 'error': store.setting('vigil:tunnel:error'),
+            'pin_digits': store.setting('vigil:pin-digits', 0)}
+
+
+class PinPolicyIn(BaseModel):
+    digits: int
+
+
+@router.put('/tunnel/pin-policy')
+def set_pin_policy(data: PinPolicyIn, request: Request):
+    user = _admin(request)
+    if data.digits not in (0, 4, 6):
+        raise HTTPException(400, 'Escolhe 4 ou 6 dígitos, ou deixa o código opcional.')
+    store.set_setting('vigil:pin-digits', data.digits)
+    store.audit('vigil.pin.policy', str(data.digits), actor=user['username'])
+    return {'digits': data.digits}
 
 
 class TunnelConfigIn(BaseModel):
@@ -720,18 +883,17 @@ async def tunnel_open(request: Request):
         with _tunnel_request_lock:
             if store.setting(starting_key) != attempt or time.time() - attempt >= TUNNEL_START_TTL:
                 return
-            env = store.DATA / 'vigil-tunnel.env'
-            try:
-                with os.fdopen(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as stream:
-                    stream.write(f'TUNNEL_TOKEN={token}\n')
-                (tunnel.UNIT_DIR / f'{unit}.service').write_text(tunnel._unit(
-                    'XDC Keel: túnel temporário pedido pela aplicação Vigil',
-                    f'{command} tunnel --no-autoupdate run',
-                    f'RuntimeMaxSec={minutes * 60}\nEnvironmentFile={env.as_posix()}\n', restart='no'), encoding='utf-8')
-                system.run(['systemctl', 'daemon-reload'])
-                system.run(['systemctl', 'restart', unit])
-            finally:
-                env.unlink(missing_ok=True)
+            env = TUNNEL_ENV
+            store.set_setting('vigil:tunnel:bound', config['host'])
+            with os.fdopen(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as stream:
+                stream.write(f'TUNNEL_TOKEN={token}\n')
+            (tunnel.UNIT_DIR / f'{unit}.service').write_text(tunnel._unit(
+                'XDC Keel: conector de acesso Vigil',
+                f'{command} tunnel --no-autoupdate run',
+                f'EnvironmentFile={env.as_posix()}\n'), encoding='utf-8')
+            system.run(['systemctl', 'daemon-reload'])
+            system.run(['systemctl', 'enable', unit])
+            system.run(['systemctl', 'restart', unit])
             expires = time.time() + minutes * 60
             invocation = _tunnel_invocation()
             if not re.fullmatch(r'[0-9a-f]{32}', invocation) or invocation == '0' * 32:
@@ -793,7 +955,7 @@ def close_tunnel():
     with _tunnel_request_lock:
         store.execute('DELETE FROM settings WHERE key IN (?,?)', ('vigil:tunnel', 'vigil:tunnel:starting'))
         _tunnel_cache['at'] = 0.0
-        if system.LINUX:
+        if system.LINUX and not store.setting('vigil:tunnel:bound'):
             from . import tunnel
             if (tunnel.UNIT_DIR / f'{TUNNEL_UNIT}.service').exists():
                 tunnel.stop_service(TUNNEL_UNIT)

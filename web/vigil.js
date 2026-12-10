@@ -44,7 +44,9 @@ SettingsTabs.vigil = async function () {
     ${c.zones.length ? `<div class="row wrap"><label>Domínio Cloudflare <select data-vigil-zone ${t ? 'disabled' : ''}>${c.zones.map(z => `<option value="${esc(z)}" ${z === c.zone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
       <label>Endereço <input data-vigil-host value="${esc(c.host)}" maxlength="253" ${t ? 'disabled' : ''}></label>${t ? '' : H.btn('Guardar endereço', 'vigil-tunnel-save', 'check', 'sm')}</div>`
       : H.notice('Liga um domínio Cloudflare no Keel para configurar o túnel da Vigil.', 'warning')}
-    ${c.error ? H.notice(esc(c.error), 'warning') : ''}</section>`;
+    ${c.error ? H.notice(esc(c.error), 'warning') : ''}
+    <label>Código na app <select data-vigil-pin><option value="0" ${!c.pin_digits ? 'selected' : ''}>Opcional</option><option value="4" ${c.pin_digits === 4 ? 'selected' : ''}>4 dígitos</option><option value="6" ${c.pin_digits === 6 ? 'selected' : ''}>6 dígitos</option></select></label>
+    <p class="muted">O código é escolhido em cada telemóvel e guardado no cofre do dispositivo.</p></section>`;
   const tunnel = t ? `<section class="panel pad stack"><div class="row wrap"><div class="grow2"><h2>Túnel temporário ${badge('warn', 'Aberto')}</h2><p class="muted">Aberto pela Vigil até <strong>${esc(new Date(t.expires * 1000).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }))}</strong>: <span class="mono">${esc(t.url)}</span>. Fecha-se sozinho no fim do prazo.</p></div>${H.btn('Fechar agora', 'vigil-tunnel-close', 'lock', 'danger sm')}</div></section>` : '';
   const table = d.devices.length ? UI.table({ id: 'vigil-devices', rows: d.devices, search: false, footer: false, columns: [
     { key: 'name', label: 'Dispositivo', render: x => `<span class="table-name">${H.tile(x.platform in { android: 1, ios: 1 } ? 'key' : 'monitor', 'info', 'sm')}<span><strong>${esc(x.name)}</strong><small>${esc(VIGIL_PLATFORM[x.platform] || x.platform)}${x.parent ? ` · autorizado por ${esc(byId[x.parent]?.name || 'telemóvel')}` : ' · código QR'}</small></span></span>` },
@@ -223,6 +225,14 @@ Object.assign(ACTIONS, {
 
 // Tipo de máquina mostrado na Vigil: grava logo ao escolher («» volta à deteção automática).
 document.addEventListener('change', async e => {
+  const pin = e.target.closest?.('[data-vigil-pin]');
+  if (pin) {
+    pin.disabled = true;
+    try { await api('/vigil/tunnel/pin-policy', { method: 'PUT', body: JSON.stringify({ digits: Number(pin.value) }) }); }
+    catch (err) { UI.toast(err.message, { type: 'error' }); App.rerender(); }
+    finally { pin.disabled = false; }
+    return;
+  }
   const zone = e.target.closest?.('[data-vigil-zone]');
   if (zone) zone.closest('[data-vigil-tunnel-config]').querySelector('[data-vigil-host]').value = 'vigil.' + zone.value;
   const sel = e.target.closest?.('[data-vigil-hw]'); if (!sel) return;

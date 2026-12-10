@@ -153,7 +153,13 @@ const App = {
     App.stopLive(); App.source = new EventSource('/api/stream');
     App.source.addEventListener('metrics', e => { try { App.connected = true; App.setLive(JSON.parse(e.data)); App.updateFreshness(); } catch (err) { console.error('Snapshot inválido', err); } });
     App.source.addEventListener('expired', () => { App.stopLive(); App.showAuth(false); UI.toast('A sessão expirou. Inicia sessão novamente.', { type: 'warning' }); });
+    App.source.addEventListener('vigil-denied', () => App.vigilDenied());
     App.source.onerror = () => { App.connected = false; App.updateFreshness(); App.watchBack(); };
+  },
+  vigilDenied() {
+    App.stopLive();
+    $('#shell').hidden = true;
+    location.replace('/');
   },
   /** O painel caiu (reinício de uma atualização, por exemplo): pergunta de segundo a segundo, sem sessão, e volta a ligar assim que responde. */
   watchBack() {
@@ -161,7 +167,13 @@ const App = {
     App.watching = true;
     const tick = async () => {
       try {
-        const h = await (await fetch('/api/health', { cache: 'no-store' })).json();
+        const response = await fetch('/api/health', { cache: 'no-store' });
+        if (response.status === 403 && document.querySelector('meta[name="vigil-tunnel-session"]')) {
+          App.watching = false;
+          App.vigilDenied();
+          return;
+        }
+        const h = await response.json();
         if (h.build && App.build && h.build !== App.build) { App.watching = false; App.reloadNew(); return; }
         if (h.status === 'ok') { App.watching = false; App.stopLive(); App.startLive(); try { App.setLive(await api('/live')); } catch { } return; }
       } catch { }
@@ -351,6 +363,10 @@ async function logout() {
   const ok = await UI.confirm({ title: 'Terminar sessão', message: 'Vais sair do painel neste navegador.', icon: 'logout', confirmLabel: 'Terminar sessão' });
   if (!ok) return;
   try { App.stopLive(); await post('/auth/logout'); } catch { }
+  if (document.querySelector('meta[name="vigil-tunnel-session"]')) {
+    App.vigilDenied();
+    return;
+  }
   Net.csrf = ''; Net.cache.clear(); App.showAuth(false);
 }
 
@@ -518,6 +534,23 @@ const SessionWatch = {
 };
 
 (async function bootstrap() {
+  if (document.querySelector('meta[name="vigil-tunnel-session"]')) {
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const status = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(3500) });
+        if (!status.ok) App.vigilDenied();
+      } catch {
+        App.vigilDenied();
+      } finally {
+        checking = false;
+      }
+    };
+    setInterval(check, 5000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  }
   App.renderNav(); App.renderThemeDots(); hydrate();
   Warm.start();
   Brand.load();

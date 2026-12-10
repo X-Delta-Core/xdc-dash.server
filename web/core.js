@@ -471,6 +471,7 @@ async function api(url, options = {}) {
     let data = null;
     try { data = await response.json(); } catch { data = {}; }
     if (!response.ok) {
+      if (data?.vigil_access_denied && document.querySelector('meta[name="vigil-tunnel-session"]')) App.vigilDenied();
       if (response.status === 401 && !url.startsWith('/auth/')) Net.onUnauthorized();
       if (response.status === 403 && data?.twofa_required) Net.onTwofaRequired?.();
       const detail = typeof data?.detail === 'string' ? data.detail : Array.isArray(data?.detail) ? data.detail.map(d => `${(d.loc || []).slice(-1)[0] || 'campo'}: ${d.msg}`).join(' · ') : response.status >= 500 ? `O servidor encontrou um erro (${response.status}). Vê os detalhes em Definições → Logs do sistema → xdc-panel.` : 'Verifica os campos da operação.';

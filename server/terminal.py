@@ -234,14 +234,19 @@ def terminal_stream(session_id: str, request: Request, after: int = 0):
         pass
 
     def events():
+        from . import vigil
         last = after
         yield 'retry: 1000\n\n'
         while True:
+            if vigil._session_from_vigil(request) and not vigil.session_allowed(request):
+                return
             with t.cond:
                 if t.alive and not any(s > last for s, _ in t.chunks):
                     t.cond.wait(15)
                 items = [(s, d) for s, d in t.chunks if s > last]
                 alive = t.alive
+            if vigil._session_from_vigil(request) and not vigil.session_allowed(request):
+                return
             t.last_seen = time.time()
             for s, d in items:
                 last = s

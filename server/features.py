@@ -1264,6 +1264,11 @@ def notifications():
     if system.capabilities()['systemd']:
         for unit in [l.split()[0] for l in system.run(['systemctl', '--failed', '--no-legend', '--plain'], check=False).splitlines() if l.split()][:5]:
             add('danger', f'{unit} falhou', 'Consulta o journal do serviço antes de o reiniciar.', '#services', 'service')
+    denied = store.query("SELECT detail, time FROM audit WHERE action='vigil.tunnel.denied' AND time>? ORDER BY id DESC LIMIT 1",
+                         (time.time() - 86400,))
+    if denied:
+        add('warning', 'Tentativa de acesso bloqueada pela Vigil', 'Os detalhes estão na Auditoria.', '#settings/auditoria',
+            'vigil-access', time=denied[0]['time'])
     for c in certificates():
         if c['days'] is not None and c['days'] < 21:
             add('warning', f"Certificado {c['name']} expira em {c['days']} dias", 'Confirma que o DNS aponta para este servidor e renova.', '#domains/certificados', 'cert')

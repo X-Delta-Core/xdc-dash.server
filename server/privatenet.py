@@ -130,6 +130,30 @@ def peer_allowed(peer):
     return in_ranges(peer)
 
 
+_tailnet_peers = (0.0, frozenset())
+
+
+def device_peer_allowed(peer):
+    """For Tailscale, a CGNAT address alone is not proof of tailnet membership."""
+    if provider() != 'tailscale' or not system.LINUX:
+        return peer_allowed(peer)
+    try:
+        address = str(ipaddress.ip_address(peer.split('%')[0]))
+    except (AttributeError, ValueError):
+        return False
+    global _tailnet_peers
+    now = time.monotonic()
+    if now >= _tailnet_peers[0]:
+        try:
+            data = json.loads(system.run(['tailscale', 'status', '--json'], timeout=2))
+            peers = [data.get('Self') or {}, *(data.get('Peer') or {}).values()] if data.get('BackendState') == 'Running' else ()
+            allowed = frozenset(ip for node in peers for ip in node.get('TailscaleIPs') or ())
+        except (OSError, RuntimeError, ValueError):
+            allowed = frozenset()
+        _tailnet_peers = (now + 3, allowed)
+    return address in _tailnet_peers[1]
+
+
 def in_ranges(peer):
     try:
         a = ipaddress.ip_address((peer or '').split('%')[0])

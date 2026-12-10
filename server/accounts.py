@@ -154,6 +154,10 @@ def user_for_token_hash(token_hash):
         return None
     uid = rows[0]['user_id']
     users = store.query('SELECT * FROM users WHERE id=?', (uid,)) if uid else store.query('SELECT * FROM users ORDER BY id LIMIT 1')
+    if users and (users[0].get('role') or 'admin') == 'admin':
+        binding = (store.setting('vigil:sessions') or {}).get(token_hash)
+        if isinstance(binding, dict) and binding.get('role') == 'operator':
+            return {**users[0], 'role': 'operator'}
     return users[0] if users else None
 
 
