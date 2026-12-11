@@ -48,7 +48,7 @@ Probleme in Vigil selbst gehen an dieselbe Adresse; seine eigene Richtlinie steh
 
 ## Unterstützte Versionen
 
-XDC Keel ist in der Phase 0.x (heute 0.9.1). Sicherheitskorrekturen gehen in die neueste Version auf dem Branch `main`, auf die jedes installierte Panel über **Einstellungen → Panel-Updates** oder durch erneutes Ausführen des Installationsbefehls aktualisieren kann. Ältere Versionen erhalten keine separaten Korrekturen.
+XDC Keel ist in der Phase 0.x (heute 0.9.2). Sicherheitskorrekturen gehen in die neueste Version auf dem Branch `main`, auf die jedes installierte Panel über **Einstellungen → Panel-Updates** oder durch erneutes Ausführen des Installationsbefehls aktualisieren kann. Ältere Versionen erhalten keine separaten Korrekturen.
 
 <br/>
 

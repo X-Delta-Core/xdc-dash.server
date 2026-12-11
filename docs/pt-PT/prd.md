@@ -2,7 +2,7 @@
 
 <img src="../assets/v1/page-prd-pt.svg" width="100%" alt="XDC Keel · Requisitos de produto — para que serve, e o que tem de fazer. Problema, utilizadores, objetivos, requisitos, métricas e roadmap."/>
 
-Requisitos de produto do XDC Keel 0.9.1 (antes XDC Control). Esta página diz para que serve o produto e o que tem de continuar a fazer. As funcionalidades indicadas são as que existem hoje no código; o que está planeado aparece marcado como tal. Como está construído está em [Arquitetura](arquitetura.md); o aspeto, no [Design system](design-system.md).
+Requisitos de produto do XDC Keel 0.9.2 (antes XDC Control). Esta página diz para que serve o produto e o que tem de continuar a fazer. As funcionalidades indicadas são as que existem hoje no código; o que está planeado aparece marcado como tal. Como está construído está em [Arquitetura](arquitetura.md); o aspeto, no [Design system](design-system.md).
 
 <a name="problema"></a>
 <img src="../assets/v1/prd-pt-01.svg" width="100%" alt="01 — Problema"/>
@@ -72,8 +72,8 @@ Funções no painel: **administrador** (tudo, incluindo a consola e as definiç�
 | **Domínios e SSL** | Domínios principais e subdomínios, Let's Encrypt, gestão na Cloudflare (DNS, cache, proteção, certificados, estatísticas), Cloudflare Tunnel, links públicos temporários, acesso privado por projeto, domínios já servidos por outros proxies |
 | **Rede e firewall** | UFW e firewalld, portas expostas com nota de proteção e ações recomendadas, Fail2ban e endereços bloqueados, servidor TURN para videochamadas |
 | **Consola** | Um terminal real e um navegador de ficheiros tipo SFTP no browser; só administradores, pede a palavra-passe, auditado, fecha ao fim de 20 minutos sem teclas |
-| **Backups** | restic e rclone para um disco local, outro servidor ou a nuvem; várias tarefas e destinos; cifrados e incrementais; chave de recuperação; teste de restauro automático mensal; espaço usado e livre em cada destino |
-| **Contas e painel** | Funções, 2FA TOTP (que pode ser obrigatório), sessões, uma rede privada para o servidor (Tailscale e outras), exportação da auditoria, seis idiomas na interface, marca própria, atualizações com rollback, visita guiada |
+| **Backups** | restic e rclone para um disco local, outro servidor ou a nuvem; várias tarefas e destinos; cifrados e incrementais; chave de recuperação; teste de restauro agendado (mensal por omissão); espaço usado e livre em cada destino |
+| **Contas e painel** | Funções, 2FA TOTP (que pode ser obrigatório), sessões, uma rede privada para o servidor (Tailscale e outras), exportação da auditoria, seis idiomas na interface, marca própria, atualizações com rollback (versões estáveis ou cada commit, instalação automática opcional), visita guiada |
 
 <a name="requisitos-nao-funcionais"></a>
 <img src="../assets/v1/prd-pt-05.svg" width="100%" alt="05 — Requisitos não funcionais"/>
@@ -88,7 +88,7 @@ Funções no painel: **administrador** (tudo, incluindo a consola e as definiç�
 | **Respeito pelo servidor** | Nunca substitui software instalado de outra forma; dados, sites e definições sobrevivem às atualizações e à desinstalação, salvo com `--purge` | A deteção é só de leitura; as atualizações só trocam código e documentação |
 | **Pegada** | Um processo, pequeno e limitado | Cinco dependências Python, `MemoryMax=768M`, `CPUQuota=60%`, modo de efeitos leve em máquinas pequenas |
 | **Acessibilidade** | Utilizável com teclado, leitores de ecrã e preferências do sistema | Anéis de foco, `aria-invalid`, movimento e transparência reduzidos, cores de destaque com contraste verificado, alvos de toque de 44 px |
-| **Idiomas** | Cada ecrã no idioma da pessoa | Inglês, português (Portugal e Brasil), espanhol, francês e alemão; o que falta cai para outro idioma |
+| **Idiomas** | Cada ecrã no idioma da pessoa | Inglês, português (Portugal e Brasil), espanhol, francês e alemão; o texto de origem é português, o inglês tem um dicionário completo, o português do Brasil deriva do português por regras, e o espanhol, o francês e o alemão recorrem ao inglês no que falta; algumas páginas mais novas (por exemplo *Definições → Aplicação Vigil*) ainda mostram texto em português nos outros idiomas |
 | **Integridade** | O painel só corre com o código do autor | `XDC-SIG` verificado no arranque e antes de cada atualização |
 | **Compatibilidade** | Linux com systemd e Python 3.11+ | Validado no Ubuntu Server 24.04; Debian, Fedora, RHEL, Rocky, Alma, Arch e Alpine preparados |
 
@@ -102,7 +102,7 @@ O painel não envia telemetria, por isso não há números de utilização para 
 | Da instalação à primeira entrada | Um comando, com a chave de instalação escrita no fim | Instalador numa máquina virtual nova com Ubuntu Server 24.04 |
 | Atualização do painel falhada | A versão anterior volta a correr sem nenhum passo manual | Teste de arranque e reposição no `panel_apply`; o `install.sh` repõe quando a importação falha |
 | Tempo até ver o estado | A visão geral desenha primeiro as métricas e o resto vem depois | A visão geral carrega as métricas antes das leituras lentas |
-| Confiança no restauro | Um backup testado, não só feito | Teste de restauro automático mensal |
+| Confiança no restauro | Um backup testado, não só feito | Teste de restauro agendado (mensal por omissão) |
 | Testes automáticos | Cada pull request passa os testes | `python -m unittest discover -s tests` no GitHub |
 | Mínimos de acessibilidade | Nenhum texto abaixo de 11 px, alvos de toque de 44 px, foco visível | Itens 12.1, 12.11 e 12.17 da auditoria de interface do roadmap |
 
@@ -111,9 +111,9 @@ O painel não envia telemetria, por isso não há números de utilização para 
 
 <img src="../assets/v1/prd-roadmap-pt.svg" width="100%" alt="Roadmap 0.9 a partir de docs/roadmap-0.9.md: doze áreas com o número de itens e de itens P1 em cada uma."/>
 
-O plano detalhado está no [roadmap-0.9.md](../roadmap-0.9.md): doze áreas, cada item com tamanho S, M ou L e prioridade de P1 a P3. O tema da 0.9 é **«ver o estado e agir sem procurar»**. A 0.9.0 e a 0.9.1 trouxeram o menu novo com Monitorização e Backups, estados dos sites coerentes, mais canais de alerta e janelas de manutenção, o aviso antes de a sessão expirar, as visitas de todos os sites e um servidor TURN gerido ([CHANGELOG](CHANGELOG.md)).
+O plano detalhado está no [roadmap-0.9.md](../roadmap-0.9.md): doze áreas, cada item com tamanho S, M ou L e prioridade de P1 a P3. O tema da 0.9 é **«ver o estado e agir sem procurar»**. A 0.9.0 a 0.9.2 trouxeram o menu novo com Monitorização e Backups, estados dos sites coerentes, mais canais de alerta e janelas de manutenção, o aviso antes de a sessão expirar, as visitas de todos os sites, um servidor TURN gerido, um canal estável de versões com instalação automática opcional, verificações de espaço em disco e de cópia dos dados antes de atualizar o painel, e diagnóstico do acesso da Vigil ([CHANGELOG](CHANGELOG.md)).
 
-Fica para a 1.0, por esta ordem: restaurar uma base de dados a partir do backup automático, histórico de backups visível, regras de alerta por métrica, passkeys, paleta de comandos com ações, atalhos por projeto, um canal estável por versões, reparar o que a atualização do painel não muda, e documentação e interface com os mesmos números. **A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições.**
+Fica para a 1.0, por esta ordem: restaurar uma base de dados a partir do backup automático, histórico de backups visível, regras de alerta por métrica, passkeys, paleta de comandos com ações, atalhos por projeto, tornar estável o canal por omissão (desde a 0.9.2 existe como opção), reparar o que a atualização do painel não muda, e documentação e interface com os mesmos números. **A 1.0 chega quando o instalador e as atualizações estiverem validados em várias distribuições.**
 
 <a name="emparelhamento-com-o-vigil"></a>
 <img src="../assets/v1/prd-pt-08.svg" width="100%" alt="08 — Emparelhamento com o Vigil"/>

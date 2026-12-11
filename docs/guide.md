@@ -12,7 +12,7 @@ If you use a private mirror or fork, create a read-only token:
 2. **Resource owner:** the account or organisation that owns the repository. **Repository access:** *Only select repositories* → your repository.
 3. **Permissions:** `Contents: Read-only`. Choose any expiry you like.
 
-The token is stored **encrypted** on the server, is only used for panel updates and never appears in the interface. Revoke it on GitHub if you ever paste it somewhere you should not.
+Give it to the installer with `XDC_GITHUB_TOKEN=github_pat_…` (see [Useful commands](#useful-commands)) or connect it later in **Settings → GitHub**. The token is stored **encrypted** on the server, is used for private repositories and panel updates, and never appears in the interface. Revoke it on GitHub if you ever paste it somewhere you should not.
 
 ## Useful commands
 
@@ -20,6 +20,8 @@ The token is stored **encrypted** on the server, is only used for panel updates 
 |---|---|
 | **Install or update** (data, sites and settings stay intact) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh \| sudo bash` |
 | Pin a commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
+| Private repository (mirror or fork) | `curl -fsSL …/install.sh \| sudo env XDC_GITHUB_TOKEN=github_pat_… bash` (the token is saved encrypted for future updates; see [Read token](#read-token-private-repositories-only)) |
+| Choose the language | `curl -fsSL …/install.sh \| sudo env XDC_LANG=pt-br bash` (`en`, `pt`, `pt-br`, `es`, `fr` or `de`; on a first install without it the installer asks in the terminal, with English as the default) |
 | Skip system optimisations | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Another port | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (first install only; afterwards edit `/etc/xdc-panel/panel.env`) |
 | Connect the server to Tailscale during install | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE_AUTHKEY=tskey-auth-… bash` |
@@ -100,15 +102,18 @@ Give the token nothing else: avoid Registrar **Admin** and Zone **Edit**, which 
 | Area | Features |
 |---|---|
 | **Overview** | CPU, memory, disk, network and load in smooth animated charts, alerts and recent activity. |
-| **Server** | Summary, CPU, memory, storage, network, processes, temperature, hardware and performance **Tuning**. Plus **Maintenance**, **Scheduled tasks**, **SSH access** and **Uptime**. Restart or shut down the server. |
-| **Sites and apps** | Static, Node.js, PHP, Python, Docker Compose and **full applications** (frontend + ASP.NET, Node or Python) from GitHub (or uploaded files). Shows what already runs on the server and can link an existing Docker Compose application to Git. Detects the stack (including Dockerfile-only repositories, monorepo subfolders, SPA routing and the Node version the project asks for), opens the firewall port when you ask, installs what is missing (Node.js, Nginx, PHP, Docker), releases with rollback, automatic deploys, environment variables, logs. Reach them by domain, subdomain or IP + port. |
+| **Monitoring** | **Visits** to every site (from the Nginx logs, no scripts on the sites), **Uptime** monitors, **Alerts and channels** (email and Telegram, maintenance window), **System logs** and **Operations and tasks** (what the panel did). |
+| **Server ready** | A resumable step-by-step assistant that checks what is still missing for the server to be ready. |
+| **Server** | Summary, CPU, memory, storage, network, temperature, hardware, processes, system and performance **Tuning**. Plus **Maintenance** (including restart or shutdown of the server), **Scheduled tasks** and **SSH access**. |
+| **Sites and apps** | Static, Node.js, PHP, Python, ASP.NET, Docker Compose and **full applications** (frontend + ASP.NET, Node or Python) from GitHub (or uploaded files). Shows what already runs on the server and can link an existing Docker Compose application to Git. Detects the stack (including Dockerfile-only repositories, monorepo subfolders, SPA routing and the Node version the project asks for), opens the firewall port when you ask, installs what is missing (Node.js, Nginx, PHP, Docker), releases with rollback, automatic deploys, environment variables, logs. Reach them by domain, subdomain or IP + port. |
 | **Protected APIs** | Gateway with keys, scopes, rate limits and per-user isolation. |
-| **Databases** | PostgreSQL and MariaDB (on the host or in Docker): a page per database with tables, editable data, structure, table designer, SQL console, users, and scheduled backups with retention, off-site copy and restore. |
+| **Databases** | PostgreSQL and MariaDB (on the host or in Docker): a page per database with tables, editable data, structure, table designer, SQL console and users, plus manual dumps (the automatic copies are in **Backups**). |
 | **Containers and services** | Docker, Compose stacks, a **catalog of 16 ready-to-install containers**, deletion and cleanup; systemd services, catalog and system updates. |
 | **Domains and SSL** | Main domain (Cloudflare or wildcard), **Cloudflare Tunnel** for servers without a public IP, temporary public links, subdomains in one step, Let's Encrypt and wildcard. Shows and routes the domains of proxies already installed (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Network and firewall** | UFW and firewalld, exposed ports, Fail2ban and a **recommended setup** that analyses the server. |
 | **Console** | A real terminal and an SFTP-style file browser. |
-| **Settings** | Users and 2FA, email and Telegram alerts, GitHub, panel updates, audit log, the **private network**, the **Vigil app** (install and pairing), and the **interface language** (Português from Portugal and Brazil, English, Español, Français, Deutsch). |
+| **Backups** | Encrypted, incremental copies to the cloud, another disk or another server, with recovery key, restore and restore test (see [Backups](#backups)). |
+| **Settings** | General (including the **interface language**: Português from Portugal and Brazil, English, Español, Français, Deutsch), appearance and brand, server screen, **Panel updates**, **Panel backups**, **Private network**, **Vigil app** (install and pairing), Users and 2FA, Security and sessions, GitHub, audit log and installation. |
 
 ### Interface
 
@@ -147,11 +152,11 @@ A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and
 | | |
 |---|---|
 | ![Earlier version: the Maintenance tab](screenshots/05-manutencao.jpg) **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images. | ![Earlier version: the Scheduled tasks tab](screenshots/06-tarefas.jpg) **Scheduled tasks:** cron with plain-language schedules and a log of every run. |
-| ![Earlier version: the SSH access tab](screenshots/07-acessos.jpg) **SSH access:** key-only users and turning off password login with anti-lockout safeguards. | ![Earlier version: the Uptime tab](screenshots/08-disponibilidade.jpg) **Uptime:** site and port monitor with email or Telegram alerts. |
+| ![Earlier version: the SSH access tab](screenshots/07-acessos.jpg) **SSH access:** key-only users and turning off password login with anti-lockout safeguards. | ![Earlier version: the Uptime tab](screenshots/08-disponibilidade.jpg) **Uptime:** site and port monitor with email or Telegram alerts (it now lives in **Monitoring → Uptime**; the other three are tabs of **Server**). |
 
 ### Panel access security
 
-In **Settings → Security** you choose how the panel is reached: **SSH tunnel only** (maximum security, port 8095 does not answer the network) or **Direct access**. A private network set up in **Settings → Private network** also opens the panel over that network, unless you switch it off there. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
+In **Settings → Security and sessions** (card *Panel access*) you choose how the panel is reached: **SSH tunnel only** (maximum security, the panel port, 8095 by default, does not answer the network) or **Direct access allowed**. A private network set up in **Settings → Private network** also opens the panel over that network, unless you switch it off there. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
 
 ![Earlier version: Settings, Security and sessions, with the SSH tunnel only and direct access options](screenshots/09-acesso-painel.jpg)
 
@@ -163,9 +168,11 @@ The compass button at the top opens a **complete tour**: the whole panel, every 
 
 ## Project configuration, databases and ASP.NET
 
-**Variables (.env).** Every project has an **Environment** tab: add a variable, paste or upload a `.env`, generate a secret on the server, delete or replace. You can also fill it in the creation wizard, before the first deploy. The file stays on the server (`shared/.env`, mode 600, owned by the project's isolated user) and values are never sent back to the browser. Builds only receive public frontend prefixes (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`); anything with those prefixes is visible to visitors. `PORT`, `HOST`, `NODE_ENV` and `ASPNETCORE_URLS` are set by the panel.
+**Project overview.** The *Summary* tab of a project starts with an *Operation* card: the last deployment, the certificate result from the latest audit on the project's *Security* tab (without running a new check) and how long ago the last general backup that includes sites finished (a link to **Backups**).
 
-**Database.** In the same tab, **Create database** sets up MariaDB or PostgreSQL with a dedicated account and writes `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` and `ConnectionStrings__Default`. Use a prefix (`TIM_`) for a second database. **Import .sql** accepts a `.sql` or `.sql.gz` export, or a SQL file from the repository.
+**Variables (.env).** Every project has an **Environment** tab: add a variable, paste or upload a `.env`, generate a secret on the server, delete or replace. You can also fill it in the creation wizard, before the first deploy. The file stays on the server (`shared/.env`, mode 600, owned by the project's isolated user) and values are never sent back to the browser. Builds only receive public frontend prefixes (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`); anything with those prefixes is visible to visitors. `PORT`, `HOST`, `NODE_ENV`, `ASPNETCORE_URLS`, `PATH`, `HOME`, `LD_PRELOAD` and `LD_LIBRARY_PATH` are managed by the panel.
+
+**Database.** In the same tab, **Create database** sets up MariaDB or PostgreSQL with a dedicated account and writes `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` and `ConnectionStrings__Default`. Use a prefix (`TIM_`) for a second database: its variables carry the prefix (`TIM_DB_HOST`, …), the connection string becomes `ConnectionStrings__Tim` and `DATABASE_URL` is only written for the database without a prefix. **Import .sql** accepts a `.sql` or `.sql.gz` export, or a SQL file from the repository.
 
 **ASP.NET.** A repository with a `.csproj` is published with `dotnet publish` and runs as a service behind Nginx, alone or next to a frontend (`frontend/` + `backend/`). The application listens on `ASPNETCORE_URLS`, reads secrets from the environment (`ConnectionStrings__Default`) and the SDK version the project targets is installed when missing.
 
@@ -175,13 +182,13 @@ The compass button at the top opens a **complete tour**: the whole panel, every 
 
 ## Backups
 
-In **Settings → Backups** you connect one or more destinations, all from the panel:
+On the **Backups** page (main menu, under *System*) you connect one or more destinations, all from the panel:
 
 - **Cloud:** for **Google Drive, Dropbox, OneDrive and Box** you sign in on the provider's official page and pick the folder. **MEGA, Amazon S3 and compatibles, Backblaze B2, Nextcloud/WebDAV** and any rclone service are there too.
 - **Another disk:** the panel lists the server's disks, mounts the one you choose (again on every boot) and lets you pick the folder. It never formats disks.
 - **Another server:** over **SFTP**.
 
-Choose what goes in (databases, volumes, sites, panel data and folders), the schedule and retention, or back up on the spot. Only changes are sent, compressed and encrypted (restic). **Export the backup key and keep it off the server:** without it nothing can be restored. The panel has no access to `/home` or `/root`.
+Choose what goes in (databases, volumes, sites, Nginx configuration, panel data and folders), the schedule and retention, or back up on the spot. Only changes are sent, compressed and encrypted (restic). **Export the backup key and keep it off the server:** without it nothing can be restored. The panel has no access to `/home` or `/root`.
 
 Each destination card shows its space: the size of this server's copies, how much of the account is used in total and how much is free. It is read with `rclone about` and `rclone size`, kept for an hour and measured again after every successful copy, and the card warns when the account is over 90% full. A slow cloud does not fail a copy: the first check of the destination retries, and restic waits up to 5 minutes for rclone (Google Drive can take that long to list a large folder).
 
@@ -212,6 +219,8 @@ In **Settings → Vigil app** you pair this server with [Vigil](https://github.c
 
 Paired devices are listed on the same page and can be revoked at once; revoking a phone also revokes the computers it authorised. **Machine type** sets the picture Vigil shows for this server (Mac mini, iMac, laptop, mini PC, Raspberry Pi, NAS, VPS, cloud and more): the panel detects it from what the system already exposes, nothing leaves the machine, and you can correct it. Every Vigil action is in the audit log. The full protocol is in [vigil-pairing.md](vigil-pairing.md).
 
+**Access diagnostics.** The *Access diagnostics* card shows the private address of this server, the published domain, whether the Cloudflare connector is running, whether the access window is open, the latest authenticated contact and the latest refused access. *Vigil tunnel address* sets the Cloudflare domain and the address (by default `vigil.<your domain>`) used by the temporary tunnel that an administrator device can open from the app (5 to 120 minutes; **Close now** shuts it earlier), and whether the app asks for a 4 or 6 digit code or leaves it optional. The summary the app shows includes, for each project, the last deployment and the status of the last restart, and each project's **Summary** tab has a *Vigil diagnostics* shortcut to this page.
+
 ## Domains, proxies and firewall
 
 **Domains and SSL → On this server** lists the domains the server already serves through Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy or a Cloudflare tunnel, with the target, the folder on the server, the certificate and the DNS state. **Route a domain** connects a domain to a container, a port, a folder or another address, through the system Nginx or Nginx Proxy Manager (with its account connected; the password is stored encrypted). Apache, Caddy and tunnels created outside the panel are read-only.
@@ -222,28 +231,32 @@ In **Network and firewall → Firewall**, “Who can reach each service” shows
 
 **Server → Hardware** shows what the panel recognised (distribution, virtual or physical machine, Docker, proxy, firewall, sensors, monitor) and what is missing. On Intel Macs with the T2 chip (such as the 2018 Mac mini) you need to allow external boot and relax Secure Boot from macOS Recovery; Wi-Fi, Bluetooth, sound and fans may need the [t2linux](https://t2linux.org) project. The installer blocks sleep on computers without a battery.
 
-If the server has no public IPv4 on a network card (behind a router), the panel finds it with a request to `https://1.1.1.1/cdn-cgi/trace` to check DNS. Set `XDC_NO_PUBLIC_LOOKUP=1` or `XDC_PUBLIC_IPS` to avoid it.
+If the server has no public IPv4 on a network card (behind a router), the panel asks `https://1.1.1.1/cdn-cgi/trace` for its public address. Set `XDC_NO_PUBLIC_LOOKUP=1` or `XDC_PUBLIC_IPS` to avoid it.
 
 ## Status screen on the server's monitor
 
-With a monitor plugged straight into the server, a full-screen graphical page appears on every boot, with no sign-in, in the same look as the panel: **the logo and name you set in the panel**, clock, CPU, memory, disk and network with graphs, system health, disks, processes, sites and monitors, services, warnings, backups and how to reach the panel. It is a static, read-only page that refreshes every 2 seconds and scales to any resolution (1366×768 to 4K). It runs in a kiosk-mode Chromium (the `cage` compositor), both installed by the installer; if the distribution has no Chromium it falls back to the text console. The page is served on `127.0.0.1:8096` only, never on the network. Without a desktop it takes tty1 (`Alt+F2` opens a login prompt); with a desktop it uses tty11 (`Ctrl+Alt+F1` or `F2` returns to the desktop). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` or `status`; `enable window` opens a window after sign-in instead; `enable text` forces the text console; install without it using `XDC_SCREEN=0`. `sudo xdc-screen fit` fits the connected monitor (it runs by itself when you plug in or swap a monitor). Options in `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` and `XDC_KIOSK_FLAGS`.
+With a monitor plugged straight into the server, a full-screen graphical page appears on every boot, with no sign-in, in the same look as the panel: **the logo and name you set in the panel**, clock, CPU, memory, disk and network with graphs, system health, disks, processes, sites and monitors, services, warnings, backups and how to reach the panel. It is a read-only page that follows the live data every 2 seconds and scales to any resolution (1366×768 to 4K). By default it rotates through three pages (overview, charts and detail, and visits with sensors and storage); **Settings → Server screen** chooses the pages, theme, language and rotation. It runs in a kiosk-mode Chromium (the `cage` compositor), both installed by the installer; if the distribution has no Chromium it falls back to the text console. The page is served on `127.0.0.1:8096` only, never on the network. Without a desktop it takes tty1 (`Alt+F2` opens a login prompt); with a desktop it uses tty11 (`Ctrl+Alt+F1` or `F2` returns to the desktop). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` or `status`; `enable window` opens a window after sign-in instead; `enable text` forces the text console; install without it using `XDC_SCREEN=0`. `sudo xdc-screen fit` fits the connected monitor (it runs by itself when you plug in or swap a monitor). Options in `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` and `XDC_KIOSK_FLAGS`.
 
 ## Panel backups
 
-In **Settings → Panel backups** you create, download and restore copies of the panel database (accounts, settings, projects, domains), the encryption key and, optionally, the sites' shared files. They can be password-protected (encrypted). A copy is made automatically before every panel update and the 8 most recent are kept.
+In **Settings → Panel backups** you create, download and restore copies of the panel database (accounts, settings, projects, domains), the encryption key, the brand and, optionally, the sites' shared files (files over 200 MB are left out). They can be password-protected (encrypted, minimum 8 characters). A copy is made automatically before every panel update and the 8 most recent are kept. These are separate from the copies of the panel's own code described below.
 
 ## Panel updates
 
-The panel checks the public repository in the background: every 5 minutes without an account, every 30 seconds with a linked GitHub account (it uses ETag to save the GitHub rate limit). When there are new commits, **Panel update available** appears with the list of changes. When you accept:
+The panel checks the public repository in the background: every 5 minutes without an account, every 30 seconds with a linked GitHub account (it uses ETag to save the GitHub rate limit). If you turn off *Check automatically and notify*, the interval you choose in *Check every* applies instead. When there is something new, **Panel update available** appears with the list of changes, and nothing is installed without your approval unless you turn on automatic installation (below). When you accept:
 
-1. it downloads the exact commit and **refuses it if the author's signatures are missing**, touching nothing that is running;
-2. it copies the panel data and backs up the code;
-3. it replaces only `server/`, `web/`, `scripts/` and the licence and documentation files;
-4. it installs new dependencies, tests startup, restarts, and **if anything fails it restores the backup by itself**.
+1. it checks that at least 128 MiB are free in the data folder and in the panel folder;
+2. it downloads the exact commit and **refuses it if the author's signatures are missing**, touching nothing that is running;
+3. it takes a snapshot of the panel data (the **Panel backups** above); **if the snapshot cannot be made the update is cancelled**;
+4. it backs up the code, keeping the 3 most recent code copies, and replaces only `server/`, `web/`, `scripts/`, `requirements.txt` and the licence and documentation files;
+5. it installs new dependencies, tests startup, restarts, and **if anything fails it restores the code backup by itself**.
 
-**Data, sites, domains, databases and settings are never touched.** In *Settings → Panel updates* you can pick the channel (branch), require commits with a GitHub-verified signature, roll back to a previous version with one click or, on the server, run the install command again, which does the same.
+**Data, sites, domains, databases and settings are never touched.** In *Settings → Panel updates* you can roll back to a previous version with one click or, on the server, run the install command again, which does the same. The same page sets the update source:
 
-During the 0.x phase the panel follows the `main` branch: each accepted commit is a new version (the number shows in the footer and in *Settings → Panel updates*). Updating from the panel does not change the systemd unit or `panel.env`; if a version changes them, the [CHANGELOG](../CHANGELOG.md) says so and you only need to run the install command again.
+- **Branch commits** (default): follows the branch you name, `main` by default; each accepted commit is a new version.
+- **Stable GitHub releases**: follows the latest published GitHub release (not a draft or pre-release) whose tag has the form `vX.Y.Z`, and installs the commit of that tag.
+
+*Install automatically* is optional and off by default: when on, an update that is ahead of the installed version is installed by the panel itself (only on a Linux server with the panel running as a systemd service), once per version and skipping versions you declined. The version number shows in the footer and in *Settings → Panel updates*. Updating from the panel does not change the systemd unit or `panel.env`; if a version changes them, the [CHANGELOG](../CHANGELOG.md) says so and you only need to run the install command again.
 
 ## Configuration
 
@@ -252,17 +265,20 @@ File `/etc/xdc-panel/panel.env` (then: `sudo systemctl restart xdc-panel`):
 | Variable | Default | Description |
 |---|---|---|
 | `XDC_PORT` | `8095` | Panel port. |
-| `XDC_BIND` | `0.0.0.0` | Listen address. Real access is controlled in Settings → Security (SSH tunnel only by default). |
+| `XDC_BIND` | `0.0.0.0` | Listen address. Real access is controlled in Settings → Security and sessions (SSH tunnel only by default). |
+| `XDC_LANG` | `en` | Default language of the panel and of the server screen (`en`, `pt`, `pt-br`, `es`, `fr`, `de`); set by the installer. |
+| `XDC_CONSOLE_USER` | `xdcadmin` | Linux account used by the panel's terminal (no password, no SSH key). |
+| `XDC_BROWSE_ROOTS` | — | Folders offered by the panel's folder browser, separated by `:`. |
 | `XDC_ORIGIN` / `XDC_SECURE_COOKIE` | — / `0` | To publish behind HTTPS (`scripts/nginx-panel.conf.example`). |
 | `XDC_DATA` | `/var/lib/xdc-panel` | Panel data (0700). |
 | `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Managed folders. |
-| `XDC_PUBLIC_IPS` | detected | Public IP, if behind NAT. |
+| `XDC_PUBLIC_IPS` | detected | Public IP (comma-separated list), if behind NAT. |
 | `XDC_TRUSTED_PROXY` | — | `cloudflare` when the panel sits behind a Cloudflare Tunnel on this machine: uses `CF-Connecting-IP` as the visitor's address (only for requests that come from this machine). |
 | `XDC_CF_ACCESS_TEAM` / `XDC_CF_ACCESS_AUD` / `XDC_CF_ACCESS_USERS` | — | Sign in through **Cloudflare Access**: the panel verifies Cloudflare's signed token (signature, issuer, application and expiry) and opens the session of the panel user mapped to the e-mail (`email=user,*=user`). Off unless all three are set. |
 | `XDC_ORIGIN` | — | May list several origins separated by commas (for example the public address and `http://127.0.0.1:8095`). |
 | `XDC_SCREEN_SERVICES` | default list | Services on the monitor screen, grouped: `E-mail=postfix+dovecot,Tunnel=cloudflared`. Failed units always show. |
 | `XDC_SCREEN_DISK_LABELS` / `XDC_SCREEN_MAX_SITES` | — / 30 | Display names for mount points (`/srv/nas=NAS`) and how many domains the screen checks. |
-| `XDC_SCREEN_BACKUPS` / `XDC_SCREEN_TRAFFIC` | — | JSON files written by your own scripts: backups made outside the panel, and visits, security events, mail queue and disk health. With `XDC_SCREEN_TRAFFIC` the monitor gets a third page (visits, sensors, storage). |
+| `XDC_SCREEN_BACKUPS` / `XDC_SCREEN_TRAFFIC` | — | JSON files written by your own scripts: backups made outside the panel, and visits, security events, mail queue and disk health. The monitor's third page (visits, sensors, storage) reads the Nginx logs unless `XDC_SCREEN_TRAFFIC` is set. |
 
 ## Security
 

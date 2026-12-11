@@ -21,7 +21,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import accounts, cfaccess, deploy, envfile, privatenet, provenance, store, system, vigil
+from . import accounts, cfaccess, deploy, envfile, mailqueue, privatenet, provenance, store, system, vigil
 
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
@@ -243,6 +243,8 @@ async def lifespan(app):
     from . import staging
     background.append(asyncio.create_task(staging.loop()))         # pré-visualizações expiradas ou sem projeto: retiradas sozinhas
     background.append(asyncio.create_task(public_pages_refresh()))  # versão nova do painel: páginas offline/«Em preparação» atualizadas
+    if os.environ.get('XDC_DISABLE_MAIL_WORKER') != '1':
+        background.append(asyncio.create_task(mailqueue.loop()))       # 0.9.3: fila de e-mail automático (docs/mail.md)
     from . import visitstats
     background.append(asyncio.create_task(visitstats.loop()))      # 0.9.1: visitas de todos os sites guardadas para sempre
     await asyncio.to_thread(system.host)
@@ -381,13 +383,14 @@ async def security(request: Request, call_next):
             return vigil.deny_tunnel_access(request)
     # O acesso direto ao painel depende da opção da rede privada. A API Vigil continua disponível nessa rede.
     if peer and not is_loopback(peer) and tunnel_only() and not path.startswith('/api/hooks/') and not vigil_tunnel \
+            and not (path.startswith('/api/mail/v1/') and mailqueue.remote_api_allowed()) \
             and not (private_peer and (vigil.is_device_route(path) or privatenet.panel_allowed())) \
             and not (await asyncio.to_thread(cfaccess.username_for, request.headers, request.cookies))[0]:   # login Cloudflare Access válido também serve
         if path.startswith('/api/'):
             return JSONResponse({'detail': TUNNEL_HELP, 'tunnel_required': True}, status_code=403)
         from fastapi.responses import HTMLResponse
         return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>XDC Control</title><body style="font-family:system-ui;background:#0b0c0f;color:#f2f4f0;display:grid;place-items:center;min-height:100vh;margin:0"><main style="max-width:560px;padding:24px"><h1 style="font-size:22px">Acesso só por túnel SSH</h1><p style="color:#9aa0aa;line-height:1.6">Por segurança, o painel não aceita ligações diretas pela rede.</p><pre style="background:#16181e;padding:14px;border-radius:10px;overflow:auto">ssh -L 8095:127.0.0.1:8095 utilizador@IP-DO-SERVIDOR</pre><p style="color:#9aa0aa">Com o túnel aberto, abre <b>http://127.0.0.1:8095</b> no teu computador.</p></main>', status_code=403)
-    public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo', '/api/branding/logo2', '/api/git/oauth/callback'} or path.startswith('/api/hooks/') or vigil.is_public(path)
+    public = path in {'/api/auth/status', '/api/auth/login', '/api/auth/setup', '/api/health', '/api/gateway/auth', '/api/branding', '/api/branding/logo', '/api/branding/logo2', '/api/git/oauth/callback'} or path.startswith('/api/hooks/') or path.startswith('/api/mail/v1/') or vigil.is_public(path)
     if path.startswith('/api/') and not public:
         token = request.cookies.get('xdc_session', '')
         sessions = store.query('SELECT * FROM sessions WHERE token=? AND expires>?', (hashlib.sha256(token.encode()).hexdigest(), time.time()))
@@ -402,7 +405,7 @@ async def security(request: Request, call_next):
         if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
             if not hmac.compare_digest(request.headers.get('x-csrf-token', ''), sessions[0]['csrf']):
                 return JSONResponse({'detail': 'Sessão inválida. Atualiza a página.'}, status_code=403)
-    if path.startswith('/api/') and request.method not in {'GET', 'HEAD', 'OPTIONS'} and not path.startswith('/api/hooks/'):
+    if path.startswith('/api/') and request.method not in {'GET', 'HEAD', 'OPTIONS'} and not path.startswith(('/api/hooks/', '/api/mail/v1/')):
         origin = request.headers.get('origin')
         configured = os.environ.get('XDC_ORIGIN')
         # XDC_ORIGIN pode ter vários endereços separados por vírgula (p.ex. o domínio público e o túnel SSH em http://127.0.0.1:8095)
@@ -1466,6 +1469,9 @@ app.include_router(vigil.router)   # aplicação Vigil: emparelhamento por códi
 app.include_router(privatenet.router)   # rede privada do servidor (Tailscale e outras): acesso ao painel e à Vigil
 from . import visitstats, turn  # noqa: E402
 app.include_router(visitstats.router)
+from . import mail  # noqa: E402  (e-mail automático: API pública /api/mail/v1 e páginas do painel; docs/mail.md)
+app.include_router(mail.public)
+app.include_router(mail.router)
 app.include_router(turn.router)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')

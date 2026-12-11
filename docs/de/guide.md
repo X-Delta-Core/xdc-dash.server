@@ -12,7 +12,7 @@ Wenn du einen privaten Mirror oder Fork nutzt, erstelle ein Token nur mit Lesere
 2. **Resource owner:** das Konto oder die Organisation, der das Repository gehört. **Repository access:** *Only select repositories* → dein Repository.
 3. **Permissions:** `Contents: Read-only`. Wähle ein beliebiges Ablaufdatum.
 
-Das Token wird **verschlüsselt** auf dem Server gespeichert, nur für Panel-Updates verwendet und erscheint nie in der Oberfläche. Widerrufe es auf GitHub, falls du es einmal irgendwo einfügst, wo es nicht hingehört.
+Gib es dem Installer mit `XDC_GITHUB_TOKEN=github_pat_…` mit (siehe [Nützliche Befehle](#nützliche-befehle)) oder verbinde es später unter **Einstellungen → GitHub**. Das Token wird **verschlüsselt** auf dem Server gespeichert, für private Repositories und Panel-Updates verwendet und erscheint nie in der Oberfläche. Widerrufe es auf GitHub, falls du es einmal irgendwo einfügst, wo es nicht hingehört.
 
 ## Nützliche Befehle
 

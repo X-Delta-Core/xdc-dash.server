@@ -115,7 +115,7 @@ pre{{margin:0;padding:18px 22px;flex:1;white-space:pre-wrap;word-break:break-all
 .cur{{display:inline-block;width:.6em;height:1.15em;vertical-align:-.2em;background:#DFBD72;animation:bl 1s steps(1) infinite}}
 @keyframes bl{{50%{{opacity:0}}}}
 </style>
-<div class=win><div class=bar><i></i><i></i><i></i><span>{USER}@keel-demo: ~</span><b>REPLAY</b></div><pre id=t></pre></div>
+<div class=win><div class=bar><i></i><i></i><i></i><span>{USER}@demo-server: ~</span><b>REPLAY</b></div><pre id=t></pre></div>
 <script>
 const T=document.getElementById('t'), steps={json.dumps(steps, ensure_ascii=False)}, cmd={json.dumps(CMD)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -123,7 +123,7 @@ const cur=document.createElement('span'); cur.className='cur';
 function add(cls,text){{const s=document.createElement('span'); if(cls) s.className=cls; s.textContent=text; T.insertBefore(s,cur); T.scrollTop=T.scrollHeight;}}
 (async()=>{{
   T.appendChild(cur);
-  const ps=()=>{{add('p','{USER}@keel-demo'); add('','\u003a'); add('h','~'); add('','$ ');}};
+  const ps=()=>{{add('p','{USER}@demo-server'); add('','\u003a'); add('h','~'); add('','$ ');}};
   ps(); await sleep(900);
   for(const ch of cmd){{add('',ch); await sleep(ch===' '?55:22);}}
   await sleep(700); add('','\\n');

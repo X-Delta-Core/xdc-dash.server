@@ -13,7 +13,7 @@ XDC Keel (formerly XDC Control) is public for anyone to read and use, and improv
 <img src="docs/assets/v1/contrib-step4-en.svg" width="100%" alt="4. Let the tests pass. They run automatically on GitHub. Locally: python -m unittest discover -s tests"/>
 <img src="docs/assets/v1/contrib-step5-en.svg" width="100%" alt="5. Wait for the review. The author reviews, may ask for changes, and is the only one who merges. Nobody pushes directly to main."/>
 
-The CLA text is in [CLA.md](CLA.md). The repository is [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server).
+The CLA text is in [CLA.md](CLA.md). The repository is [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server). The CLA bot is the Contributor Assistant GitHub Action: it comments on your first pull request, you reply with «I have read the CLA and I accept its terms.» (a comment saying `recheck` runs the check again), and the signatures are kept on the `cla-signatures` branch.
 
 <a name="terms"></a>
 <img src="docs/assets/v1/contrib-en-02.svg" width="100%" alt="02 — Terms"/>
@@ -37,7 +37,7 @@ The CLA text is in [CLA.md](CLA.md). The repository is [`X-Delta-Core/xdc-keel.s
 | **XDC-SIG** | Every code file in `server/`, `web/` and `scripts/` carries an `XDC-SIG` line in its first lines, and the panel checks them at startup. `python scripts/sign.py` adds it to new files; `--check` only verifies. |
 | **Security** | Vulnerabilities go to the author in a private message on GitHub ([@Leonwardo](https://github.com/Leonwardo)), never in a public issue. |
 | **Dependencies** | The panel depends on five packages (`fastapi`, `uvicorn`, `psutil`, `httpx`, `cryptography`). A new one needs a discussion first. |
-| **Languages** | `web/i18n.js` holds the translation table; English and Brazilian Portuguese also have `web/lang-en.js` and `web/lang-br.js`. |
+| **Languages** | The panel's source text is Portuguese. `web/i18n.js` holds the translation table (a column each for Portuguese, English, Spanish, French and German); `web/lang-en.js` is the full English dictionary, and Brazilian Portuguese is derived by rules (`web/i18n-br.js`) plus the phrases in `web/lang-br.js`. Spanish, French and German fall back to English for strings missing from their column, and everything falls back to Portuguese when no translation exists. |
 | **Documentation** | Root files are in English; translations live in `docs/pt-PT/`, `docs/pt-BR/`, `docs/es/`, `docs/fr/` and `docs/de/`. |
 
 <a name="development"></a>
@@ -51,15 +51,15 @@ python -m uvicorn server.app:app --port 8095
 python -m unittest discover -s tests
 ```
 
-On Windows the panel shows real data from the computer; Linux operations (console, firewall, cron…) are unavailable. How the pieces fit together is in [Architecture](docs/architecture.md); the look of the interface is in the [Design system](docs/design-system.md).
+Python 3.11 or newer is required (GitHub runs the tests on 3.12). On Windows the panel shows real data from the computer; Linux operations (console, firewall, cron…) are unavailable. How the pieces fit together is in [Architecture](docs/architecture.md); the look of the interface is in the [Design system](docs/design-system.md).
 
 | Folder | What it holds |
 |---|---|
 | `server/` | The FastAPI application, one module per area |
 | `web/` | HTML, CSS and JavaScript with no build step; `xdc.css`, `glass.css` and `apple.css` are the design, `i18n.js` the languages |
-| `scripts/` | Installer, systemd unit, Nginx example, test VM and `sign.py` |
-| `tests/` | `unittest` suite, run on every pull request |
-| `docs/` | Translations, guide, architecture, design system, product requirements, images and recordings |
+| `scripts/` | Installer, systemd unit, Nginx example, the monitor-screen script (`xdc-screen`), test VM and `sign.py` |
+| `tests/` | `unittest` suite, run on every pull request and every push to `main`, together with `python scripts/sign.py --check` and a syntax check of the installer and monitor screen |
+| `docs/` | Translations, guide, architecture, design system, product requirements, roadmap, the Vigil pairing contract, images and recordings, and the generators in `docs/brand/tools/` |
 | `.github/` | `CODEOWNERS` and the automatic tests and CLA workflows |
 
 <a name="documentation-visuals"></a>

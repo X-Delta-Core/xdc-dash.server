@@ -93,6 +93,7 @@ Cada área, com as opções, limites e capturas, está no **[guia completo](GUIA
 |---|---|
 | **[Guia](GUIA.md)** | Cada área do painel, a configuração e os comandos |
 | **[Arquitetura](arquitetura.md)** | Componentes, fluxo de pedidos, dados, segurança e assinaturas, atualizações do painel, túneis e o protocolo de emparelhamento do [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), com diagramas |
+| **[E-mail automático](mail.md)** | Envio de e-mail dos teus sites a partir do painel: API com chaves por site, fila com repetições, assistente de envio gratuito (Brevo, Mailjet, Resend, Gmail ou o teu SMTP), DKIM, verificador de entregabilidade e lista de supressão |
 | **[Design system](design-system.md)** | Cor, tipografia, forma, componentes, ícones, estados e movimento, tirados do código da interface |
 | **[Requisitos de produto](prd.md)** | Problema, utilizadores, objetivos, funcionalidades por área, requisitos não funcionais, métricas e roadmap |
 | **[Protocolo de emparelhamento do Vigil](../vigil-pairing.md)** | O contrato entre o painel e a app [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server), em inglês: oferta por QR, reclamação, confirmação de 6 dígitos, pedidos assinados e a API dos dispositivos |

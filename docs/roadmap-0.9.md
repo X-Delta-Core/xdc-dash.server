@@ -434,4 +434,14 @@ Feito na 0.9.1:
 
 Fica para a 1.0 (por ordem): 4.3 restaurar uma base a partir do backup automático, 5.1 histórico de backups visível, 6.2 regras de alerta configuráveis por métrica, 8.1 passkeys, 1.5 paleta de comandos com ações, 3.3 atalhos por projeto, 10.1–10.3 canal estável, reparação e documentação com os mesmos números.
 
+## Estado · 0.9.2 (2026-12-10)
+
+Feito na 0.9.2 (ver CHANGELOG «0.9.2»), confirmado no código:
+- **10.1 Canal estável (parte)**: *Definições → Atualizações do painel* passa a ter o canal «estável», que segue só a última versão publicada no GitHub com etiqueta `vX.Y.Z` (sem rascunhos nem pré-versões). O canal que segue cada commit da `main` continua a ser o predefinido (`server/gitops.py`, `server/panel.py`); tornar o estável o predefinido das instalações novas fica por fazer.
+- **Instalação automática opcional** das atualizações do painel, desligada por omissão.
+- **Verificações antes de uma atualização substituir ficheiros**: pelo menos 128 MiB livres na pasta de dados e na do painel, e uma cópia dos dados do painel; se a cópia falhar, a atualização é cancelada.
+- **Resumo da Vigil** com a data do último deploy e o estado do último reinício de cada projeto (`server/vigil.py`).
+
+Continua por fazer, como na 0.9.1: 4.3, 5.1, 6.2 (regras por métrica), 8.1 (passkeys), 1.5 (ações na paleta), 3.3, 10.1 (canal estável como predefinido), 10.2 e 10.3 (nenhum destes foi encontrado no código da 0.9.2, exceto a parte do canal estável acima).
+
 <img src="assets/v1/footer-pt.svg" width="100%" alt="XDC Keel, da X Delta Core. Faro, Portugal. XDC Source-Available License 1.0."/>

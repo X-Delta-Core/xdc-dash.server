@@ -4,6 +4,10 @@
 
 La interfaz de XDC Keel es HTML, CSS y JavaScript sin más, en `web/`, sin paso de compilación y sin biblioteca de interfaz. Esta página describe el diseño tal como está hoy en el código: cada valor de abajo se lee de `web/style.css`, `web/xdc.css`, `web/glass.css`, `web/apple.css`, `web/theme.js` y `web/core.js`, con el archivo y la línea donde está, para que se pueda comprobar y mantener al día.
 
+## Keel y Vigil
+
+Los dos productos comparten el grafito, el dorado cálido y la geometría de las unidades de rack. La apertura de Vigil identifica la monitorización y el casco abierto de Keel identifica el panel de gestión. La marca predeterminada es `keel` (nombre «Keel», subtítulo «X DELTA CORE», símbolo `web/brand/keel-mark.svg`, `server/panel.py:21`). Mientras está activa, sin tema de color ni logotipo propio elegidos, `theme.js` fija un acento dorado: `#ddba72` en modo oscuro y un `#80622a` más profundo en modo claro, para controles legibles (`theme.js:28-30`).
+
 `web/index.html` carga las hojas de estilo en este orden, y las posteriores ganan: `style.css` → `xdc.css` → `glass.css` → `apple.css` → `metrics.css` → `sitesec.css`. `apple.css` va al final y contiene la tipografía, los radios y los tamaños de control definitivos.
 
 <a name="principios"></a>
@@ -42,7 +46,7 @@ Cada color de estado tiene un compañero `-soft` (alfa del 12% en modo oscuro, u
 
 **Presets de acento.** El tema es una clase en `<html>`: `t-azul` `#3d7bff`, `t-indigo` `#7c6cff`, `t-esmeralda` `#10b981`, `t-ambar` `#f5a524` (tinta oscura `#17120a`), `t-rubi` `#f43f5e`, además de `custom` (empieza en `#ff4fa3`) y `claro` (`style.css:31-35`, `theme.js:20`).
 
-**Marcas.** Con el preset X Delta Core (`html[data-brand="xdeltacore"]`) y sin acento personalizado, el acento pasa a dorado: `#c9a45c` con tinta `#141008` y `--acc2` `#e2c385` en modo oscuro, `#80622a` con `--acc2` `#6f5420` en modo claro (`xdc.css:1017-1021`). El preset TechLab solo cambia los logotipos; no cambia los tokens de color.
+**Marcas.** *Ajustes → Apariencia y marca* ofrece cuatro marcas listas (`BRAND_CARDS` en `web/pages-system.js:209-214`; presets en `server/panel.py:25`): **Keel** (la predeterminada, `data-brand="keel"`, con el dorado que pone `theme.js` como arriba), **XDC Control** (la marca original, azul y con la X, que sigue listada con su nombre anterior; `data-brand` vacío), **X Delta Core** (`data-brand="xdeltacore"`) y **TechLab**. Con el preset X Delta Core y sin acento personalizado, el acento pasa a dorado en CSS: `#c9a45c` con tinta `#141008` y `--acc2` `#e2c385` en modo oscuro, `#80622a` con `--acc2` `#6f5420` en modo claro (`xdc.css:1017-1021`). El preset TechLab solo cambia los logotipos; no cambia los tokens de color.
 
 **Gráficos.** `--c1` es el acento, luego `#2dd4bf`, `#fbbf24` y `#a78bfa` (claro: `#0d9488`, `#d08a2a`, `#7c3aed`).
 
@@ -103,10 +107,10 @@ Todavía no hay tokens de escala tipográfica: los tamaños son valores literale
 | Botón de icono | `.icon-button`, `.button-group` | Redondo, 32 px (`apple.css:59`) |
 | Tarjeta | `.panel` con `.panel-head` `.panel-body` `.panel-foot`; `.card`, `.metric-card`, `.kpi`, `.status-card` | Material sólido, radio de 18 px (`apple.css:40-45`) |
 | Insignia y píldora | `.badge` ok · warn · bad · info · mute; `.pill`, `.status-pill`, `.chip`, `.count` | Color de estado sobre su fondo `-soft` (`xdc.css:24-25`) |
-| Pestañas | `.tabs` (control segmentado en cápsula), `.seg`, `.mode-switch`, `.vtab` | Se ajustan en varias líneas en escritorio, se desplazan de lado en pantallas táctiles (`glass.css:126-128`, `apple.css:313`, `apple.css:754`) |
+| Pestañas | `.tabs` (control segmentado en cápsula), `.seg`, `.mode-switch`, `.vtab` | Se ajustan en varias líneas en escritorio, se desplazan de lado en pantallas táctiles (`glass.css:126-128`, `apple.css:313`, `apple.css:772`) |
 | Diálogo | `dialog.ui-dialog` con `.sm` 440 px, `.lg` 760 px, `.xl` 1040 px, `.drawer`, `.palette` | Vidrio, radio de 24 px; una hoja inferior con asa por debajo de 640 px (`apple.css:68-74`, `apple.css:291-299`) |
 | Menús | `.popover`, `.more-menu` / `.more-item`, `.sel-menu` / `.sel-row` | `.sel-menu` es el select personalizado de `select.js`, con grupos, búsqueda y soporte de teclado |
-| Avisos | `.toast` en `#toasts` (éxito, error, advertencia, con barra de progreso), `.notice`, `.empty`, `.error-state` | `style.css:400-404`, `style.css:521-535` |
+| Avisos | `.toast` en `#toasts` (éxito, error, advertencia, con barra de progreso), `.notice`, `.empty`, `.error-state` | `style.css:406-414`, `style.css:521-535` |
 | Campo de formulario | `.field` con etiqueta, entradas de al menos 40 px de alto, `.field.invalid`, `.field-error` | Los select nativos llevan un chevron; las casillas y los botones de opción miden 18 px con un radio de 6 px (`apple.css:205`, `apple.css:239-253`) |
 | Interruptor | `.switch`, `.switch-btn` 44 × 24 px | `xdc.css:817` |
 | Código de dos factores | `.otp` con seis `input.otp-cell` | Celdas de 50 × 60 px, radio de 15 px, monoespaciada de 26 px, un hueco después de la tercera; al escribir avanza, al pegar se rellenan todas (`glass.css:223-244`) |
@@ -132,7 +136,7 @@ Todos los iconos comparten un estilo (`style.css:65`): cuadrícula de 24 unidade
 | Pulsado | Escala .97 y brillo .94 (los botones de icono escalan a .94) | `apple.css:54` |
 | Desactivado | Opacidad .5 (.45 en casillas y filas de menú) | `style.css:62` |
 | Ocupado | Indicador de carga `.is-busy` en el botón, esqueletos en las páginas | `style.css:214-215`, `style.css:594-599` |
-| No válido | `.field.invalid` con un mensaje bajo el campo; `core.js:647` también pone `aria-invalid="true"` y vincula el mensaje con `aria-describedby` | `glass.css:119`, `style.css:434` |
+| No válido | `.field.invalid` con un mensaje bajo el campo; `core.js:609-652` también pone `aria-invalid="true"` y vincula el mensaje con `aria-describedby` | `glass.css:119`, `style.css:434` |
 
 | Ajuste de la persona | Qué hace el panel | Dónde |
 |---|---|---|
@@ -141,7 +145,7 @@ Todos los iconos comparten un estilo (`style.css:65`): cuadrícula de 24 unidade
 | `prefers-contrast: more` | Líneas finas más marcadas, barras opacas | `apple.css:169-173` |
 | `forced-colors` | Vuelven las casillas nativas | `apple.css:256` |
 | Sin soporte de `backdrop-filter` | Alternativa sólida | `glass.css:215` |
-| Efectos «Ligero» (`html.lite`) | Sin desenfoque, capas flotantes opacas, sin animación decorativa. Activado por elección, o automáticamente en máquinas con 2 núcleos o menos, o 2 GB de memoria o menos | `theme.js:46-47`, `apple.css:463-467` |
+| Efectos «Ligero» (`html.lite`) | Sin desenfoque, capas flotantes opacas, sin animación decorativa. Activado por elección, o automáticamente en máquinas con 2 núcleos o menos, o 2 GB de memoria o menos | `theme.js:48-49`, `apple.css:481-484` |
 
 <a name="contraste"></a>**Contraste.** Medido con la fórmula WCAG sobre las cuatro capas de fondo (`--bg`, `--surface`, `--surface-2`, `--surface-3`); se muestra el valor más bajo. El texto del cuerpo necesita 4.5:1.
 
@@ -176,8 +180,8 @@ Las duraciones son literales, normalmente de .15 s a .42 s: los diálogos entran
 `web/theme.js` decide el aspecto antes de que se dibuje la página:
 
 1. Lee `xdc-theme` (preset de acento, `azul` por defecto), `xdc-mode` (`dark`, `light` o `auto`), `xdc-accent`, `xdc-fx` y `xdc-side` de `localStorage`. Una instalación nueva sin nada guardado empieza en `auto` (`theme.js:19`).
-2. El modo claro se activa cuando el tema es `claro`, el modo es `light`, o el modo es `auto` y el sistema prefiere el claro (`matchMedia('(prefers-color-scheme: light)')`). En `auto` sigue al sistema en vivo (`theme.js:5`, `theme.js:22`, `theme.js:50`).
-3. Pone `t-<theme>` (y `t-claro` en modo claro) en `<html>`, y para un preset o un acento personalizado calcula el color de la tinta por luminancia y ajusta `--acc2` hasta que alcanza 4.5:1 frente a la superficie (`theme.js:11-15`, `theme.js:28-35`).
+2. El modo claro se activa cuando el tema es `claro`, el modo es `light`, o el modo es `auto` y el sistema prefiere el claro (`matchMedia('(prefers-color-scheme: light)')`). En `auto` sigue al sistema en vivo (`theme.js:5`, `theme.js:22`, `theme.js:52`).
+3. Pone `t-<theme>` (y `t-claro` en modo claro) en `<html>`, y para el dorado predeterminado de Keel, un acento personalizado o un preset sobre fondo claro calcula el color de la tinta por luminancia y ajusta `--acc2` hasta que alcanza 4.5:1 frente a la superficie (`theme.js:11-15`, `theme.js:27-38`).
 4. Pone `<meta name="theme-color">` en `#0b0c0f` o `#f2f4f7`, para que el marco del navegador coincida.
 
 <br/>

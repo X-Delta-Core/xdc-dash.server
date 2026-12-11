@@ -16,13 +16,15 @@ This is the contract between **XDC Keel** (the server panel, this repository) an
 
 `POST /api/vigil/pair/offer` — administrator session, body `{"password", "otp", "role", "url"?}` where `role` is `operator` or `admin` and `otp` is the 6-digit code (or a recovery code).
 
-Keel refuses with `409` if the account has no two-step verification, `400` without `otp`, `403` for a wrong password or code (failures lock the account for 15 minutes after a few tries), and `403` when the session was opened by a Vigil dashboard link (a paired device cannot use its own session to pair more devices).
+Keel refuses with `409` if the account has no two-step verification, `400` without `otp`, `403` for a wrong password or code (after 8 failures within 15 minutes, further tries answer `429` until the window passes), and `403` when the session was opened by a Vigil dashboard link (a paired device cannot use its own session to pair more devices).
 
 Keel returns:
 
 ```json
-{"id": "<offer id>", "expires": 1765139000, "qr": "data:image/svg+xml;base64,…", "uri": "vigil://pair?…"}
+{"id": "<offer id>", "expires": 1765139000, "qr": "data:image/svg+xml;base64,…", "uri": "vigil://pair?…", "url": "<panel base URL>", "fingerprint": "<Keel key fingerprint>", "target": "phone"}
 ```
+
+`url` is the address placed in the code, `fingerprint` is a short readable form of Keel's identity key (20 hexadecimal digits in groups of four), and `target` is `phone` or `desktop`.
 
 The QR encodes the URI:
 
@@ -30,7 +32,7 @@ The QR encodes the URI:
 vigil://pair?v=1&u=<panel base URL, percent-encoded>&t=<token, base64url>&k=<Keel identity public key, base64url, 32 bytes>
 ```
 
-- `u`: the panel's public address (`https://…`, never `127.0.0.1`), percent-encoded with no safe characters (`https%3A%2F%2Fpanel.example.com`). Plain `http://` is only used when the administrator typed such an address on purpose (private network).
+- `u`: the panel's private-network address (section 1.2; never `127.0.0.1` and never a public address), percent-encoded with no safe characters (`https%3A%2F%2Fpanel.example.com`). It is `https://…` when Tailscale Serve is on and `http://…` for a private IP.
 - `t`: **16** random bytes, base64url without padding. Valid for **120 seconds**, **single use**, stored by Keel only as SHA-256.
 - `k`: 32 bytes, base64url without padding.
 - The URI is kept under 213 bytes so the code fits QR version 10 (error correction M). The server name is not in the QR code; it arrives in the `approved` answer.
@@ -64,9 +66,9 @@ Vigil talks to Keel **only over a private network** between devices, and the pho
   - Keel refuses to create an offer (`409`) while the private network is not ready, and refuses any `u` outside private ranges.
 - **Private ranges:** `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `fc00::/7`.
 - **Enforced by the panel:** every Vigil device route (`/api/vigil/pair/claim`, `/pair/status`, `/v1/*`, `/open/*`) answers `403` with `"private_network_required": true` unless the real client address (after a local proxy such as Tailscale Serve) is inside the ranges of the chosen network. Requests from the public internet are refused even when correctly signed.
-- **Panel in the browser:** once a private network is configured, the panel also opens over it (login and two-step verification still apply), so "Abrir Keel" works from the app.
-- **Setup:** Settings → Vigil app → "Rede privada da aplicação" chooses the network.
-  - The private network belongs to the server and is set up in **Settings → Rede privada** (`/api/privatenet`). With Tailscale, the panel installs it (official script) and joins the tailnet either through the browser sign-in link, as `tailscale up` does (`POST /api/privatenet/tailscale/login`), or with an auth key passed through a 0600 file, never on the command line (`POST /api/privatenet/tailscale/key`). It then turns on HTTPS inside the tailnet (`POST /api/privatenet/tailscale/serve`).
+- **Panel in the browser:** the panel opens over the private network only when **Settings → Private network** allows it (the `panel` option of `/api/privatenet`; login and two-step verification still apply). By default it is not allowed over Tailscale, and is allowed over the other networks once one is saved. The app opens the dashboard through the access tunnel (section 6).
+- **Setup:** Settings → Vigil app shows the state of the private network and links to the page where it is chosen.
+  - The private network belongs to the server and is set up in **Settings → Private network** (`/api/privatenet`). With Tailscale, the panel installs it (official script) and joins the tailnet either through the browser sign-in link, as `tailscale up` does (`POST /api/privatenet/tailscale/login`), or with an auth key passed through a 0600 file, never on the command line (`POST /api/privatenet/tailscale/key`). It then turns on HTTPS inside the tailnet (`POST /api/privatenet/tailscale/serve`).
   - The server installer does the same when `XDC_TAILSCALE_AUTHKEY` is set or a key is pasted.
 ## Errors
 
@@ -117,8 +119,8 @@ The phone polls `POST {u}/api/vigil/pair/status` with a **signed request** (sect
 ```
 
 - `kind` is one of `mac-mini`, `mac-studio`, `mac-pro`, `imac`, `macbook`, `laptop`, `desktop`, `mini-pc`, `raspberry-pi`, `nas`, `vps`, `cloud`, `container`, `phone`, `unknown`.
-- `vendor`, `model` and `provider` are strings or `null`. `provider` names a known host such as `hetzner`, `aws`, `digitalocean`, `hostinger`, `ovh`, `google`, `azure`, `oracle`, `contabo`, `linode`, `vultr`.
-- Keel detects it from DMI, the device tree, `systemd-detect-virt` and `hostnamectl`. A virtual machine at a large cloud is `cloud`; any other virtual machine is `vps`. The administrator can override `kind` in **Settings → Vigil app**.
+- `vendor`, `model` and `provider` are strings or `null`. `provider` names a known host: `aws`, `google`, `azure`, `oracle`, `hetzner`, `digitalocean`, `linode`, `vultr`, `ovh`, `scaleway`, `contabo`, `hostinger`, `ionos`, `upcloud`, `alibaba` or `tencent`.
+- Keel detects it from DMI, the device tree, `systemd-detect-virt` and `hostnamectl`. A virtual machine at a large cloud (`aws`, `google`, `azure`, `oracle`, `alibaba`, `tencent`) is `cloud`; any other virtual machine is `vps`; a container is `container`. The administrator can override `kind` in **Settings → Vigil app** (`POST /api/vigil/hardware`).
 - An app must accept a missing `hardware` (older Keel) and unknown `kind` values as `unknown`.
 
 ## 5. Signed requests
@@ -144,7 +146,7 @@ Keel rejects the request if the clock differs by more than **60 seconds**, if th
 
 | Method and path | Role | What it does |
 |---|---|---|
-| `GET /api/vigil/v1/summary` | operator | Server name, Keel version, uptime, CPU, memory, disks, load, network, sites up/down, open alerts. |
+| `GET /api/vigil/v1/summary` | operator | Server (id, name, Keel version, host data, `hardware`), the latest metrics sample, the top 10 processes, the number of projects and how many are published, open alerts by level, this device, the tunnel state and the PIN policy. |
 | `GET /api/vigil/v1/alerts` | operator | Recent alerts. |
 | `POST /api/vigil/v1/sites/restart` | admin | Queues a restart of a published project with a managed runtime, given its ID. Reuses Keel's restart queue. |
 | `POST /api/vigil/v1/dashboard` | operator | One-time link that signs the user into the Keel dashboard in a browser: `{"path", "url", "expires"}`. Requires the server's open HTTPS tunnel. Valid 60 s, single use; the app opens it in the system browser. |
@@ -168,7 +170,9 @@ To verify a deployment, open Keel from a paired Android device and a paired Wind
 
 On an upgrade from a temporary connector, open the Vigil tunnel once to install the new service configuration. Then close the access window and check that the hostname serves the 403 page while `xdc-vigil-tunnel.service` remains healthy. If the panel reports an older `xdc-visual-tunnel.service` failure, inspect that unit's journal and confirm whether it owns any active hostname before changing its state.
 
-The summary can also include one hour of telemetry as `history` points `[unix time, CPU %, memory %, disk %]` and a list of site names and publication states in `sites.items`. Older Keel builds can omit both fields.
+The summary also includes one hour of telemetry as `history` points `[unix time, CPU %, memory %, disk %]` and, in `sites.items` (at most 50 projects), each project's `id`, `name`, `published`, `restartable` (true only for an administrator device and a project that can be restarted), `deployed_at` (time of its last deployment) and `restart_status` (status of its latest restart job, or absent). Older Keel builds can omit these fields.
+
+**Access diagnostics.** `GET /api/vigil/devices` (administrator session, used by **Settings → Vigil app**) returns, besides the devices and the private-network state, a `diagnostics` object: `published_host` (the hostname of the access tunnel, once provisioned), `window_open`, `connector_running`, `last_contact` (the latest authenticated request from any device) and `last_denied` (time and details of the latest refused visit to the tunnel hostname). Each such refusal is audited as `vigil.tunnel.denied`.
 
 ### 6.1 Desktop hand-off
 
@@ -216,4 +220,4 @@ Both implementations must reproduce these (Keel: `tests/test_vigil.py`, Vigil: t
 
 ## 7. What is not in v1
 
-The zero-knowledge relay (for servers with no public address) and push notifications are planned for v2. In v1 the device talks to the panel URL directly over HTTPS; the tunnel endpoint above covers servers that are only reachable through Keel's own tunnel.
+The zero-knowledge relay (for servers with no public address) and push notifications are planned for v2. In v1 the device talks to the panel URL directly over the server's private network (section 1.2); the tunnel endpoint above covers servers that are only reachable through Keel's own tunnel.

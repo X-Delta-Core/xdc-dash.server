@@ -1,4 +1,4 @@
-﻿"""Grava os fluxos do XDC Keel para a documentação, a partir do painel a correr localmente, só com dados de demonstração.
+"""Grava os fluxos do XDC Keel para a documentação, a partir do painel a correr localmente, só com dados de demonstração.
 
 - O painel arranca com uma pasta de dados temporária (nunca a de um servidor real) e uma conta de teste criada aqui.
 - Tudo o que identifica a máquina onde corre (nome, utilizador, IPs, MACs, emails) é trocado por valores de demonstração
@@ -18,19 +18,20 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 # Código do painel a gravar: por omissão este repositório; KEEL_PANEL aponta para outra cópia (por exemplo um `git archive HEAD`).
 PANEL = Path(os.environ.get("KEEL_PANEL") or REPO)
-OUT = REPO / "docs" / "assets" / "v1" / "flows"
+OUT = Path(os.environ.get("KEEL_OUT") or REPO / "docs" / "assets" / "v1" / "flows")
 WORK = Path(os.environ.get("KEEL_WORK") or Path(tempfile.gettempdir()) / "keel-rec")
 DATA = WORK / "data"
-PORT = 8777
+PORT = int(os.environ.get("KEEL_PORT") or 18095)     # nunca a porta de um painel real (8095)
 BASE = f"http://127.0.0.1:{PORT}"
 PW = "Demo-Keel-2026!x"          # conta de teste de uma instância descartável
 W, H = 1280, 800
 GIF_W, GIF_FPS = 960, 10
+MAX_MB = 5.8                     # limite de peso de cada GIF
 
 # ------------------------------------------------------------------ anonimização
 HOST = socket.gethostname()
 USER = getpass.getuser()
-WORDS = [(HOST, "keel-demo"), (HOST.split("-")[-1], "keel-demo"), (USER, "demo")]
+WORDS = [(HOST, "demo-server"), (HOST.split("-")[-1], "demo-server"), (USER, "demo")]
 KEEP = {"0.0.0.0", "127.0.0.1", "1.1.1.1"}
 _ipmap = {}
 
@@ -93,13 +94,48 @@ def start_server(fresh=False):
     else:
         srv.terminate()
         raise SystemExit("o painel não arrancou")
-    # A marca da instância (Definições → Aparência e marca): o nome XDC Keel com a marca X Delta Core.
-    subprocess.run([python_exe(), "-c", "from server import store; store.init(); store.set_setting('branding', {'name': 'XDC Keel', 'subtitle': '', 'preset': 'xdeltacore'})"], cwd=PANEL, env=env(), check=True)
+    # A marca da instância (Definições → Aparência e marca): a marca padrão, Keel (preset «keel»), com o nome XDC Keel.
+    # Quatro projetos de demonstração (domínios .demo.example, repositórios fictícios) para que as páginas não apareçam vazias.
+    seed = SEED_SITES + "store.set_setting('branding', {'name': 'XDC Keel', 'subtitle': '', 'preset': 'keel'})"
+    subprocess.run([python_exe(), "-c", "from server import store; store.init()\n" + seed], cwd=PANEL, env=env(), check=True)
     return srv
 
 
+SEED_SITES = """import time
+demo = [('loja-demo', 'Loja Demo', 'loja.demo.example', 'node', 3101), ('blog-demo', 'Blog Demo', 'blog.demo.example', 'static', 0),
+        ('api-demo', 'API Demo', 'api.demo.example', 'node', 3102), ('docs-demo', 'Docs Demo', 'docs.demo.example', 'static', 0)]
+for i, (id, name, dom, rt, port) in enumerate(demo):
+    store.save_site(dict(id=id, name=name, domain=dom, repository='https://github.com/demo/' + id, source='git', access='domain', ip_port=None,
+        branch='main', runtime=rt, port=port or 3000, public_dir='.', build='none', php_socket='', credential=None, auto_deploy=True,
+        start_command='', compose_file='docker-compose.yml', components=[], status='deployed', created_at=time.time() - 86400 * (i + 3)))
+"""
+
+
+def prep_vigil():
+    """Antes de gravar o emparelhamento: dois passos ligados na conta de demonstração (a Vigil exige-os) e uma rede privada de
+    demonstração (endereço 100.64.0.10, da gama CGNAT reservada). O segredo TOTP é de demonstração e fica só nesta instância."""
+    code = ("from server import store, vault, accounts\nstore.init()\n"
+            "store.execute('UPDATE users SET totp_secret=?, totp_enabled=1 WHERE username=?', (vault.seal(%r), 'demo'))\n"
+            "store.set_setting('privatenet', {'provider': 'tailscale', 'address': 'http://100.64.0.10:8095'})\n" % TOTP_SECRET)
+    subprocess.run([python_exe(), "-c", code], cwd=PANEL, env=env(), check=True)
+
+
+TOTP_SECRET = "JBSWY3DPEHPK3PXP"          # segredo de demonstração, só desta instância descartável
+
+
+def totp_now():
+    import hashlib, hmac, base64, struct
+    key = base64.b32decode(TOTP_SECRET)
+    n = struct.pack(">Q", int(time.time()) // 30)
+    h = hmac.new(key, n, hashlib.sha1).digest()
+    o = h[-1] & 15
+    return f"{(struct.unpack('>I', h[o:o + 4])[0] & 0x7fffffff) % 10**6:06d}"
+
+
 INIT = ("try{localStorage.setItem('xdc-tour-off','1');localStorage.setItem('xdc-mode','dark');"
-        "localStorage.setItem('xdc-lang','en');localStorage.setItem('xdc-lang-default','en');}catch(e){}")
+        "localStorage.setItem('xdc-lang','LANG');localStorage.setItem('xdc-lang-default','LANG');}catch(e){}")
+# Idioma de cada fluxo: inglês, exceto onde a página ainda não está traduzida (a página da Vigil está em português).
+LANGS = {"vigil-pairing": "pt"}
 
 # Cursor visível na gravação (o vídeo headless não mostra o rato): um ponto dourado que segue o rato e pulsa ao clicar.
 CURSOR = """
@@ -116,14 +152,14 @@ addEventListener('DOMContentLoaded', () => {
 """
 
 
-def new_context(browser, video_dir=None, state=None):
-    opts = dict(viewport={"width": W, "height": H}, locale="en-US", color_scheme="dark", device_scale_factor=1)
+def new_context(browser, video_dir=None, state=None, lang="en"):
+    opts = dict(viewport={"width": W, "height": H}, locale="pt-PT" if lang == "pt" else "en-US", color_scheme="dark", device_scale_factor=1)
     if video_dir:
         opts.update(record_video_dir=str(video_dir), record_video_size={"width": W, "height": H})
     if state and Path(state).exists():
         opts["storage_state"] = str(state)
     ctx = browser.new_context(**opts)
-    ctx.add_init_script(INIT)
+    ctx.add_init_script(INIT.replace("LANG", lang))
     ctx.add_init_script("window.__SCRUB_CFG__ = " + json.dumps({"words": WORDS}) + ";")
     ctx.add_init_script(path=str(HERE / "scrub.js"))
     ctx.add_init_script(CURSOR)
@@ -286,13 +322,38 @@ def flow_backups(page):
         wait(page, 1)
 
 
+def flow_vigil(page):
+    page.goto(BASE + "/#settings/vigil")
+    wait(page, 3.5)
+    ready(page)
+    page.mouse.move(640, 300, steps=10)
+    wait(page, 1.5)
+    click(page, page.get_by_role("button", name=re.compile("Descarregar a aplicação")).first, 3)     # instalar a Vigil (versão no GitHub)
+    dlg = page.locator("dialog.ui-dialog[open]").last
+    if dlg.locator("[data-where=android]").count():
+        click(page, dlg.locator("[data-where=android]"), 3)
+    page.keyboard.press("Escape")
+    wait(page, 1)
+    click(page, page.get_by_role("button", name=re.compile("^\\s*Emparelhar")).first, 2.5)
+    dlg = page.locator("dialog.ui-dialog[open]").last
+    click(page, dlg.get_by_role("button", name=re.compile("Sim, continuar")), 2)
+    dlg = page.locator("dialog.ui-dialog[open]").last
+    type_in(page, dlg.locator("[name=password]"), PW, 30)
+    wait(page, 0.8)
+    click(page, dlg.locator(".otp-cell").first, 0.3)
+    page.keyboard.type(totp_now(), delay=140)                          # o sexto dígito envia o formulário
+    page.mouse.move(700, 500, steps=15)
+    wait(page, 6)
+
+
 FLOWS = {
-    "first-login": (flow_first_login, True),          # True: instância nova (ecrã de instalação)
-    "overview-monitoring": (flow_overview, False),
-    "deploy-github": (flow_deploy, False),
-    "domains-https": (flow_domains, False),
-    "firewall-docker": (flow_firewall_docker, False),
-    "backups": (flow_backups, False),
+    "first-login": (flow_first_login, True, None),          # True: instância nova (ecrã de instalação)
+    "overview-monitoring": (flow_overview, False, None),
+    "deploy-github": (flow_deploy, False, None),
+    "domains-https": (flow_domains, False, None),
+    "firewall-docker": (flow_firewall_docker, False, None),
+    "backups": (flow_backups, False, None),
+    "vigil-pairing": (flow_vigil, False, prep_vigil),       # terceiro valor: preparação feita antes de gravar
 }
 
 
@@ -305,8 +366,13 @@ def ffmpeg():
 def convert(webm: Path, name: str, trim: float) -> Path:
     OUT.mkdir(parents=True, exist_ok=True)
     gif = OUT / f"{name}.gif"
-    vf = f"fps={GIF_FPS},scale={GIF_W}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
-    subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-ss", f"{trim:.2f}", "-i", str(webm), "-vf", vf, "-loop", "0", str(gif)], check=True)
+    # Cada GIF tem de ficar abaixo de MAX_MB: tenta primeiro a melhor qualidade e desce só o necessário (cores, fotogramas/s, largura).
+    for fps, width, colors, dither in [(GIF_FPS, GIF_W, 128, "bayer:bayer_scale=4"), (GIF_FPS, GIF_W, 96, "bayer:bayer_scale=5"), (8, GIF_W, 96, "bayer:bayer_scale=5"),
+                                       (8, GIF_W, 64, "none"), (6, 880, 64, "none")]:
+        vf = f"fps={fps},scale={width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors={colors}:stats_mode=diff[p];[b][p]paletteuse=dither={dither}:diff_mode=rectangle"
+        subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-ss", f"{trim:.2f}", "-i", str(webm), "-vf", vf, "-loop", "0", str(gif)], check=True)
+        if gif.stat().st_size <= MAX_MB * 1e6:
+            break
     return gif
 
 
@@ -322,7 +388,7 @@ def record(names):
             browser = p.chromium.launch(channel="chrome", headless=True)
         try:
             for name in names:
-                fn, fresh = FLOWS[name]
+                fn, fresh, prep = FLOWS[name]
                 if srv is None or fresh:
                     if srv:
                         srv.terminate(); srv.wait()
@@ -337,7 +403,9 @@ def record(names):
                         pg.fill("#auth-form [name=username]", "demo"); pg.fill("#auth-form [name=password]", PW); pg.fill("#auth-form [name=confirm]", PW)
                         pg.fill("#auth-form [name=setup_token]", (DATA / "setup-token").read_text().strip()); pg.click("#auth-submit"); wait(pg, 3)
                     ctx.storage_state(path=str(state)); ctx.close()
-                ctx = new_context(browser, video_dir=vids / name, state=None if fresh else state)
+                if prep:
+                    prep()
+                ctx = new_context(browser, video_dir=vids / name, state=None if fresh else state, lang=LANGS.get(name, "en"))
                 page = ctx.new_page()
                 t0 = time.time()
                 READY.clear()
@@ -364,3 +432,4 @@ def record(names):
 
 if __name__ == "__main__":
     record([a for a in sys.argv[1:] if a in FLOWS] or list(FLOWS))
+

@@ -1,0 +1,2 @@
+# Extra packages used only by the test suite (pip install -r requirements.txt -r requirements-dev.txt)
+dkimpy>=1.1,<2

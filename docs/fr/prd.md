@@ -2,7 +2,7 @@
 
 <img src="../assets/v1/page-prd-fr.svg" width="100%" alt="XDC Keel · Exigences produit — à quoi il sert, et ce qu'il doit faire. Problème, utilisateurs, objectifs, exigences, indicateurs et feuille de route."/>
 
-Exigences produit de XDC Keel 0.9.1 (anciennement XDC Control). Cette page dit à quoi sert le produit et ce qu'il doit continuer à faire. Les fonctionnalités listées sont celles qui existent dans le code aujourd'hui ; tout ce qui est prévu est signalé comme tel. Sa construction est décrite dans [Architecture](architecture.md) ; son apparence, dans le [Design system](design-system.md).
+Exigences produit de XDC Keel 0.9.2 (anciennement XDC Control). Cette page dit à quoi sert le produit et ce qu'il doit continuer à faire. Les fonctionnalités listées sont celles qui existent dans le code aujourd'hui ; tout ce qui est prévu est signalé comme tel. Sa construction est décrite dans [Architecture](architecture.md) ; son apparence, dans le [Design system](design-system.md).
 
 <a name="probleme"></a>
 <img src="../assets/v1/prd-fr-01.svg" width="100%" alt="01 — Problème"/>
@@ -72,8 +72,8 @@ Rôles dans le panneau : **administrateur** (tout, y compris la console et les r
 | **Domaines et SSL** | Domaines principaux et sous-domaines, Let's Encrypt, gestion Cloudflare (DNS, cache, protection, certificats, statistiques), Cloudflare Tunnel, liens publics temporaires, accès privé par projet, domaines déjà servis par d'autres proxys |
 | **Réseau et pare-feu** | UFW et firewalld, ports exposés avec un score de protection et des actions recommandées, Fail2ban et adresses bloquées, un serveur TURN pour les appels vidéo |
 | **Console** | Un vrai terminal et un navigateur de fichiers façon SFTP dans le navigateur ; administrateurs uniquement, mot de passe requis, audité, fermeture après 20 minutes sans frappe au clavier |
-| **Sauvegardes** | restic et rclone vers un disque local, un autre serveur ou le cloud ; plusieurs tâches et destinations ; chiffrées, incrémentales ; clé de récupération ; test de restauration automatique mensuel ; espace utilisé et libre sur chaque destination |
-| **Comptes et panneau** | Rôles, 2FA TOTP (exigible), sessions, un réseau privé pour le serveur (Tailscale et autres), export de l'audit, six langues d'interface, personnalisation de la marque, mises à jour automatiques avec retour arrière, visite guidée |
+| **Sauvegardes** | restic et rclone vers un disque local, un autre serveur ou le cloud ; plusieurs tâches et destinations ; chiffrées, incrémentales ; clé de récupération ; test de restauration planifié (mensuel par défaut) ; espace utilisé et libre sur chaque destination |
+| **Comptes et panneau** | Rôles, 2FA TOTP (exigible), sessions, un réseau privé pour le serveur (Tailscale et autres), export de l'audit, six langues d'interface, personnalisation de la marque, mises à jour automatiques avec retour arrière (versions stables ou chaque commit, installation automatique facultative), visite guidée |
 
 <a name="exigences-non-fonctionnelles"></a>
 <img src="../assets/v1/prd-fr-05.svg" width="100%" alt="05 — Exigences non fonctionnelles"/>
@@ -88,7 +88,7 @@ Rôles dans le panneau : **administrateur** (tout, y compris la console et les r
 | **Respect du serveur** | Ne remplace jamais un logiciel installé autrement ; les données, sites et réglages survivent aux mises à jour et à la désinstallation sauf si `--purge` est demandé | La découverte est en lecture seule ; les mises à jour ne remplacent que le code et la documentation |
 | **Empreinte** | Un seul processus, petit et plafonné | Cinq dépendances Python, `MemoryMax=768M`, `CPUQuota=60%`, mode d'effets léger sur les petites machines |
 | **Accessibilité** | Utilisable au clavier, avec un lecteur d'écran et selon les préférences du système | Anneaux de focus, `aria-invalid`, mouvement et transparence réduits, accents au contraste vérifié, cibles tactiles de 44 px |
-| **Langues** | Chaque écran dans la langue de la personne | Anglais, portugais (Portugal et Brésil), espagnol, français et allemand ; les textes manquants ont une langue de repli |
+| **Langues** | Chaque écran dans la langue de la personne | Anglais, portugais (Portugal et Brésil), espagnol, français et allemand ; le texte source est en portugais, l'anglais dispose d'un dictionnaire complet, le portugais du Brésil en est dérivé par des règles, et l'espagnol, le français et l'allemand se replient sur l'anglais pour ce qui manque ; certaines pages plus récentes (par exemple *Réglages → App Vigil*) affichent encore du texte en portugais dans les autres langues |
 | **Intégrité** | Le panneau ne tourne qu'avec le code de son auteur | `XDC-SIG` vérifié au démarrage et avant chaque mise à jour |
 | **Compatibilité** | Linux avec systemd et Python 3.11+ | Validé sur Ubuntu Server 24.04 ; Debian, Fedora, RHEL, Rocky, Alma, Arch et Alpine préparés |
 
@@ -102,7 +102,7 @@ Le panneau n'envoie aucune télémétrie, il n'y a donc aucun chiffre d'utilisat
 | De l'installation à la première connexion | Une commande, la clé d'installation affichée à la fin | Installateur sur une machine virtuelle Ubuntu Server 24.04 neuve |
 | Mise à jour du panneau ratée | Version précédente de nouveau en marche sans étape manuelle | Le test de démarrage et la restauration dans `panel_apply` ; `install.sh` restaure en cas d'échec de l'import |
 | Temps pour voir l'état | Vue d'ensemble affichée avec les métriques d'abord, le reste se complétant ensuite | La vue d'ensemble charge les métriques avant les lectures plus lentes |
-| Confiance dans la restauration | Une sauvegarde testée, pas seulement réalisée | Test de restauration automatique mensuel |
+| Confiance dans la restauration | Une sauvegarde testée, pas seulement réalisée | Test de restauration planifié (mensuel par défaut) |
 | Tests automatiques | Chaque pull request passe la suite | `python -m unittest discover -s tests` sur GitHub |
 | Seuil d'accessibilité | Aucun texte sous 11 px, cibles tactiles de 44 px, focus visible | Éléments 12.1, 12.11 et 12.17 de l'audit d'interface de la feuille de route |
 
@@ -111,9 +111,9 @@ Le panneau n'envoie aucune télémétrie, il n'y a donc aucun chiffre d'utilisat
 
 <img src="../assets/v1/prd-roadmap-fr.svg" width="100%" alt="Feuille de route 0.9 d'après docs/roadmap-0.9.md : douze domaines avec le nombre d'éléments et d'éléments P1 dans chacun."/>
 
-Le plan détaillé se trouve dans [roadmap-0.9.md](../roadmap-0.9.md) (en portugais) : douze domaines, chaque élément dimensionné S, M ou L et priorisé de P1 à P3. Le thème de la 0.9 est **« voir l'état et agir sans chercher »**. Les versions 0.9.0 et 0.9.1 ont apporté le nouveau menu avec Supervision et Sauvegardes, des états de site cohérents, davantage de canaux d'alerte et des fenêtres de maintenance, l'avertissement avant la fin d'une session, les visites de chaque site et un serveur TURN géré ([CHANGELOG](../../CHANGELOG.md), en anglais).
+Le plan détaillé se trouve dans [roadmap-0.9.md](../roadmap-0.9.md) (en portugais) : douze domaines, chaque élément dimensionné S, M ou L et priorisé de P1 à P3. Le thème de la 0.9 est **« voir l'état et agir sans chercher »**. Les versions 0.9.0 à 0.9.2 ont apporté le nouveau menu avec Supervision et Sauvegardes, des états de site cohérents, davantage de canaux d'alerte et des fenêtres de maintenance, l'avertissement avant la fin d'une session, les visites de chaque site, un serveur TURN géré, un canal de versions stable avec installation automatique facultative, des vérifications d'espace disque et de copie des données avant une mise à jour du panneau, et un diagnostic d'accès de Vigil ([CHANGELOG](../../CHANGELOG.md), en anglais).
 
-Reste pour la 1.0, dans l'ordre : restaurer une base de données depuis la sauvegarde automatique, un historique des sauvegardes visible, des règles d'alerte par métrique, les passkeys, une palette de commandes avec actions, des raccourcis par projet, un canal de publication stable, la réparation de ce qu'une mise à jour du panneau ne modifie pas, et une documentation et une interface avec les mêmes chiffres. **La 1.0 arrivera quand l'installateur et les mises à jour auront été validés sur plusieurs distributions.**
+Reste pour la 1.0, dans l'ordre : restaurer une base de données depuis la sauvegarde automatique, un historique des sauvegardes visible, des règles d'alerte par métrique, les passkeys, une palette de commandes avec actions, des raccourcis par projet, faire du canal stable le canal par défaut (depuis la 0.9.2 il existe en option), la réparation de ce qu'une mise à jour du panneau ne modifie pas, et une documentation et une interface avec les mêmes chiffres. **La 1.0 arrivera quand l'installateur et les mises à jour auront été validés sur plusieurs distributions.**
 
 <a name="appairage-avec-vigil"></a>
 <img src="../assets/v1/prd-fr-08.svg" width="100%" alt="08 — Appairage avec Vigil"/>

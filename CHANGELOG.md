@@ -50,6 +50,14 @@ XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use,
 <a name="unreleased"></a>
 <img src="docs/assets/v1/cl-unreleased-en.svg" width="100%" alt="Unreleased — New name in the repository and code headers, and pairing with the Vigil app"/>
 
+**New: automatic e-mail** (*Network → E-mail*; `server/mail*.py`, `web/pages-mail.js`, [docs/mail.md](docs/mail.md))
+- **A mail API for your sites:** `POST /api/mail/v1/send` with a per-site key (hashed, shown once, scoped by From address, rate limit and IP, revocable) queues verification, password-reset and notification e-mail; `GET /messages/{id}` and `/health` report the result. Stable error codes, idempotency keys, at most 5 recipients, header-injection safe, always text + HTML.
+- **Persistent queue with retries:** backoff for transient failures, final on 5xx, suppression only for non-existent mailboxes, per-key, global and daily limits, content deleted after 7 days and a masked-recipient log.
+- **Two transports:** SMTP relay (recommended; password sealed in the vault) and direct MX delivery with MTA-STS awareness. DKIM signing (RSA 2048, relaxed/relaxed) with the key generated in the panel.
+- **Deliverability toolkit:** SPF, DKIM, DMARC, MX, PTR, MTA-STS and TLS-RPT checks in plain language with the exact records, a score and anti-spam checklist, one-click record creation on Cloudflare zones (preview and confirmation; SPF is extended, never replaced) and a test send with a credential-free SMTP transcript.
+- **Free route first:** provider presets (Brevo 300/day, Mailjet, Resend, Gmail/Workspace SMTP, your own SMTP; Amazon SES, Mailgun and Microsoft 365 also listed) fill in host, port, TLS, SPF include and the plan's daily ceiling, and a five-step **free-setup wizard** (*E-mail → Envio gratuito*) takes you from choosing the service to the deliverability score. Provider DKIM/verification CNAME/TXT records can be pasted once; Keel checks them and creates them on Cloudflare (DNS-only). Any SMTP can be swapped in later without code changes. The docs say plainly that a residential IP cannot be made clean by software and describe the optional static-exit VPS over Tailscale/WireGuard.
+- Tests need `dkimpy` (`requirements-dev.txt`); the runtime dependencies do not change.
+
 **Renamed to XDC Keel**
 - **The repository is now [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server).** GitHub redirects the old `xdc-dash.server` name, and installations move their saved update address to the new one by themselves (`PANEL_REPOSITORY` and `official_repository` in `server/gitops.py`); forks and other repositories are left alone.
 - **`XDC-SIG` headers say «XDC Keel».** The signature itself does not change, so existing installations keep verifying every file.

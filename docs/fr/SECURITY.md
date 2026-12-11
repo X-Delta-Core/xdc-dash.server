@@ -48,7 +48,7 @@ Les problèmes propres à Vigil vont à la même adresse ; sa propre politique s
 
 ## Versions prises en charge
 
-XDC Keel est en phase 0.x (0.9.1 aujourd'hui). Les correctifs de sécurité vont dans la dernière version de la branche `main`, vers laquelle chaque panneau installé peut se mettre à jour depuis **Réglages → Mises à jour du panneau** ou en relançant la commande d'installation. Les versions plus anciennes ne reçoivent pas de correctifs séparés.
+XDC Keel est en phase 0.x (0.9.2 aujourd'hui). Les correctifs de sécurité vont dans la dernière version de la branche `main`, vers laquelle chaque panneau installé peut se mettre à jour depuis **Réglages → Mises à jour du panneau** ou en relançant la commande d'installation. Les versions plus anciennes ne reçoivent pas de correctifs séparés.
 
 <br/>
 

@@ -367,7 +367,7 @@ const I18n = {
     } else {
       // O inglês cobre o painel todo; espanhol, francês e alemão usam a sua coluna e, no resto, o inglês.
       const own = I18N_COLUMNS.indexOf(I18n.lang), en = I18N_COLUMNS.indexOf('en');
-      const column = i => I18N_ROWS.filter(r => r[i]).map(r => [r[0], r[i]]);
+      const column = i => [...I18N_ROWS, ...(typeof I18N_MAIL_ROWS !== 'undefined' ? I18N_MAIL_ROWS : [])].filter(r => r[i]).map(r => [r[0], r[i]]);
       I18n.look = I18n.dictionary([...I18N_EN, ...column(en), ...(own === en ? [] : column(own))]);
     }
     let queue = new Set(), raf = 0;

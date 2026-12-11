@@ -95,6 +95,7 @@ Every area, with its options, limits and screenshots, is described in the **[com
 | **[Architecture](docs/architecture.md)** | Components, request flow, data, security and signatures, panel updates, tunnels and the [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server) pairing protocol, with diagrams |
 | **[Design system](docs/design-system.md)** | Colour, type, shape, components, icons, states and motion, taken from the interface code |
 | **[Product requirements](docs/prd.md)** | Problem, users, goals, features by area, non-functional requirements, metrics and roadmap |
+| **[Automatic e-mail](docs/mail.md)** | Send your sites' transactional e-mail from the panel: API with per-site keys, retrying queue, free-relay setup wizard (Brevo, Mailjet, Resend, Gmail or your own SMTP) or direct delivery, DKIM, deliverability checker, suppression list |
 | **[Vigil pairing protocol](docs/vigil-pairing.md)** | The contract between the panel and the [Vigil](https://github.com/X-Delta-Core/xdc-vigil.server) app: QR offer, claim, 6-digit confirmation, signed requests and the device API |
 | **[Changelog](CHANGELOG.md)** · **[Contributing](CONTRIBUTING.md)** | Every version since 0.1.0 · how to propose an improvement |
 | **[Security policy](SECURITY.md)** | How to report a vulnerability privately, what happens next and what is in scope |

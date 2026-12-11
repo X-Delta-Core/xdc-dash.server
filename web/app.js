@@ -7,7 +7,7 @@
 const NAV = [
   ['Estado', [['overview', 'Visão geral', 'grid'], ['monitoring', 'Monitorização', 'activity'], ['ready', 'Servidor pronto', 'shield-check'], ['server', 'Servidor', 'server']]],
   ['Aplicações', [['sites', 'Sites e aplicações', 'globe'], ['apis', 'APIs protegidas', 'plug'], ['databases', 'Bases de dados', 'database'], ['containers', 'Containers', 'box'], ['services', 'Serviços', 'layers']]],
-  ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield']]],
+  ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield'], ['mail', 'E-mail', 'mail']]],
   ['Sistema', [['backups', 'Backups', 'archive'], ['console', 'Consola', 'terminal'], ['settings', 'Definições', 'settings']]],
 ];
 const NAV_FLAT = NAV.flatMap(([, items]) => items);

@@ -12,7 +12,7 @@ Si usas un espejo o un fork privado, crea un token de solo lectura:
 2. **Resource owner:** la cuenta u organización propietaria del repositorio. **Repository access:** *Only select repositories* → tu repositorio.
 3. **Permissions:** `Contents: Read-only`. Elige la caducidad que quieras.
 
-El token se guarda **cifrado** en el servidor, solo se usa para las actualizaciones del panel y nunca aparece en la interfaz. Revócalo en GitHub si alguna vez lo pegas donde no debías.
+Pásaselo al instalador con `XDC_GITHUB_TOKEN=github_pat_…` (consulta [Comandos útiles](#comandos-útiles)) o conéctalo después en **Ajustes → GitHub**. El token se guarda **cifrado** en el servidor, se usa para repositorios privados y para las actualizaciones del panel y nunca aparece en la interfaz. Revócalo en GitHub si alguna vez lo pegas donde no debías.
 
 ## Comandos útiles
 
@@ -20,6 +20,8 @@ El token se guarda **cifrado** en el servidor, solo se usa para las actualizacio
 |---|---|
 | **Instalar o actualizar** (los datos, sitios y ajustes quedan intactos) | `curl -fsSL https://raw.githubusercontent.com/X-Delta-Core/xdc-keel.server/main/scripts/install.sh \| sudo bash` |
 | Fijar un commit | `curl -fsSL …/install.sh \| sudo env XDC_COMMIT=<sha> bash` |
+| Repositorio privado (espejo o fork) | `curl -fsSL …/install.sh \| sudo env XDC_GITHUB_TOKEN=github_pat_… bash` (el token se guarda cifrado para las próximas actualizaciones; consulta [Token de lectura](#token-de-lectura-solo-repositorios-privados)) |
+| Elegir el idioma | `curl -fsSL …/install.sh \| sudo env XDC_LANG=es bash` (`en`, `pt`, `pt-br`, `es`, `fr` o `de`; en una primera instalación sin esto el instalador lo pregunta en el terminal, con el inglés por defecto) |
 | Omitir las optimizaciones del sistema | `curl -fsSL …/install.sh \| sudo env XDC_TUNE=0 bash` |
 | Otro puerto | `curl -fsSL …/install.sh \| sudo env XDC_PORT=9000 bash` (solo en la primera instalación; después edita `/etc/xdc-panel/panel.env`) |
 | Conectar el servidor a Tailscale durante la instalación | `curl -fsSL …/install.sh \| sudo env XDC_TAILSCALE_AUTHKEY=tskey-auth-… bash` |
@@ -100,15 +102,18 @@ No le des nada más al token: evita Registrar **Admin** y Zone **Edit**, que pue
 | Área | Funciones |
 |---|---|
 | **Resumen** | CPU, memoria, disco, red y carga en gráficos animados y suaves, alertas y actividad reciente. |
-| **Servidor** | Resumen, CPU, memoria, almacenamiento, red, procesos, temperatura, hardware y **Optimización** del rendimiento. Además, **Mantenimiento**, **Tareas programadas**, **Accesos SSH** y **Disponibilidad**. Reiniciar o apagar el servidor. |
-| **Sitios y apps** | Estáticos, Node.js, PHP, Python, Docker Compose y **aplicaciones completas** (frontend + ASP.NET, Node o Python) desde GitHub (o archivos subidos). Muestra lo que ya se ejecuta en el servidor y puede vincular una aplicación Docker Compose existente a Git. Detecta el stack (incluidos repositorios solo con Dockerfile, subcarpetas de monorepos, enrutamiento de SPA y la versión de Node que pide el proyecto), abre el puerto del cortafuegos cuando se lo pides, instala lo que falta (Node.js, Nginx, PHP, Docker), versiones con reversión, despliegues automáticos, variables de entorno, registros. Se accede a ellos por dominio, subdominio o IP + puerto. |
+| **Monitorización** | **Visitas** a todos los sitios (a partir de los registros de Nginx, sin scripts en los sitios), monitores de **Disponibilidad**, **Alertas y canales** (correo y Telegram, ventana de mantenimiento), **Registros del sistema** y **Operaciones y tareas** (lo que ha hecho el panel). |
+| **Servidor listo** | Un asistente paso a paso, que se puede retomar, y comprueba qué falta todavía para que el servidor esté listo. |
+| **Servidor** | Resumen, CPU, memoria, almacenamiento, red, temperatura, hardware, procesos, sistema y **Optimización** del rendimiento. Además, **Mantenimiento** (incluido reiniciar o apagar el servidor), **Tareas programadas** y **Accesos SSH**. |
+| **Sitios y apps** | Estáticos, Node.js, PHP, Python, ASP.NET, Docker Compose y **aplicaciones completas** (frontend + ASP.NET, Node o Python) desde GitHub (o archivos subidos). Muestra lo que ya se ejecuta en el servidor y puede vincular una aplicación Docker Compose existente a Git. Detecta el stack (incluidos repositorios solo con Dockerfile, subcarpetas de monorepos, enrutamiento de SPA y la versión de Node que pide el proyecto), abre el puerto del cortafuegos cuando se lo pides, instala lo que falta (Node.js, Nginx, PHP, Docker), versiones con reversión, despliegues automáticos, variables de entorno, registros. Se accede a ellos por dominio, subdominio o IP + puerto. |
 | **APIs protegidas** | Gateway con claves, ámbitos, límites de peticiones y aislamiento por usuario. |
-| **Bases de datos** | PostgreSQL y MariaDB (en el host o en Docker): una página por base de datos con tablas, datos editables, estructura, diseñador de tablas, consola SQL, usuarios, y copias programadas con retención, copia externa y restauración. |
+| **Bases de datos** | PostgreSQL y MariaDB (en el host o en Docker): una página por base de datos con tablas, datos editables, estructura, diseñador de tablas, consola SQL y usuarios, más volcados manuales (las copias automáticas están en **Copias de seguridad**). |
 | **Contenedores y servicios** | Docker, stacks de Compose, un **catálogo de 16 contenedores listos para instalar**, borrado y limpieza; servicios systemd, catálogo y actualizaciones del sistema. |
 | **Dominios y SSL** | Dominio principal (Cloudflare o wildcard), **Cloudflare Tunnel** para servidores sin IP pública, enlaces públicos temporales, subdominios en un paso, Let's Encrypt y wildcard. Muestra y enruta los dominios de los proxies ya instalados (Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy, Cloudflare Tunnel). |
 | **Red y cortafuegos** | UFW y firewalld, puertos expuestos, Fail2ban y una **configuración recomendada** que analiza el servidor. |
 | **Consola** | Un terminal real y un explorador de archivos tipo SFTP. |
-| **Ajustes** | Usuarios y 2FA, alertas por correo y Telegram, GitHub, actualizaciones del panel, registro de auditoría, la **red privada**, la **app Vigil** (instalación y emparejamiento) y el **idioma de la interfaz** (Português de Portugal y de Brasil, English, Español, Français, Deutsch). |
+| **Copias de seguridad** | Copias cifradas e incrementales a la nube, a otro disco o a otro servidor, con clave de recuperación, restauración y prueba de restauración (consulta [Copias de seguridad](#copias-de-seguridad)). |
+| **Ajustes** | General (incluido el **idioma de la interfaz**: Português de Portugal y de Brasil, English, Español, Français, Deutsch), apariencia y marca, pantalla del servidor, **Actualizaciones del panel**, **Copias del panel**, **Red privada**, **App Vigil** (instalación y emparejamiento), Usuarios y 2FA, Seguridad y sesiones, GitHub, registro de auditoría e instalación. |
 
 ### Interfaz
 
@@ -147,11 +152,11 @@ Un terminal completo en el navegador (colores, `vim`, `htop`, historial) con **c
 | | |
 |---|---|
 | ![Versión anterior: la pestaña Mantenimiento](../screenshots/05-manutencao.jpg) **Mantenimiento:** espacio por carpeta y limpieza segura de cachés, registros e imágenes de Docker. | ![Versión anterior: la pestaña Tareas programadas](../screenshots/06-tarefas.jpg) **Tareas programadas:** cron con horarios en lenguaje claro y un registro de cada ejecución. |
-| ![Versión anterior: la pestaña Accesos SSH](../screenshots/07-acessos.jpg) **Accesos SSH:** usuarios solo con clave y desactivación del inicio de sesión con contraseña, con salvaguardas contra el bloqueo. | ![Versión anterior: la pestaña Disponibilidad](../screenshots/08-disponibilidade.jpg) **Disponibilidad:** monitor de sitios y puertos con alertas por correo o Telegram. |
+| ![Versión anterior: la pestaña Accesos SSH](../screenshots/07-acessos.jpg) **Accesos SSH:** usuarios solo con clave y desactivación del inicio de sesión con contraseña, con salvaguardas contra el bloqueo. | ![Versión anterior: la pestaña Disponibilidad](../screenshots/08-disponibilidade.jpg) **Disponibilidad:** monitor de sitios y puertos con alertas por correo o Telegram (ahora está en **Monitorización → Disponibilidad**; los otros tres son pestañas de **Servidor**). |
 
 ### Seguridad del acceso al panel
 
-En **Ajustes → Seguridad** eliges cómo se llega al panel: **solo por túnel SSH** (seguridad máxima, el puerto 8095 no responde a la red) o **Acceso directo**. Una red privada configurada en **Ajustes → Red privada** también abre el panel a través de esa red, salvo que lo desactives allí. El inicio de sesión siempre es obligatorio, las sesiones se listan y se pueden cerrar, y la verificación en dos pasos está disponible para todos los usuarios.
+En **Ajustes → Seguridad y sesiones** (tarjeta *Acceso al panel*) eliges cómo se llega al panel: **solo por túnel SSH** (seguridad máxima, el puerto del panel, 8095 por defecto, no responde a la red) o **Acceso directo permitido**. Una red privada configurada en **Ajustes → Red privada** también abre el panel a través de esa red, salvo que lo desactives allí. El inicio de sesión siempre es obligatorio, las sesiones se listan y se pueden cerrar, y la verificación en dos pasos está disponible para todos los usuarios.
 
 ![Versión anterior: Ajustes, Seguridad y sesiones, con las opciones solo por túnel SSH y acceso directo](../screenshots/09-acesso-painel.jpg)
 
@@ -163,9 +168,11 @@ El botón de la brújula de arriba abre un **recorrido completo**: todo el panel
 
 ## Configuración de proyectos, bases de datos y ASP.NET
 
-**Variables (.env).** Cada proyecto tiene una pestaña **Entorno**: añade una variable, pega o sube un `.env`, genera un secreto en el servidor, borra o sustituye. También puedes rellenarla en el asistente de creación, antes del primer despliegue. El archivo se queda en el servidor (`shared/.env`, modo 600, propiedad del usuario aislado del proyecto) y los valores nunca se devuelven al navegador. Las compilaciones solo reciben los prefijos públicos de frontend (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`); todo lo que lleve esos prefijos es visible para los visitantes. `PORT`, `HOST`, `NODE_ENV` y `ASPNETCORE_URLS` los define el panel.
+**Resumen del proyecto.** La pestaña *Resumen* de un proyecto empieza con una tarjeta *Operación del proyecto*: el último despliegue, el resultado del certificado en la última auditoría de la pestaña *Seguridad* del proyecto (sin hacer una comprobación nueva) y hace cuánto terminó la última copia general que incluye sitios (con enlace a **Copias de seguridad**).
 
-**Base de datos.** En la misma pestaña, **Crear base de datos** prepara MariaDB o PostgreSQL con una cuenta dedicada y escribe `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` y `ConnectionStrings__Default`. Usa un prefijo (`TIM_`) para una segunda base de datos. **Importar .sql** acepta una exportación `.sql` o `.sql.gz`, o un archivo SQL del repositorio.
+**Variables (.env).** Cada proyecto tiene una pestaña **Entorno**: añade una variable, pega o sube un `.env`, genera un secreto en el servidor, borra o sustituye. También puedes rellenarla en el asistente de creación, antes del primer despliegue. El archivo se queda en el servidor (`shared/.env`, modo 600, propiedad del usuario aislado del proyecto) y los valores nunca se devuelven al navegador. Las compilaciones solo reciben los prefijos públicos de frontend (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `PUBLIC_`); todo lo que lleve esos prefijos es visible para los visitantes. `PORT`, `HOST`, `NODE_ENV`, `ASPNETCORE_URLS`, `PATH`, `HOME`, `LD_PRELOAD` y `LD_LIBRARY_PATH` los gestiona el panel.
+
+**Base de datos.** En la misma pestaña, **Crear base de datos** prepara MariaDB o PostgreSQL con una cuenta dedicada y escribe `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` y `ConnectionStrings__Default`. Usa un prefijo (`TIM_`) para una segunda base de datos: sus variables llevan el prefijo (`TIM_DB_HOST`, …), la cadena de conexión pasa a ser `ConnectionStrings__Tim` y `DATABASE_URL` solo se escribe para la base de datos sin prefijo. **Importar .sql** acepta una exportación `.sql` o `.sql.gz`, o un archivo SQL del repositorio.
 
 **ASP.NET.** Un repositorio con un `.csproj` se publica con `dotnet publish` y se ejecuta como un servicio detrás de Nginx, solo o junto a un frontend (`frontend/` + `backend/`). La aplicación escucha en `ASPNETCORE_URLS`, lee los secretos del entorno (`ConnectionStrings__Default`) y la versión del SDK que pide el proyecto se instala si falta.
 
@@ -175,13 +182,13 @@ El botón de la brújula de arriba abre un **recorrido completo**: todo el panel
 
 ## Copias de seguridad
 
-En **Ajustes → Copias de seguridad** conectas uno o varios destinos, todo desde el panel:
+En la página **Copias de seguridad** (menú principal, en *Sistema*) conectas uno o varios destinos, todo desde el panel:
 
 - **Nube:** para **Google Drive, Dropbox, OneDrive y Box** inicias sesión en la página oficial del proveedor y eliges la carpeta. También están **MEGA, Amazon S3 y compatibles, Backblaze B2, Nextcloud/WebDAV** y cualquier servicio de rclone.
 - **Otro disco:** el panel enumera los discos del servidor, monta el que elijas (de nuevo en cada arranque) y te deja elegir la carpeta. Nunca formatea discos.
 - **Otro servidor:** por **SFTP**.
 
-Elige qué entra (bases de datos, volúmenes, sitios, datos del panel y carpetas), el horario y la retención, o haz una copia en el momento. Solo se envían los cambios, comprimidos y cifrados (restic). **Exporta la clave de las copias y guárdala fuera del servidor:** sin ella no se puede restaurar nada. El panel no tiene acceso a `/home` ni a `/root`.
+Elige qué entra (bases de datos, volúmenes, sitios, configuración de Nginx, datos del panel y carpetas), el horario y la retención, o haz una copia en el momento. Solo se envían los cambios, comprimidos y cifrados (restic). **Exporta la clave de las copias y guárdala fuera del servidor:** sin ella no se puede restaurar nada. El panel no tiene acceso a `/home` ni a `/root`.
 
 Cada tarjeta de destino muestra su espacio: el tamaño de las copias de este servidor, cuánto de la cuenta está usado en total y cuánto queda libre. Se lee con `rclone about` y `rclone size`, se guarda durante una hora y se vuelve a medir tras cada copia correcta, y la tarjeta avisa cuando la cuenta supera el 90% de ocupación. Una nube lenta no hace fallar una copia: la primera comprobación del destino se reintenta, y restic espera hasta 5 minutos a rclone (Google Drive puede tardar eso en listar una carpeta grande).
 
@@ -212,6 +219,8 @@ En **Ajustes → App Vigil** emparejas este servidor con [Vigil](https://github.
 
 Los dispositivos emparejados aparecen en la misma página y se pueden revocar al instante; revocar un teléfono revoca también los ordenadores que autorizó. **Tipo de máquina** define la imagen que Vigil muestra para este servidor (Mac mini, iMac, portátil, mini PC, Raspberry Pi, NAS, VPS, nube y más): el panel lo detecta a partir de lo que el sistema ya expone, nada sale de la máquina, y puedes corregirlo. Cada acción de Vigil queda en el registro de auditoría. El protocolo completo está en [vigil-pairing.md](../vigil-pairing.md) (en inglés).
 
+**Diagnóstico de acceso.** La tarjeta *Diagnóstico de acceso* muestra la dirección privada de este servidor, el dominio publicado, si el conector de Cloudflare está en ejecución, si la ventana de acceso está abierta, el último contacto autenticado y el último acceso rechazado. *Dirección del túnel Vigil* define el dominio de Cloudflare y la dirección (por defecto `vigil.<tu dominio>`) del túnel temporal que un dispositivo de administrador puede abrir desde la app (de 5 a 120 minutos; **Cerrar ahora** lo cierra antes), y si la app pide un código de 4 o 6 dígitos o lo deja opcional. El resumen que muestra la app incluye, por proyecto, el último despliegue y el estado del último reinicio, y la pestaña *Resumen* de cada proyecto tiene un acceso directo *Diagnóstico Vigil* a esta página.
+
 ## Dominios, proxies y cortafuegos
 
 **Dominios y SSL → En este servidor** enumera los dominios que el servidor ya sirve mediante Nginx, Nginx Proxy Manager, Traefik, Apache, Caddy o un túnel de Cloudflare, con el destino, la carpeta en el servidor, el certificado y el estado del DNS. **Enrutar un dominio** conecta un dominio a un contenedor, un puerto, una carpeta u otra dirección, mediante el Nginx del sistema o Nginx Proxy Manager (con su cuenta conectada; la contraseña se guarda cifrada). Apache, Caddy y los túneles creados fuera del panel son de solo lectura.
@@ -222,28 +231,34 @@ En **Red y cortafuegos → Cortafuegos**, «Quién puede llegar a cada servicio�
 
 **Servidor → Hardware** muestra lo que el panel ha reconocido (distribución, máquina virtual o física, Docker, proxy, cortafuegos, sensores, monitor) y lo que falta. En los Mac Intel con el chip T2 (como el Mac mini de 2018) tienes que permitir el arranque externo y relajar el Secure Boot desde la recuperación de macOS; el Wi-Fi, el Bluetooth, el sonido y los ventiladores pueden necesitar el proyecto [t2linux](https://t2linux.org). El instalador impide la suspensión en los ordenadores sin batería.
 
-Si el servidor no tiene IPv4 pública en una tarjeta de red (está detrás de un router), el panel la averigua con una petición a `https://1.1.1.1/cdn-cgi/trace` para comprobar el DNS. Define `XDC_NO_PUBLIC_LOOKUP=1` o `XDC_PUBLIC_IPS` para evitarlo.
+Si el servidor no tiene IPv4 pública en una tarjeta de red (está detrás de un router), el panel le pregunta a `https://1.1.1.1/cdn-cgi/trace` cuál es su dirección pública. Define `XDC_NO_PUBLIC_LOOKUP=1` o `XDC_PUBLIC_IPS` para evitarlo.
 
 ## Pantalla de estado en el monitor del servidor
 
-Con un monitor conectado directamente al servidor, en cada arranque aparece una página gráfica a pantalla completa, sin inicio de sesión, con el mismo aspecto que el panel: **el logotipo y el nombre que configuraste en el panel**, reloj, CPU, memoria, disco y red con gráficos, salud del sistema, discos, procesos, sitios y monitores, servicios, avisos, copias de seguridad y cómo llegar al panel. Es una página estática, de solo lectura, que se actualiza cada 2 segundos y se adapta a cualquier resolución (de 1366×768 a 4K). Se ejecuta en un Chromium en modo quiosco (el compositor `cage`), ambos instalados por el instalador; si la distribución no tiene Chromium, recurre a la consola de texto. La página solo se sirve en `127.0.0.1:8096`, nunca en la red. Sin escritorio ocupa tty1 (`Alt+F2` abre un inicio de sesión); con escritorio usa tty11 (`Ctrl+Alt+F1` o `F2` vuelve al escritorio). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` o `status`; `enable window` abre en cambio una ventana tras iniciar sesión; `enable text` fuerza la consola de texto; instala sin ella con `XDC_SCREEN=0`. `sudo xdc-screen fit` ajusta el monitor conectado (se ejecuta solo cuando conectas o cambias un monitor). Opciones en `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` y `XDC_KIOSK_FLAGS`.
+Con un monitor conectado directamente al servidor, en cada arranque aparece una página gráfica a pantalla completa, sin inicio de sesión, con el mismo aspecto que el panel: **el logotipo y el nombre que configuraste en el panel**, reloj, CPU, memoria, disco y red con gráficos, salud del sistema, discos, procesos, sitios y monitores, servicios, avisos, copias de seguridad y cómo llegar al panel. Es una página de solo lectura que sigue los datos en vivo cada 2 segundos y se adapta a cualquier resolución (de 1366×768 a 4K). Por defecto alterna entre tres páginas (resumen, gráficos y detalle, y visitas con sensores y almacenamiento); en **Ajustes → Pantalla del servidor** eliges las páginas, el tema, el idioma y la rotación. Se ejecuta en un Chromium en modo quiosco (el compositor `cage`), ambos instalados por el instalador; si la distribución no tiene Chromium, recurre a la consola de texto. La página solo se sirve en `127.0.0.1:8096`, nunca en la red. Sin escritorio ocupa tty1 (`Alt+F2` abre un inicio de sesión); con escritorio usa tty11 (`Ctrl+Alt+F1` o `F2` vuelve al escritorio). `sudo xdc-screen enable [auto|browser|text|window]`, `disable` o `status`; `enable window` abre en cambio una ventana tras iniciar sesión; `enable text` fuerza la consola de texto; instala sin ella con `XDC_SCREEN=0`. `sudo xdc-screen fit` ajusta el monitor conectado (se ejecuta solo cuando conectas o cambias un monitor). Opciones en `/etc/xdc-panel/panel.env`: `XDC_SCREEN_THEME` (azul, indigo, esmeralda, ambar, rubi, claro), `XDC_KIOSK_SCALE` y `XDC_KIOSK_FLAGS`.
 
 ## Copias del panel
 
-En **Ajustes → Copias del panel** creas, descargas y restauras copias de la base de datos del panel (cuentas, ajustes, proyectos, dominios), la clave de cifrado y, opcionalmente, los archivos compartidos de los sitios. Se pueden proteger con contraseña (cifradas). Antes de cada actualización del panel se hace una copia automática y se guardan las 8 más recientes.
+En **Ajustes → Copias del panel** creas, descargas y restauras copias de la base de datos del panel (cuentas, ajustes, proyectos, dominios), la clave de cifrado, la marca y, opcionalmente, los archivos compartidos de los sitios (los archivos de más de 200 MB se dejan fuera). Se pueden proteger con contraseña (cifradas, mínimo 8 caracteres). Antes de cada actualización del panel se hace una copia automática y se guardan las 8 más recientes. No son las copias del código del panel que se describen más abajo.
 
 ## Actualizaciones del panel
 
-El panel consulta el repositorio público en segundo plano: cada 5 minutos sin cuenta, cada 30 segundos con una cuenta de GitHub vinculada (usa ETag para ahorrar el límite de peticiones de GitHub). Cuando hay commits nuevos, aparece **Actualización del panel disponible** con la lista de cambios. Cuando aceptas:
+El panel consulta el repositorio público en segundo plano: cada 5 minutos sin cuenta, cada 30 segundos con una cuenta de GitHub vinculada (usa ETag para ahorrar el límite de peticiones de GitHub). Si desactivas *Comprobar automáticamente y avisar*, se aplica el intervalo elegido en *Comprobar cada*. Cuando hay novedades, aparece **Actualización del panel disponible** con la lista de cambios, y no se instala nada sin tu aprobación, salvo que actives la instalación automática (más abajo). Cuando aceptas:
 
-1. descarga el commit exacto y **lo rechaza si faltan las firmas del autor**, sin tocar nada de lo que está en ejecución;
-2. copia los datos del panel y hace una copia del código;
-3. sustituye solo `server/`, `web/`, `scripts/` y los archivos de licencia y documentación;
-4. instala las dependencias nuevas, prueba el arranque, reinicia y, **si algo falla, restaura la copia solo**.
+1. comprueba que haya al menos 128 MiB libres en la carpeta de datos y en la carpeta del panel;
+2. descarga el commit exacto y **lo rechaza si faltan las firmas del autor**, sin tocar nada de lo que está en ejecución;
+3. hace una copia de los datos del panel (las **Copias del panel** de arriba); **si no puede hacerla, la actualización se cancela**;
+4. hace una copia del código, conservando las 3 copias de código más recientes, y sustituye solo `server/`, `web/`, `scripts/`, `requirements.txt` y los archivos de licencia y documentación;
+5. instala las dependencias nuevas, prueba el arranque, reinicia y, **si algo falla, restaura la copia del código solo**.
 
-**Los datos, sitios, dominios, bases de datos y ajustes nunca se tocan.** En *Ajustes → Actualizaciones del panel* puedes elegir el canal (rama), exigir commits con una firma verificada por GitHub, volver a una versión anterior con un clic o, en el servidor, volver a ejecutar el comando de instalación, que hace lo mismo.
+**Los datos, sitios, dominios, bases de datos y ajustes nunca se tocan.** En *Ajustes → Actualizaciones del panel* puedes volver a una versión anterior con un clic o, en el servidor, volver a ejecutar el comando de instalación, que hace lo mismo. La misma página define el origen de las actualizaciones:
 
-Durante la fase 0.x el panel sigue la rama `main`: cada commit aceptado es una versión nueva (el número aparece en el pie de página y en *Ajustes → Actualizaciones del panel*). Actualizar desde el panel no cambia la unidad systemd ni `panel.env`; si una versión los cambia, el [CHANGELOG](../../CHANGELOG.md) (en inglés) lo indica y solo tienes que volver a ejecutar el comando de instalación.
+- **Commits de la rama** (por defecto): sigue la rama que indiques, `main` por defecto; cada commit aceptado es una versión nueva.
+- **Versiones estables de GitHub**: sigue la última versión publicada en GitHub (ni borrador ni versión preliminar) cuya etiqueta tiene la forma `vX.Y.Z` e instala el commit de esa etiqueta.
+
+*Instalar automáticamente* es opcional y viene desactivado: si lo activas, una actualización por delante de la versión instalada la instala el propio panel (solo en un servidor Linux con el panel como servicio systemd), una vez por versión y sin las versiones que rechazaste.
+
+El número de versión aparece en el pie de página y en *Ajustes → Actualizaciones del panel*. Actualizar desde el panel no cambia la unidad systemd ni `panel.env`; si una versión los cambia, el [CHANGELOG](../../CHANGELOG.md) (en inglés) lo indica y solo tienes que volver a ejecutar el comando de instalación.
 
 ## Configuración
 
@@ -252,17 +267,20 @@ Archivo `/etc/xdc-panel/panel.env` (después: `sudo systemctl restart xdc-panel`
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `XDC_PORT` | `8095` | Puerto del panel. |
-| `XDC_BIND` | `0.0.0.0` | Dirección de escucha. El acceso real se controla en Ajustes → Seguridad (solo por túnel SSH por defecto). |
+| `XDC_BIND` | `0.0.0.0` | Dirección de escucha. El acceso real se controla en Ajustes → Seguridad y sesiones (solo por túnel SSH por defecto). |
+| `XDC_LANG` | `en` | Idioma por defecto del panel y de la pantalla del servidor (`en`, `pt`, `pt-br`, `es`, `fr`, `de`); lo define el instalador. |
+| `XDC_CONSOLE_USER` | `xdcadmin` | Cuenta de Linux que usa el terminal del panel (sin contraseña ni clave SSH). |
+| `XDC_BROWSE_ROOTS` | — | Carpetas que ofrece el explorador de carpetas del panel, separadas por `:`. |
 | `XDC_ORIGIN` / `XDC_SECURE_COOKIE` | — / `0` | Para publicar detrás de HTTPS (`scripts/nginx-panel.conf.example`). |
 | `XDC_DATA` | `/var/lib/xdc-panel` | Datos del panel (0700). |
 | `XDC_SITES`, `XDC_APIS`, `XDC_WWW`, `XDC_STACKS` | `/srv/xdc/…` | Carpetas gestionadas. |
-| `XDC_PUBLIC_IPS` | detectada | IP pública, si está detrás de NAT. |
+| `XDC_PUBLIC_IPS` | detectada | IP pública (lista separada por comas), si está detrás de NAT. |
 | `XDC_TRUSTED_PROXY` | — | `cloudflare` cuando el panel está detrás de un Cloudflare Tunnel en esta máquina: usa `CF-Connecting-IP` como dirección del visitante (solo para las peticiones que vienen de esta máquina). |
 | `XDC_CF_ACCESS_TEAM` / `XDC_CF_ACCESS_AUD` / `XDC_CF_ACCESS_USERS` | — | Inicio de sesión mediante **Cloudflare Access**: el panel verifica el token firmado de Cloudflare (firma, emisor, aplicación y caducidad) y abre la sesión del usuario del panel asociado al correo (`email=user,*=user`). Desactivado salvo que se definan las tres. |
 | `XDC_ORIGIN` | — | Puede enumerar varios orígenes separados por comas (por ejemplo, la dirección pública y `http://127.0.0.1:8095`). |
 | `XDC_SCREEN_SERVICES` | lista por defecto | Servicios en la pantalla del monitor, agrupados: `E-mail=postfix+dovecot,Tunnel=cloudflared`. Las unidades con fallos siempre se muestran. |
 | `XDC_SCREEN_DISK_LABELS` / `XDC_SCREEN_MAX_SITES` | — / 30 | Nombres visibles para los puntos de montaje (`/srv/nas=NAS`) y cuántos dominios comprueba la pantalla. |
-| `XDC_SCREEN_BACKUPS` / `XDC_SCREEN_TRAFFIC` | — | Archivos JSON escritos por tus propios scripts: copias hechas fuera del panel, y visitas, eventos de seguridad, cola de correo y salud de los discos. Con `XDC_SCREEN_TRAFFIC` el monitor tiene una tercera página (visitas, sensores, almacenamiento). |
+| `XDC_SCREEN_BACKUPS` / `XDC_SCREEN_TRAFFIC` | — | Archivos JSON escritos por tus propios scripts: copias hechas fuera del panel, y visitas, eventos de seguridad, cola de correo y salud de los discos. La tercera página del monitor (visitas, sensores, almacenamiento) lee los registros de Nginx salvo que `XDC_SCREEN_TRAFFIC` esté definido. |
 
 ## Seguridad
 

@@ -2,7 +2,7 @@
 
 <img src="../assets/v1/page-prd-de.svg" width="100%" alt="XDC Keel · Produktanforderungen — wofür es da ist, und was es können muss. Problem, Nutzer, Ziele, Anforderungen, Metriken und Roadmap."/>
 
-Produktanforderungen für XDC Keel 0.9.1 (früher XDC Control). Diese Seite sagt, wofür das Produkt da ist und was es weiterhin leisten muss. Die aufgeführten Funktionen sind die, die heute im Code stehen; alles Geplante ist als solches gekennzeichnet. Wie es gebaut ist, steht in der [Architektur](architecture.md); wie es aussieht, im [Design System](design-system.md).
+Produktanforderungen für XDC Keel 0.9.2 (früher XDC Control). Diese Seite sagt, wofür das Produkt da ist und was es weiterhin leisten muss. Die aufgeführten Funktionen sind die, die heute im Code stehen; alles Geplante ist als solches gekennzeichnet. Wie es gebaut ist, steht in der [Architektur](architecture.md); wie es aussieht, im [Design System](design-system.md).
 
 <a name="problem"></a>
 <img src="../assets/v1/prd-de-01.svg" width="100%" alt="01 — Problem"/>
@@ -72,8 +72,8 @@ Rollen im Panel: **Administrator** (alles, einschließlich Konsole und Zugriffse
 | **Domains und SSL** | Haupt- und Subdomains, Let's Encrypt, Cloudflare-Verwaltung (DNS, Cache, Schutz, Zertifikate, Statistiken), Cloudflare Tunnel, temporäre öffentliche Links, privater Zugriff pro Projekt, Domains, die schon von anderen Proxys bedient werden |
 | **Netzwerk und Firewall** | UFW und firewalld, offene Ports mit Schutzwert und empfohlenen Aktionen, Fail2ban und gesperrte Adressen, ein TURN-Server für Videoanrufe |
 | **Konsole** | Ein echtes Terminal und ein Dateibrowser im SFTP-Stil im Browser; nur für Administratoren, Passwort erforderlich, auditiert, schließt nach 20 Minuten ohne Tastendruck |
-| **Backups** | restic und rclone auf eine lokale Disk, einen anderen Server oder in die Cloud; mehrere Aufgaben und Ziele; verschlüsselt, inkrementell; Wiederherstellungsschlüssel; monatlicher automatischer Wiederherstellungstest; belegter und freier Platz auf jedem Ziel |
-| **Konten und Panel** | Rollen, TOTP-2FA (optional verpflichtend), Sitzungen, ein privates Netz für den Server (Tailscale und andere), Audit-Export, sechs Oberflächensprachen, Branding, Selbst-Updates mit Rollback, geführte Tour |
+| **Backups** | restic und rclone auf eine lokale Disk, einen anderen Server oder in die Cloud; mehrere Aufgaben und Ziele; verschlüsselt, inkrementell; Wiederherstellungsschlüssel; geplanter Wiederherstellungstest (standardmäßig monatlich); belegter und freier Platz auf jedem Ziel |
+| **Konten und Panel** | Rollen, TOTP-2FA (optional verpflichtend), Sitzungen, ein privates Netz für den Server (Tailscale und andere), Audit-Export, sechs Oberflächensprachen, Branding, Selbst-Updates mit Rollback (stabile Releases oder jeder Commit, optionale automatische Installation), geführte Tour |
 
 <a name="nicht-funktionale-anforderungen"></a>
 <img src="../assets/v1/prd-de-05.svg" width="100%" alt="05 — Nicht-funktionale Anforderungen"/>
@@ -88,7 +88,7 @@ Rollen im Panel: **Administrator** (alles, einschließlich Konsole und Zugriffse
 | **Respekt vor dem Server** | Ersetzt nie Software, die auf anderem Weg installiert wurde; Daten, Websites und Einstellungen überstehen Updates und Deinstallation, sofern nicht `--purge` verlangt wird | Die Erkennung ist reine Lesesache; Updates ersetzen nur Code und Dokumentation |
 | **Ressourcenbedarf** | Ein Prozess, klein und begrenzt | Fünf Python-Abhängigkeiten, `MemoryMax=768M`, `CPUQuota=60%`, leichter Effektmodus auf kleinen Maschinen |
 | **Barrierefreiheit** | Bedienbar mit Tastatur, Screenreadern und Systemeinstellungen | Fokusringe, `aria-invalid`, reduzierte Bewegung und Transparenz, auf Kontrast geprüfte Akzente, 44-px-Touch-Ziele |
-| **Sprachen** | Jeder Bildschirm in der Sprache der Person | Englisch, Portugiesisch (Portugal und Brasilien), Spanisch, Französisch und Deutsch; fehlende Texte fallen auf eine andere Sprache zurück |
+| **Sprachen** | Jeder Bildschirm in der Sprache der Person | Englisch, Portugiesisch (Portugal und Brasilien), Spanisch, Französisch und Deutsch; der Quelltext ist Portugiesisch, Englisch hat ein vollständiges Wörterbuch, brasilianisches Portugiesisch wird per Regeln aus dem Portugiesischen abgeleitet, und Spanisch, Französisch und Deutsch fallen bei fehlenden Texten auf Englisch zurück; einige neuere Seiten (zum Beispiel *Einstellungen → Vigil-App*) zeigen in den anderen Sprachen noch portugiesischen Text |
 | **Integrität** | Das Panel läuft nur mit dem Code seines Autors | `XDC-SIG`, geprüft beim Start und vor jedem Update |
 | **Kompatibilität** | Linux mit systemd und Python 3.11+ | Validiert auf Ubuntu Server 24.04; Debian, Fedora, RHEL, Rocky, Alma, Arch und Alpine vorbereitet |
 
@@ -102,7 +102,7 @@ Das Panel sendet keine Telemetrie, daher gibt es hier keine Nutzungszahlen zu ze
 | Von der Installation zur ersten Anmeldung | Ein Befehl, der Einrichtungsschlüssel wird am Ende ausgegeben | Installer auf einer frischen virtuellen Maschine mit Ubuntu Server 24.04 |
 | Gescheitertes Panel-Update | Vorherige Version läuft wieder, ohne manuellen Schritt | Starttest und Wiederherstellung in `panel_apply`; `install.sh` stellt bei gescheitertem Import wieder her |
 | Zeit bis zum Überblick | Übersicht zeigt zuerst die Metriken, der Rest füllt sich nach | Die Übersicht lädt Metriken vor langsameren Abfragen |
-| Vertrauen in die Wiederherstellung | Ein Backup, das getestet und nicht nur angelegt wird | Monatlicher automatischer Wiederherstellungstest |
+| Vertrauen in die Wiederherstellung | Ein Backup, das getestet und nicht nur angelegt wird | Geplanter Wiederherstellungstest (standardmäßig monatlich) |
 | Automatische Tests | Jeder Pull Request besteht die Testsuite | `python -m unittest discover -s tests` auf GitHub |
 | Mindestmaß an Barrierefreiheit | Kein Text unter 11 px, 44-px-Touch-Ziele, sichtbarer Fokus | Punkte 12.1, 12.11 und 12.17 des Oberflächen-Audits in der Roadmap |
 
@@ -111,9 +111,9 @@ Das Panel sendet keine Telemetrie, daher gibt es hier keine Nutzungszahlen zu ze
 
 <img src="../assets/v1/prd-roadmap-de.svg" width="100%" alt="Roadmap 0.9 aus docs/roadmap-0.9.md: zwölf Bereiche mit der Zahl der Punkte und der P1-Punkte in jedem."/>
 
-Der detaillierte Plan steht in [roadmap-0.9.md](../roadmap-0.9.md) (auf Portugiesisch): zwölf Bereiche, jeder Punkt mit der Größe S, M oder L und den Prioritäten P1 bis P3. Das Thema von 0.9 ist **„den Zustand sehen und handeln, ohne zu suchen“**. 0.9.0 und 0.9.1 brachten das neue Menü mit Überwachung und Backups, einheitliche Zustände der Websites, mehr Warnkanäle und Wartungsfenster, die Warnung vor dem Ende einer Sitzung, Besuche für jede Website und einen verwalteten TURN-Server ([CHANGELOG](../../CHANGELOG.md), auf Englisch).
+Der detaillierte Plan steht in [roadmap-0.9.md](../roadmap-0.9.md) (auf Portugiesisch): zwölf Bereiche, jeder Punkt mit der Größe S, M oder L und den Prioritäten P1 bis P3. Das Thema von 0.9 ist **„den Zustand sehen und handeln, ohne zu suchen“**. 0.9.0 bis 0.9.2 brachten das neue Menü mit Überwachung und Backups, einheitliche Zustände der Websites, mehr Warnkanäle und Wartungsfenster, die Warnung vor dem Ende einer Sitzung, Besuche für jede Website, einen verwalteten TURN-Server, einen stabilen Release-Kanal mit optionaler automatischer Installation, Prüfungen von Speicherplatz und Datensicherung vor einem Panel-Update sowie Vigil-Zugriffsdiagnose ([CHANGELOG](../../CHANGELOG.md), auf Englisch).
 
-Für 1.0 bleibt, in dieser Reihenfolge: eine Datenbank aus dem automatischen Backup wiederherstellen, ein sichtbarer Backup-Verlauf, Warnregeln pro Metrik, Passkeys, eine Befehlspalette mit Aktionen, Verknüpfungen pro Projekt, ein stabiler Release-Kanal, das Reparieren dessen, was ein Panel-Update nicht ändert, sowie Dokumentation und Oberfläche mit denselben Zahlen. **1.0 kommt, sobald Installer und Updates auf mehreren Distributionen validiert sind.**
+Für 1.0 bleibt, in dieser Reihenfolge: eine Datenbank aus dem automatischen Backup wiederherstellen, ein sichtbarer Backup-Verlauf, Warnregeln pro Metrik, Passkeys, eine Befehlspalette mit Aktionen, Verknüpfungen pro Projekt, den stabilen Kanal zum Standard machen (seit 0.9.2 gibt es ihn als Option), das Reparieren dessen, was ein Panel-Update nicht ändert, sowie Dokumentation und Oberfläche mit denselben Zahlen. **1.0 kommt, sobald Installer und Updates auf mehreren Distributionen validiert sind.**
 
 <a name="kopplung-mit-vigil"></a>
 <img src="../assets/v1/prd-de-08.svg" width="100%" alt="08 — Kopplung mit Vigil"/>

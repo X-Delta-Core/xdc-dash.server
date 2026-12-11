@@ -4,6 +4,10 @@
 
 Die Oberfläche von XDC Keel besteht aus schlichtem HTML, CSS und JavaScript in `web/`, ohne Build-Schritt und ohne UI-Bibliothek. Diese Seite beschreibt das Design, wie es heute im Code steht: Jeder Wert unten ist aus `web/style.css`, `web/xdc.css`, `web/glass.css`, `web/apple.css`, `web/theme.js` und `web/core.js` gelesen, mit Datei und Zeile, in der er steht, damit er sich prüfen und aktuell halten lässt.
 
+## Keel und Vigil
+
+Die beiden Produkte teilen Graphit, warmes Gold und die Geometrie der Rack-Einheiten. Die Vigil-Blende kennzeichnet das Monitoring, der offene Keel-Rumpf das Verwaltungspanel. Die Standardmarke ist `keel` (Name „Keel“, Untertitel „X DELTA CORE“, Zeichen `web/brand/keel-mark.svg`, `server/panel.py:21`). Solange sie aktiv ist und weder ein Farbthema noch ein eigenes Logo gewählt wurde, setzt `theme.js` einen goldenen Akzent: `#ddba72` im dunklen Modus und ein tieferes `#80622a` im hellen Modus, für lesbare Steuerelemente (`theme.js:28-30`).
+
 `web/index.html` lädt die Stylesheets in dieser Reihenfolge, und die späteren gewinnen: `style.css` → `xdc.css` → `glass.css` → `apple.css` → `metrics.css` → `sitesec.css`. `apple.css` kommt zuletzt und enthält die endgültige Schrift, die Radien und die Größen der Bedienelemente.
 
 <a name="prinzipien"></a>
@@ -42,7 +46,7 @@ Jede Statusfarbe hat ein `-soft`-Gegenstück (12 % Alpha im dunklen Modus, ein b
 
 **Akzent-Presets.** Das Theme ist eine Klasse auf `<html>`: `t-azul` `#3d7bff`, `t-indigo` `#7c6cff`, `t-esmeralda` `#10b981`, `t-ambar` `#f5a524` (dunkle Tinte `#17120a`), `t-rubi` `#f43f5e`, dazu `custom` (beginnt bei `#ff4fa3`) und `claro` (`style.css:31-35`, `theme.js:20`).
 
-**Marken.** Mit dem Preset X Delta Core (`html[data-brand="xdeltacore"]`) und ohne eigenen Akzent wird der Akzent golden: `#c9a45c` mit Tinte `#141008` und `--acc2` `#e2c385` im dunklen Modus, `#80622a` mit `--acc2` `#6f5420` im hellen Modus (`xdc.css:1017-1021`). Das Preset TechLab tauscht nur die Logos; es ändert keine Farbtokens.
+**Marken.** *Einstellungen → Darstellung & Marke* bietet vier fertige Marken (`BRAND_CARDS` in `web/pages-system.js:209-214`; Presets in `server/panel.py:25`): **Keel** (die Standardmarke, `data-brand="keel"`, mit dem Gold, das `theme.js` wie oben setzt), **XDC Control** (die ursprüngliche blaue Marke mit dem X, weiterhin unter ihrem früheren Namen gelistet; leeres `data-brand`), **X Delta Core** (`data-brand="xdeltacore"`) und **TechLab**. Mit dem Preset X Delta Core und ohne eigenen Akzent wird der Akzent in CSS golden: `#c9a45c` mit Tinte `#141008` und `--acc2` `#e2c385` im dunklen Modus, `#80622a` mit `--acc2` `#6f5420` im hellen Modus (`xdc.css:1017-1021`). Das Preset TechLab tauscht nur die Logos; es ändert keine Farbtokens.
 
 **Diagramme.** `--c1` ist der Akzent, dann `#2dd4bf`, `#fbbf24` und `#a78bfa` (hell: `#0d9488`, `#d08a2a`, `#7c3aed`).
 
@@ -103,10 +107,10 @@ Es gibt noch keine Tokens für die Schriftskala: Die Größen sind feste Werte i
 | Icon-Schaltfläche | `.icon-button`, `.button-group` | Rund, 32 px (`apple.css:59`) |
 | Karte | `.panel` mit `.panel-head` `.panel-body` `.panel-foot`; `.card`, `.metric-card`, `.kpi`, `.status-card` | Festes Material, 18 px Radius (`apple.css:40-45`) |
 | Badge und Pill | `.badge` ok · warn · bad · info · mute; `.pill`, `.status-pill`, `.chip`, `.count` | Statusfarbe auf ihrem `-soft`-Hintergrund (`xdc.css:24-25`) |
-| Tabs | `.tabs` (Kapsel-Segmentsteuerung), `.seg`, `.mode-switch`, `.vtab` | Umbruch auf dem Desktop, seitliches Scrollen bei Touch (`glass.css:126-128`, `apple.css:313`, `apple.css:754`) |
+| Tabs | `.tabs` (Kapsel-Segmentsteuerung), `.seg`, `.mode-switch`, `.vtab` | Umbruch auf dem Desktop, seitliches Scrollen bei Touch (`glass.css:126-128`, `apple.css:313`, `apple.css:772`) |
 | Dialog | `dialog.ui-dialog` mit `.sm` 440 px, `.lg` 760 px, `.xl` 1040 px, `.drawer`, `.palette` | Glas, 24 px Radius; unter 640 px ein Bottom Sheet mit Griff (`apple.css:68-74`, `apple.css:291-299`) |
 | Menüs | `.popover`, `.more-menu` / `.more-item`, `.sel-menu` / `.sel-row` | `.sel-menu` ist die eigene Auswahl aus `select.js`, mit Gruppen, Suche und Tastatursteuerung |
-| Hinweise | `.toast` in `#toasts` (Erfolg, Fehler, Warnung, mit Fortschrittsbalken), `.notice`, `.empty`, `.error-state` | `style.css:400-404`, `style.css:521-535` |
+| Hinweise | `.toast` in `#toasts` (Erfolg, Fehler, Warnung, mit Fortschrittsbalken), `.notice`, `.empty`, `.error-state` | `style.css:406-414`, `style.css:521-535` |
 | Formularfeld | `.field` mit Label, Eingaben mindestens 40 px hoch, `.field.invalid`, `.field-error` | Native Auswahlfelder erhalten einen Chevron; Checkboxen und Radiobuttons sind 18 px mit 6 px Radius (`apple.css:205`, `apple.css:239-253`) |
 | Schalter | `.switch`, `.switch-btn` 44 × 24 px | `xdc.css:817` |
 | Zwei-Faktor-Code | `.otp` mit sechs `input.otp-cell` | Zellen 50 × 60 px, 15 px Radius, 26 px Monospace, eine Lücke nach der dritten; Tippen springt weiter, Einfügen füllt alle (`glass.css:223-244`) |
@@ -132,7 +136,7 @@ Alle Icons teilen einen Stil (`style.css:65`): 24er-Raster, keine Füllung, `str
 | Gedrückt | Skalierung .97 und Helligkeit .94 (Icon-Schaltflächen skalieren auf .94) | `apple.css:54` |
 | Deaktiviert | Deckkraft .5 (.45 bei Checkboxen und Menüzeilen) | `style.css:62` |
 | Beschäftigt | `.is-busy`-Spinner auf der Schaltfläche, Skeletons auf Seiten | `style.css:214-215`, `style.css:594-599` |
-| Ungültig | `.field.invalid` mit einer Meldung unter dem Feld; `core.js:647` setzt außerdem `aria-invalid="true"` und verknüpft die Meldung über `aria-describedby` | `glass.css:119`, `style.css:434` |
+| Ungültig | `.field.invalid` mit einer Meldung unter dem Feld; `core.js:609-652` setzt außerdem `aria-invalid="true"` und verknüpft die Meldung über `aria-describedby` | `glass.css:119`, `style.css:434` |
 
 | Einstellung der Person | Was das Panel tut | Wo |
 |---|---|---|
@@ -141,7 +145,7 @@ Alle Icons teilen einen Stil (`style.css:65`): 24er-Raster, keine Füllung, `str
 | `prefers-contrast: more` | Kräftigere Haarlinien, deckende Leisten | `apple.css:169-173` |
 | `forced-colors` | Native Checkboxen kehren zurück | `apple.css:256` |
 | Keine Unterstützung für `backdrop-filter` | Feste Ersatzfläche | `glass.css:215` |
-| Effekte „Leicht“ (`html.lite`) | Keine Unschärfe, deckende schwebende Ebenen, keine dekorative Animation. Auf Wunsch eingeschaltet oder automatisch auf Maschinen mit 2 Kernen oder weniger oder mit 2 GB Speicher oder weniger | `theme.js:46-47`, `apple.css:463-467` |
+| Effekte „Leicht“ (`html.lite`) | Keine Unschärfe, deckende schwebende Ebenen, keine dekorative Animation. Auf Wunsch eingeschaltet oder automatisch auf Maschinen mit 2 Kernen oder weniger oder mit 2 GB Speicher oder weniger | `theme.js:48-49`, `apple.css:481-484` |
 
 <a name="kontrast"></a>**Kontrast.** Gemessen mit der WCAG-Formel auf den vier Hintergrundebenen (`--bg`, `--surface`, `--surface-2`, `--surface-3`); angegeben ist der niedrigste Wert. Fließtext braucht 4.5:1.
 
@@ -176,8 +180,8 @@ Dauern sind feste Werte, meist .15 s bis .42 s: Dialoge erscheinen in .38 s und 
 `web/theme.js` entscheidet über das Aussehen, bevor die Seite gezeichnet wird:
 
 1. Es liest `xdc-theme` (Akzent-Preset, Standard `azul`), `xdc-mode` (`dark`, `light` oder `auto`), `xdc-accent`, `xdc-fx` und `xdc-side` aus `localStorage`. Eine neue Installation ohne gespeicherte Werte startet in `auto` (`theme.js:19`).
-2. Der helle Modus ist aktiv, wenn das Theme `claro` ist, der Modus `light` ist oder der Modus `auto` ist und das System hell bevorzugt (`matchMedia('(prefers-color-scheme: light)')`). In `auto` folgt es dem System live (`theme.js:5`, `theme.js:22`, `theme.js:50`).
-3. Es setzt `t-<theme>` (und im hellen Modus `t-claro`) auf `<html>` und berechnet für ein Preset oder einen eigenen Akzent die Tintenfarbe nach Leuchtdichte und verschiebt `--acc2`, bis es 4.5:1 gegenüber der Fläche erreicht (`theme.js:11-15`, `theme.js:28-35`).
+2. Der helle Modus ist aktiv, wenn das Theme `claro` ist, der Modus `light` ist oder der Modus `auto` ist und das System hell bevorzugt (`matchMedia('(prefers-color-scheme: light)')`). In `auto` folgt es dem System live (`theme.js:5`, `theme.js:22`, `theme.js:52`).
+3. Es setzt `t-<theme>` (und im hellen Modus `t-claro`) auf `<html>` und berechnet für das Keel-Standardgold, einen eigenen Akzent oder ein Preset auf hellem Hintergrund die Tintenfarbe nach Leuchtdichte und verschiebt `--acc2`, bis es 4.5:1 gegenüber der Fläche erreicht (`theme.js:11-15`, `theme.js:27-38`).
 4. Es setzt `<meta name="theme-color">` auf `#0b0c0f` oder `#f2f4f7`, damit die Browseroberfläche dazu passt.
 
 <br/>

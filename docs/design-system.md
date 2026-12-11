@@ -6,7 +6,7 @@ The XDC Keel interface is plain HTML, CSS and JavaScript in `web/`, with no buil
 
 ## Keel and Vigil
 
-The two products share graphite, warm gold and the geometry of the rack units. The Vigil aperture identifies monitoring and the open Keel hull identifies the management panel. Keel supplies a gold accent when no theme or custom logo has been chosen. Light mode uses a deeper gold for readable controls.
+The two products share graphite, warm gold and the geometry of the rack units. The Vigil aperture identifies monitoring and the open Keel hull identifies the management panel. The default brand preset is `keel` (name «Keel», subtitle «X DELTA CORE», mark `web/brand/keel-mark.svg`, `server/panel.py:21`). While it is active, with no accent theme and no custom logo chosen, `theme.js` sets a gold accent: `#ddba72` in dark mode and a deeper `#80622a` in light mode, for readable controls (`theme.js:28-30`).
 
 `web/index.html` loads the style sheets in this order, and the later ones win: `style.css` → `xdc.css` → `glass.css` → `apple.css` → `metrics.css` → `sitesec.css`. `apple.css` comes last and holds the final type, radii and control sizes.
 
@@ -46,7 +46,7 @@ Each status colour has a `-soft` companion (12% alpha in dark mode, a pale tint 
 
 **Accent presets.** The theme is a class on `<html>`: `t-azul` `#3d7bff`, `t-indigo` `#7c6cff`, `t-esmeralda` `#10b981`, `t-ambar` `#f5a524` (dark ink `#17120a`), `t-rubi` `#f43f5e`, plus `custom` (starts at `#ff4fa3`) and `claro` (`style.css:31-35`, `theme.js:20`).
 
-**Brands.** With the X Delta Core preset (`html[data-brand="xdeltacore"]`) and no custom accent, the accent turns gold: `#c9a45c` with ink `#141008` and `--acc2` `#e2c385` in dark mode, `#80622a` with `--acc2` `#6f5420` in light mode (`xdc.css:1017-1021`). The TechLab preset only swaps logos; it does not change colour tokens.
+**Brands.** *Settings → Appearance & brand* offers four ready-made brands (`BRAND_CARDS` in `web/pages-system.js:209-214`; presets in `server/panel.py:25`): **Keel** (the default, `data-brand="keel"`, gold accent set by `theme.js` as above), **XDC Control** (the original blue brand with the X, still listed under its former name; empty `data-brand`), **X Delta Core** (`data-brand="xdeltacore"`) and **TechLab**. With the X Delta Core preset and no custom accent, the accent turns gold in CSS: `#c9a45c` with ink `#141008` and `--acc2` `#e2c385` in dark mode, `#80622a` with `--acc2` `#6f5420` in light mode (`xdc.css:1017-1021`). The TechLab preset only swaps logos; it does not change colour tokens.
 
 **Charts.** `--c1` is the accent, then `#2dd4bf`, `#fbbf24` and `#a78bfa` (light: `#0d9488`, `#d08a2a`, `#7c3aed`).
 
@@ -107,10 +107,10 @@ There are no type-scale tokens yet: sizes are literal values in each rule. A sin
 | Icon button | `.icon-button`, `.button-group` | Round, 32 px (`apple.css:59`) |
 | Card | `.panel` with `.panel-head` `.panel-body` `.panel-foot`; `.card`, `.metric-card`, `.kpi`, `.status-card` | Solid material, 18 px radius (`apple.css:40-45`) |
 | Badge and pill | `.badge` ok · warn · bad · info · mute; `.pill`, `.status-pill`, `.chip`, `.count` | Status colour on its `-soft` background (`xdc.css:24-25`) |
-| Tabs | `.tabs` (capsule segmented control), `.seg`, `.mode-switch`, `.vtab` | Wrap on desktop, scroll sideways on touch (`glass.css:126-128`, `apple.css:313`, `apple.css:754`) |
+| Tabs | `.tabs` (capsule segmented control), `.seg`, `.mode-switch`, `.vtab` | Wrap on desktop, scroll sideways on touch (`glass.css:126-128`, `apple.css:313`, `apple.css:772`) |
 | Dialog | `dialog.ui-dialog` with `.sm` 440 px, `.lg` 760 px, `.xl` 1040 px, `.drawer`, `.palette` | Glass, 24 px radius; a bottom sheet with a grabber below 640 px (`apple.css:68-74`, `apple.css:291-299`) |
 | Menus | `.popover`, `.more-menu` / `.more-item`, `.sel-menu` / `.sel-row` | `.sel-menu` is the custom select from `select.js`, with groups, search and keyboard support |
-| Notices | `.toast` in `#toasts` (success, error, warning, with a progress bar), `.notice`, `.empty`, `.error-state` | `style.css:400-404`, `style.css:521-535` |
+| Notices | `.toast` in `#toasts` (success, error, warning, with a progress bar), `.notice`, `.empty`, `.error-state` | `style.css:406-414`, `style.css:521-535` |
 | Form field | `.field` with label, inputs at least 40 px high, `.field.invalid`, `.field-error` | Native selects get a chevron; checkboxes and radios are 18 px with a 6 px radius (`apple.css:205`, `apple.css:239-253`) |
 | Switch | `.switch`, `.switch-btn` 44 × 24 px | `xdc.css:817` |
 | Two-factor code | `.otp` with six `input.otp-cell` | 50 × 60 px cells, 15 px radius, 26 px monospace, a gap after the third; typing moves on, pasting fills all (`glass.css:223-244`) |
@@ -136,7 +136,7 @@ All icons share one style (`style.css:65`): 24-unit grid, no fill, `stroke: curr
 | Pressed | Scale .97 and brightness .94 (icon buttons scale .94) | `apple.css:54` |
 | Disabled | Opacity .5 (.45 on checkboxes and menu rows) | `style.css:62` |
 | Busy | `.is-busy` spinner on the button, skeletons on pages | `style.css:214-215`, `style.css:594-599` |
-| Invalid | `.field.invalid` with a message under the field; `core.js:647` also sets `aria-invalid="true"` and links the message with `aria-describedby` | `glass.css:119`, `style.css:434` |
+| Invalid | `.field.invalid` with a message under the field; `core.js:609-652` also sets `aria-invalid="true"` and links the message with `aria-describedby` | `glass.css:119`, `style.css:434` |
 
 | Person's setting | What the panel does | Where |
 |---|---|---|
@@ -145,7 +145,7 @@ All icons share one style (`style.css:65`): 24-unit grid, no fill, `stroke: curr
 | `prefers-contrast: more` | Stronger hairlines, opaque bars | `apple.css:169-173` |
 | `forced-colors` | Native checkboxes come back | `apple.css:256` |
 | No `backdrop-filter` support | Solid fallback | `glass.css:215` |
-| «Light» effects (`html.lite`) | No blur, opaque floating layers, no decorative animation. On by choice, or automatically on machines with 2 cores or fewer, or 2 GB of memory or less | `theme.js:46-47`, `apple.css:463-467` |
+| «Light» effects (`html.lite`) | No blur, opaque floating layers, no decorative animation. On by choice, or automatically on machines with 2 cores or fewer, or 2 GB of memory or less | `theme.js:48-49`, `apple.css:481-484` |
 
 <a name="contrast"></a>**Contrast.** Measured with the WCAG formula on the four background layers (`--bg`, `--surface`, `--surface-2`, `--surface-3`); the lowest value is shown. Body text needs 4.5:1.
 
@@ -180,8 +180,8 @@ Durations are literal, usually .15 s to .42 s: dialogs enter in .38 s and drawer
 `web/theme.js` decides the look before the page draws:
 
 1. It reads `xdc-theme` (accent preset, default `azul`), `xdc-mode` (`dark`, `light` or `auto`), `xdc-accent`, `xdc-fx` and `xdc-side` from `localStorage`. A new installation with nothing stored starts in `auto` (`theme.js:19`).
-2. Light mode is on when the theme is `claro`, the mode is `light`, or the mode is `auto` and the system prefers light (`matchMedia('(prefers-color-scheme: light)')`). In `auto` it follows the system live (`theme.js:5`, `theme.js:22`, `theme.js:50`).
-3. It sets `t-<theme>` (and `t-claro` in light mode) on `<html>`, and for a preset or custom accent it computes the ink colour by luminance and nudges `--acc2` until it reaches 4.5:1 against the surface (`theme.js:11-15`, `theme.js:28-35`).
+2. Light mode is on when the theme is `claro`, the mode is `light`, or the mode is `auto` and the system prefers light (`matchMedia('(prefers-color-scheme: light)')`). In `auto` it follows the system live (`theme.js:5`, `theme.js:22`, `theme.js:52`).
+3. It sets `t-<theme>` (and `t-claro` in light mode) on `<html>`, and for the Keel default gold, a custom accent or a preset on a light background it computes the ink colour by luminance and nudges `--acc2` until it reaches 4.5:1 against the surface (`theme.js:11-15`, `theme.js:27-38`).
 4. It sets `<meta name="theme-color">` to `#0b0c0f` or `#f2f4f7`, so the browser chrome matches.
 
 <br/>

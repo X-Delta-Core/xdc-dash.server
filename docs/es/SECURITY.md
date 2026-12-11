@@ -48,7 +48,7 @@ Los problemas del propio Vigil van a la misma dirección; su política propia es
 
 ## Versiones compatibles
 
-XDC Keel está en la fase 0.x (hoy, 0.9.1). Las correcciones de seguridad van a la última versión de la rama `main`, a la que cualquier panel instalado puede actualizarse desde **Ajustes → Actualizaciones del panel** o volviendo a ejecutar el comando de instalación. Las versiones anteriores no reciben correcciones por separado.
+XDC Keel está en la fase 0.x (hoy, 0.9.2). Las correcciones de seguridad van a la última versión de la rama `main`, a la que cualquier panel instalado puede actualizarse desde **Ajustes → Actualizaciones del panel** o volviendo a ejecutar el comando de instalación. Las versiones anteriores no reciben correcciones por separado.
 
 <br/>
 

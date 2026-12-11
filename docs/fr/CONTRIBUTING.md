@@ -13,7 +13,7 @@ XDC Keel (anciennement XDC Control) est public, lisible et utilisable par tous, 
 <img src="../assets/v1/contrib-step4-fr.svg" width="100%" alt="4. Laissez passer les tests. Ils tournent automatiquement sur GitHub. En local : python -m unittest discover -s tests"/>
 <img src="../assets/v1/contrib-step5-fr.svg" width="100%" alt="5. Attendez la revue. L'auteur relit, peut demander des changements et est le seul à fusionner. Personne ne pousse directement sur main."/>
 
-Le texte du CLA est dans [CLA.md](CLA.md). Le dépôt est [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server).
+Le texte du CLA est dans [CLA.md](CLA.md). Le dépôt est [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server). Le bot du CLA est la GitHub Action Contributor Assistant : il commente votre première pull request, vous répondez par « I have read the CLA and I accept its terms. » (un commentaire `recheck` relance la vérification) et les signatures sont conservées sur la branche `cla-signatures`.
 
 <a name="conditions"></a>
 <img src="../assets/v1/contrib-fr-02.svg" width="100%" alt="02 — Conditions"/>
@@ -37,7 +37,7 @@ Le texte du CLA est dans [CLA.md](CLA.md). Le dépôt est [`X-Delta-Core/xdc-kee
 | **XDC-SIG** | Chaque fichier de code dans `server/`, `web/` et `scripts/` porte une ligne `XDC-SIG` dans ses premières lignes, et le panneau les vérifie au démarrage. `python scripts/sign.py` l'ajoute aux nouveaux fichiers ; `--check` ne fait que vérifier. |
 | **Sécurité** | Les vulnérabilités sont envoyées à l'auteur par message privé sur GitHub ([@Leonwardo](https://github.com/Leonwardo)), jamais dans une issue publique. |
 | **Dépendances** | Le panneau dépend de cinq paquets (`fastapi`, `uvicorn`, `psutil`, `httpx`, `cryptography`). Une nouvelle dépendance se discute d'abord. |
-| **Langues** | `web/i18n.js` contient la table de traduction ; l'anglais et le portugais du Brésil ont aussi `web/lang-en.js` et `web/lang-br.js`. |
+| **Langues** | Le texte source du panneau est en portugais. `web/i18n.js` contient la table de traduction (une colonne pour le portugais, l'anglais, l'espagnol, le français et l'allemand) ; `web/lang-en.js` est le dictionnaire anglais complet, et le portugais du Brésil est dérivé par des règles (`web/i18n-br.js`) plus les phrases de `web/lang-br.js`. L'espagnol, le français et l'allemand se replient sur l'anglais pour ce qui manque dans leur colonne, et tout se replie sur le portugais quand il n'existe aucune traduction. |
 | **Documentation** | Les fichiers à la racine sont en anglais ; les traductions se trouvent dans `docs/pt-PT/`, `docs/pt-BR/`, `docs/es/`, `docs/fr/` et `docs/de/`. |
 
 <a name="developpement"></a>
@@ -51,15 +51,15 @@ python -m uvicorn server.app:app --port 8095
 python -m unittest discover -s tests
 ```
 
-Sous Windows, le panneau affiche les vraies données de l'ordinateur ; les opérations Linux (console, pare-feu, cron…) sont indisponibles. L'assemblage des pièces est décrit dans [Architecture](architecture.md) ; l'apparence de l'interface, dans le [Design system](design-system.md).
+Python 3.11 ou plus récent est requis (GitHub exécute les tests sur la 3.12). Sous Windows, le panneau affiche les vraies données de l'ordinateur ; les opérations Linux (console, pare-feu, cron…) sont indisponibles. L'assemblage des pièces est décrit dans [Architecture](architecture.md) ; l'apparence de l'interface, dans le [Design system](design-system.md).
 
 | Dossier | Contenu |
 |---|---|
 | `server/` | L'application FastAPI, un module par domaine |
 | `web/` | HTML, CSS et JavaScript sans étape de build ; `xdc.css`, `glass.css` et `apple.css` forment le design, `i18n.js` les langues |
-| `scripts/` | Installateur, unité systemd, exemple Nginx, VM de test et `sign.py` |
-| `tests/` | Suite `unittest`, lancée à chaque pull request |
-| `docs/` | Traductions, guide, architecture, design system, exigences produit, images et enregistrements |
+| `scripts/` | Installateur, unité systemd, exemple Nginx, le script de l'écran de supervision (`xdc-screen`), VM de test et `sign.py` |
+| `tests/` | Suite `unittest`, lancée à chaque pull request et à chaque push sur `main`, avec `python scripts/sign.py --check` et un contrôle de syntaxe de l'installateur et de l'écran de supervision |
+| `docs/` | Traductions, guide, architecture, design system, exigences produit, feuille de route, le contrat d'appairage de Vigil, images et enregistrements, et les générateurs dans `docs/brand/tools/` |
 | `.github/` | `CODEOWNERS` et les workflows automatiques de tests et de CLA |
 
 <a name="visuels"></a>

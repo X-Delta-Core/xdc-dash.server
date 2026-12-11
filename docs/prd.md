@@ -2,7 +2,7 @@
 
 <img src="assets/v1/page-prd-en.svg" width="100%" alt="XDC Keel · Product requirements — what it is for, and what it must do. Problem, users, goals, requirements, metrics and roadmap."/>
 
-Product requirements for XDC Keel 0.9.1 (formerly XDC Control). This page says what the product is for and what it must keep doing. The features listed are the ones in the code today; anything planned is marked as such. How it is built is in [Architecture](architecture.md); how it looks, in the [Design system](design-system.md).
+Product requirements for XDC Keel 0.9.2 (formerly XDC Control). This page says what the product is for and what it must keep doing. The features listed are the ones in the code today; anything planned is marked as such. How it is built is in [Architecture](architecture.md); how it looks, in the [Design system](design-system.md).
 
 <a name="problem"></a>
 <img src="assets/v1/prd-en-01.svg" width="100%" alt="01 — Problem"/>
@@ -72,8 +72,8 @@ Roles in the panel: **administrator** (everything, including the console and acc
 | **Domains and SSL** | Main domains and subdomains, Let's Encrypt, Cloudflare management (DNS, cache, protection, certificates, statistics), Cloudflare Tunnel, temporary public links, private access per project, domains already served by other proxies |
 | **Network and firewall** | UFW and firewalld, exposed ports with a protection score and recommended actions, Fail2ban and blocked addresses, a TURN server for video calls |
 | **Console** | A real terminal and an SFTP-style file browser in the browser; administrators only, password required, audited, closes after 20 minutes without keystrokes |
-| **Backups** | restic and rclone to a local disk, another server or the cloud; several tasks and destinations; encrypted, incremental; recovery key; monthly automatic restore test; space used and free on each destination |
-| **Accounts and panel** | Roles, TOTP 2FA (optionally required), sessions, a private network for the server (Tailscale and others), audit export, six interface languages, branding, self-updates with rollback, guided tour |
+| **Backups** | restic and rclone to a local disk, another server or the cloud; several tasks and destinations; encrypted, incremental; recovery key; scheduled restore test (monthly by default); space used and free on each destination |
+| **Accounts and panel** | Roles, TOTP 2FA (optionally required), sessions, a private network for the server (Tailscale and others), audit export, six interface languages, branding, self-updates with rollback (stable releases or every commit, optional automatic install), guided tour |
 
 <a name="non-functional-requirements"></a>
 <img src="assets/v1/prd-en-05.svg" width="100%" alt="05 — Non-functional requirements"/>
@@ -88,7 +88,7 @@ Roles in the panel: **administrator** (everything, including the console and acc
 | **Respect for the server** | Never replaces software installed another way; data, sites and settings survive updates and uninstall unless `--purge` is asked | Discovery is read-only; updates replace only code and docs |
 | **Footprint** | One process, small and capped | Five Python dependencies, `MemoryMax=768M`, `CPUQuota=60%`, light effects mode on small machines |
 | **Accessibility** | Usable with keyboard, screen readers and system preferences | Focus rings, `aria-invalid`, reduced motion and transparency, contrast-checked accents, 44 px touch targets |
-| **Languages** | Every screen in the person's language | English, Portuguese (Portugal and Brazil), Spanish, French and German; missing strings fall back |
+| **Languages** | Every screen in the person's language | English, Portuguese (Portugal and Brazil), Spanish, French and German; the source text is Portuguese, English has a full dictionary, Brazilian Portuguese is derived from the Portuguese by rules, and Spanish, French and German fall back to English for missing strings; some newer pages (for example *Settings → Vigil app*) still show Portuguese text in every other language |
 | **Integrity** | The panel runs only with its author's code | `XDC-SIG` checked at startup and before each update |
 | **Compatibility** | Linux with systemd and Python 3.11+ | Validated on Ubuntu Server 24.04; Debian, Fedora, RHEL, Rocky, Alma, Arch and Alpine prepared |
 
@@ -102,7 +102,7 @@ The panel sends no telemetry, so there are no usage figures to show here. These 
 | Install to first sign-in | One command, the setup key printed at the end | Installer on a fresh Ubuntu Server 24.04 virtual machine |
 | Failed panel update | Previous version running again with no manual step | The start test and restore in `panel_apply`; `install.sh` restores on a failed import |
 | Time to see the state | Overview drawn with metrics first, the rest filling in | Overview loads metrics before slower reads |
-| Restore confidence | A backup that is tested, not only taken | Monthly automatic restore test |
+| Restore confidence | A backup that is tested, not only taken | Restore test on a schedule (monthly by default) |
 | Automated tests | Every pull request passes the suite | `python -m unittest discover -s tests` on GitHub |
 | Accessibility floor | No text under 11 px, 44 px touch targets, visible focus | Interface audit items 12.1, 12.11 and 12.17 of the roadmap |
 
@@ -111,9 +111,9 @@ The panel sends no telemetry, so there are no usage figures to show here. These 
 
 <img src="assets/v1/prd-roadmap-en.svg" width="100%" alt="Roadmap 0.9 from docs/roadmap-0.9.md: twelve areas with the number of items and P1 items in each."/>
 
-The detailed plan is in [roadmap-0.9.md](roadmap-0.9.md) (in Portuguese): twelve areas, each item sized S, M or L and prioritised P1 to P3. The 0.9 theme is **«see the state and act without searching»**. 0.9.0 and 0.9.1 delivered the new menu with Monitoring and Backups, consistent site states, more alert channels and maintenance windows, the warning before a session ends, visits for every site and a managed TURN server ([CHANGELOG](../CHANGELOG.md)).
+The detailed plan is in [roadmap-0.9.md](roadmap-0.9.md) (in Portuguese): twelve areas, each item sized S, M or L and prioritised P1 to P3. The 0.9 theme is **«see the state and act without searching»**. 0.9.0 to 0.9.2 delivered the new menu with Monitoring and Backups, consistent site states, more alert channels and maintenance windows, the warning before a session ends, visits for every site a managed TURN server, a stable release channel with optional automatic installation, disk-space and data-snapshot checks before a panel update, and Vigil access diagnostics ([CHANGELOG](../CHANGELOG.md)).
 
-Left for 1.0, in order: restoring a database from the automatic backup, a visible backup history, alert rules per metric, passkeys, a command palette with actions, per-project shortcuts, a stable release channel, repairing what a panel update does not change, and documentation and interface with the same numbers. **1.0 arrives once the installer and updates are validated on several distributions.**
+Left for 1.0, in order: restoring a database from the automatic backup, a visible backup history, alert rules per metric, passkeys, a command palette with actions, per-project shortcuts, making the stable channel the default (since 0.9.2 it exists as an option), repairing what a panel update does not change, and documentation and interface with the same numbers. **1.0 arrives once the installer and updates are validated on several distributions.**
 
 <a name="pairing-with-vigil"></a>
 <img src="assets/v1/prd-en-08.svg" width="100%" alt="08 — Pairing with Vigil"/>
