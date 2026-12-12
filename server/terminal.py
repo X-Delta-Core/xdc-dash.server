@@ -292,6 +292,7 @@ class PowerIn(BaseModel):
     action: str
     password: str = Field(max_length=256)
     otp: str = Field('', max_length=20)
+    force: bool = False          # confirma o reinício mesmo com pessoas em ações críticas
 
 
 @router.get('/power')
@@ -317,6 +318,10 @@ def power(data: PowerIn, request: Request):
     _confirm(user, data.password, data.otp)
     if not system.capabilities()['privileged']:
         raise HTTPException(409, 'O painel não corre com privilégios de administrador, por isso não pode reiniciar o servidor.')
+    if data.action == 'reboot':           # 0.9.3: reinício seguro (backup completo, drenagem, verificação depois do arranque)
+        from . import restart
+        job = restart.start(user['username'], force=data.force)
+        return {'ok': True, 'pending': True, 'safe': True, **job}
     store.audit('power.' + data.action, request.client.host if request.client else 'local', actor=user['username'])
     if shutil.which('systemd-run'):
         system.run(['systemctl', 'stop', 'xdc-power.timer'], check=False)

@@ -80,10 +80,10 @@ async def usage_flusher():
 
 async def maintenance():
     """Alertas por email/Telegram e backups agendados, avaliados uma vez por minuto."""
-    from . import alerts, backups, backupsets, ops, restoretest
+    from . import alerts, backups, backupsets, ops, restart, restoretest
     await asyncio.sleep(30)
     while True:
-        for job in (alerts.evaluate_once, backups.tick, backupsets.tick, restoretest.tick, ops.tick):
+        for job in (alerts.evaluate_once, backups.tick, backupsets.tick, restoretest.tick, ops.tick, restart.tick):
             try:
                 await asyncio.get_running_loop().run_in_executor(telemetry_pool, job)
             except Exception:
@@ -1469,10 +1469,15 @@ app.include_router(vigil.router)   # aplicação Vigil: emparelhamento por códi
 app.include_router(privatenet.router)   # rede privada do servidor (Tailscale e outras): acesso ao painel e à Vigil
 from . import visitstats, turn  # noqa: E402
 app.include_router(visitstats.router)
+from . import restart  # noqa: E402  (0.9.3: reinício seguro com backup, drenagem e verificação)
+app.include_router(restart.router)
 from . import mail  # noqa: E402  (e-mail automático: API pública /api/mail/v1 e páginas do painel; docs/mail.md)
 app.include_router(mail.public)
 app.include_router(mail.router)
 app.include_router(turn.router)
+from . import netfailover  # noqa: E402
+app.include_router(netfailover.router)   # várias ligações com failover automático (cabo, Wi-Fi, modem 4G/5G)
+netfailover.start()                      # monitor em segundo plano (só Linux; inativo enquanto estiver desligado nas definições)
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
 

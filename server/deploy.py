@@ -153,6 +153,19 @@ def as_user(user, args, cwd=None, timeout=600, env=None):
     if home and 'HOME' not in env:
         env.update({'HOME': home, 'XDG_CONFIG_HOME': f'{home}/.config', 'XDG_CACHE_HOME': f'{home}/.cache', 'npm_config_cache': f'{home}/.npm', 'PIP_CACHE_DIR': f'{home}/.cache/pip',
                     'COMPOSER_HOME': f'{home}/.composer', 'npm_config_update_notifier': 'false', 'npm_config_fund': 'false', 'npm_config_audit': 'false'})
+    # Sem a «primeira execução» do SDK, o dotnet não corre as migrações do NuGet (o mutex «NuGet-Migrations» que falhava entre utilizadores).
+    env.setdefault('DOTNET_SKIP_FIRST_TIME_EXPERIENCE', '1')
+    if env.get('HOME') and 'TMPDIR' not in env:
+        # O .NET (NuGet) cria mutex nomeados em $TMPDIR/.dotnet: no /tmp partilhado pertencem ao 1.º utilizador que os criou e os outros
+        # recebem «IOException … 'NuGet-Migrations'». Cada utilizador usa a sua pasta temporária.
+        scratch = Path(env['HOME']) / '.tmp'
+        try:
+            scratch.mkdir(parents=True, exist_ok=True)
+            system.run(['chown', user, str(scratch)], check=False)
+            scratch.chmod(0o700)
+            env['TMPDIR'] = str(scratch)
+        except OSError:
+            pass
     return system.run(unthrottled([*clean_env(env), 'runuser', '-u', user, '--', *args]), cwd=cwd, timeout=timeout)
 
 
@@ -894,7 +907,8 @@ def node_service(site):
     extra = f'Environment=PATH={launch_path}\n' if launch_path else ''
     text = f'''[Unit]
 Description=XDC site {site['id']}
-After=network.target
+After=network-online.target postgresql.service mariadb.service redis-server.service docker.service
+Wants=network-online.target
 [Service]
 Type=simple
 User={user}

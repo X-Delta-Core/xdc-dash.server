@@ -55,6 +55,13 @@ O XDC Keel (antes XDC Control) está na fase **0.x**: já funciona e é usado, m
 - **Os cabeçalhos `XDC-SIG` dizem «XDC Keel».** A assinatura em si não muda, por isso as instalações existentes continuam a verificar todos os ficheiros.
 - **O `LICENSE` e o `NOTICE` têm o nome novo**, com a nota de que antes se chamava XDC Control.
 
+**Novo: ligações de rede com failover automático** (*Servidor → Ligações*; `server/netfailover.py`, `web/pages-netfo.js`)
+- **Cabo, Wi-Fi e modem 4G/5G USB:** detetados pelo NetworkManager (com `/sys/class/net` e `ip` como alternativa), com estado, IP, gateway, sinal, métrica de rota e tráfego. Prioridade configurável (por exemplo cabo > Wi-Fi > 4G/5G) aplicada com métricas de rota, sem derrubar as ligações existentes.
+- **Failover em segundos:** um monitor testa a internet real em cada interface (ping por interface, vários alvos) e só troca após N falhas seguidas; volta à principal após M sucessos seguidos (histerese). O 4G/5G pode ser só reserva (sondado de minuto a minuto), com contador mensal de dados e aviso de limite.
+- **Wi-Fi fácil:** lista as redes, liga com palavra-passe (enviada ao `nmcli` por stdin, nunca em argumentos, registos nem auditoria), guarda várias com prioridade e esquece; serve de reserva mesmo com o cabo como ligação principal.
+- **Histórico e alertas:** cada troca (de, para, motivo, duração do corte) fica registada e segue pelos canais de alertas.
+- **Alterações seguras:** só administradores, palavra-passe + 2FA e auditoria como no reinício; se a alteração puder cortar a ligação que estás a usar, o painel avisa antes e desfaz em 60 s se deixar de responder.
+
 **Novo: emparelhamento com a app Vigil** (*Definições → Aplicação Vigil*; `server/vigil.py`, `web/vigil.js`)
 - **Um servidor só entra na Vigil por um código QR** mostrado depois de o administrador confirmar a palavra-passe e o código de dois passos. O código é de uso único e vale 120 segundos.
 - **Os dois ecrãs mostram o mesmo código de 6 dígitos**, que o administrador confirma no painel antes de o telemóvel ser aceite.

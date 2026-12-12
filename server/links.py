@@ -125,7 +125,7 @@ def dotnet_trial(log):
         (folder / 'Trial.csproj').write_text(PROJECT)
         (folder / 'Program.cs').write_text(PROGRAM)
         system.run(['chown', '-R', 'nobody', str(folder)])
-        env = {'HOME': str(folder), 'DOTNET_CLI_HOME': str(folder), 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1'}
+        env = {'HOME': str(folder), 'TMPDIR': str(folder), 'DOTNET_CLI_HOME': str(folder), 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1'}
         log('A publicar uma aplicação ASP.NET de ensaio…')
         log(deploy.as_user('nobody', [dotnet, 'publish', 'Trial.csproj', '-c', 'Release', '-o', str(folder / 'out'), '--nologo'], cwd=str(folder), timeout=900, env=env))
         port = free_port()

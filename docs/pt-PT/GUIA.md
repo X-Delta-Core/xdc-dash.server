@@ -154,6 +154,10 @@ Um terminal completo no navegador (cores, `vim`, `htop`, histórico), com **copi
 | ![Versão anterior: o separador Manutenção](../screenshots/05-manutencao.jpg) **Manutenção:** espaço por pasta e limpeza segura de caches, logs e imagens Docker. | ![Versão anterior: o separador Tarefas agendadas](../screenshots/06-tarefas.jpg) **Tarefas agendadas:** cron com horários em linguagem simples e log de cada execução. |
 | ![Versão anterior: o separador Acessos SSH](../screenshots/07-acessos.jpg) **Acessos SSH:** utilizadores só com chave e desligar a entrada por palavra-passe com travões anti-bloqueio. | ![Versão anterior: o separador Disponibilidade](../screenshots/08-disponibilidade.jpg) **Disponibilidade:** monitor de sites e portas, com aviso por email ou Telegram (agora está em **Monitorização → Disponibilidade**; os outros três são separadores do **Servidor**). |
 
+### Ligações e failover automático
+
+*Servidor → Ligações* mostra o cabo, o Wi-Fi e o modem 4G/5G USB com estado, IP, gateway, sinal e tráfego. Em **Prioridades** defines a ordem (por exemplo cabo > Wi-Fi > 4G/5G), quantas falhas seguidas provocam a troca e quantos sucessos fazem voltar à principal. Marca **Usar o 4G/5G só como reserva** para poupar dados móveis e define um aviso mensal. **Wi-Fi** lista as redes à volta e liga com palavra-passe; as redes guardadas servem de reserva. Cada troca fica registada e gera um alerta. As alterações pedem a palavra-passe e, se puderem cortar a ligação que estás a usar, são desfeitas sozinhas em 60 s se o painel não confirmar que continua acessível.
+
 ### Segurança do acesso ao painel
 
 Em **Definições → Segurança e sessões** (cartão *Acesso ao painel*) escolhes como se chega ao painel: **Só por túnel SSH** (segurança máxima, a porta do painel, 8095 por omissão, não responde na rede) ou **Acesso direto permitido**. Uma rede privada configurada em **Definições → Rede privada** também abre o painel por essa rede, a não ser que desligues essa opção lá. A entrada é sempre pedida, as sessões aparecem listadas e podem ser terminadas, e a verificação em dois passos está disponível para todos os utilizadores.

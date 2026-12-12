@@ -335,6 +335,10 @@ def wait_healthy(port, path='/', seconds=90, unit=None, log=None):
             last = f'HTTP {exc.code}'
             if exc.code < 500:
                 return
+            # 503 com Retry-After é uma página de manutenção deliberada (o site depende de outro serviço que ainda não está
+            # de pé): o processo escuta e responde, por isso a publicação não deve ser revertida por culpa de terceiros.
+            if exc.code == 503 and exc.headers is not None and exc.headers.get('Retry-After'):
+                return
         except Exception as exc:
             last = str(exc)
         if unit and system.run(['systemctl', 'is-failed', unit], check=False).strip() == 'failed':

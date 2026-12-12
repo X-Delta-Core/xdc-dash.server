@@ -154,6 +154,10 @@ A full terminal in the browser (colours, `vim`, `htop`, history) with **copy and
 | ![Earlier version: the Maintenance tab](screenshots/05-manutencao.jpg) **Maintenance:** space per folder and safe cleanup of caches, logs and Docker images. | ![Earlier version: the Scheduled tasks tab](screenshots/06-tarefas.jpg) **Scheduled tasks:** cron with plain-language schedules and a log of every run. |
 | ![Earlier version: the SSH access tab](screenshots/07-acessos.jpg) **SSH access:** key-only users and turning off password login with anti-lockout safeguards. | ![Earlier version: the Uptime tab](screenshots/08-disponibilidade.jpg) **Uptime:** site and port monitor with email or Telegram alerts (it now lives in **Monitoring → Uptime**; the other three are tabs of **Server**). |
 
+### Connections and automatic failover
+
+*Server → Connections* shows the cable, Wi-Fi and 4G/5G USB modem with state, IP, gateway, signal and traffic. **Priorities** sets the order (for example cable > Wi-Fi > 4G/5G), how many consecutive failures trigger a switch and how many successes bring it back to the main link. Tick **4G/5G only as a backup** to save mobile data and set a monthly warning. **Wi-Fi** lists nearby networks and connects with a password; saved networks act as backups. Every switch is logged and sent as an alert. Changes ask for your password and, if they could cut the connection you are using, are undone automatically after 60 s unless the panel confirms it is still reachable.
+
 ### Panel access security
 
 In **Settings → Security and sessions** (card *Panel access*) you choose how the panel is reached: **SSH tunnel only** (maximum security, the panel port, 8095 by default, does not answer the network) or **Direct access allowed**. A private network set up in **Settings → Private network** also opens the panel over that network, unless you switch it off there. Sign-in is always required, sessions are listed and can be ended, and two-factor authentication is available for every user.
@@ -179,6 +183,15 @@ The compass button at the top opens a **complete tour**: the whole panel, every 
 **Projects on the same server.** **Link to another project** writes another project's address into `.env`: use the public address for anything the browser runs, and the internal `http://127.0.0.1:port` one only for requests made server-side. **Test links** checks every address and database from the server. **Server → Maintenance → Check ASP.NET** builds and runs a trial app to prove the server is ready.
 
 **Moving a live domain here.** 1. Create the project and fill in its `.env`. 2. Create the database and import the data. 3. Deploy and check it. 4. Turn on the Cloudflare Tunnel, then **Domains and SSL → Records outside the tunnel → Move to this server** for that name (**Include main domain** for the main site). The previous record is saved and can be restored. No public IP and no open ports are needed: visitors reach the server only through Cloudflare.
+
+## Restart and maintenance
+
+**Settings → Restart and maintenance** explains why the server asks for a restart (package by package: kernel, libc, systemd, OpenSSL…), whether a full restart is really needed or restarting the affected services is enough, and how many days the server has been up. The same dialog opens from the power button.
+
+- **Safe restart:** before rebooting, Keel makes a full backup (if it fails, nothing restarts), shows how many visitors are connected and how many people are logging in, buying or paying, and waits for in-flight requests. With people mid-action it asks for an extra confirmation.
+- **Schedule:** off, weekly, every two weeks or monthly, with day, time and a low-traffic window. It only restarts when there is a reason (pending restart, or uptime above the limit) and postpones while critical actions are running, up to the maximum wait.
+- **After the restart:** Keel checks services and monitors, restarts what failed and keeps a report of what went well and what failed (also sent as an alert).
+- **Fewer restarts:** enable Ubuntu Livepatch (`pro attach`) and keep `Unattended-Upgrade::Automatic-Reboot "false"`.
 
 ## Backups
 

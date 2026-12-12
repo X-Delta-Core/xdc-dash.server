@@ -50,6 +50,15 @@ XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use,
 <a name="unreleased"></a>
 <img src="docs/assets/v1/cl-unreleased-en.svg" width="100%" alt="Unreleased — New name in the repository and code headers, and pairing with the Vigil app"/>
 
+**New (0.9.3): safe server restart** (*Settings → Restart and maintenance*; `server/restart.py`, `web/pages-restart.js`)
+- **Why a restart is pending:** reads `/var/run/reboot-required.pkgs`, classifies each package (kernel, libc, systemd, OpenSSL, firmware, other) with a plain-language reason, compares the running kernel with the newest installed one and shows uptime in days. When the kernel is not the reason it suggests restarting only the affected services (`needrestart`) instead of the whole server.
+- **Backup first, always:** manual and scheduled restarts run a full backup (restic tasks and database dumps); if it fails the server is **not** restarted and an alert is sent.
+- **Active users:** counts visitors in the last 5 minutes from the Nginx logs and the people logging in, buying, paying or uploading per site. The restart dialog shows the numbers and asks for an extra confirmation when someone is mid-action; scheduled restarts wait for a free moment up to a configurable limit.
+- **Optional schedule** (weekly, every two weeks, monthly; day, time, low-traffic window), only when there is a reason (pending flag or uptime above a limit), run by the existing maintenance loop.
+- **No cut for clients:** in-flight connections are drained before rebooting, site units now start after `network-online.target` and the databases, and Nginx keeps serving the maintenance page while the server comes back.
+- **After boot:** the panel waits for the system to settle, checks services and uptime monitors, restarts what failed and stores and sends a "what went well / what failed" report.
+- Suggests Livepatch and `Automatic-Reboot "false"` to avoid needless restarts.
+
 **New: automatic e-mail** (*Network → E-mail*; `server/mail*.py`, `web/pages-mail.js`, [docs/mail.md](docs/mail.md))
 - **A mail API for your sites:** `POST /api/mail/v1/send` with a per-site key (hashed, shown once, scoped by From address, rate limit and IP, revocable) queues verification, password-reset and notification e-mail; `GET /messages/{id}` and `/health` report the result. Stable error codes, idempotency keys, at most 5 recipients, header-injection safe, always text + HTML.
 - **Persistent queue with retries:** backoff for transient failures, final on 5xx, suppression only for non-existent mailboxes, per-key, global and daily limits, content deleted after 7 days and a masked-recipient log.
@@ -57,6 +66,13 @@ XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use,
 - **Deliverability toolkit:** SPF, DKIM, DMARC, MX, PTR, MTA-STS and TLS-RPT checks in plain language with the exact records, a score and anti-spam checklist, one-click record creation on Cloudflare zones (preview and confirmation; SPF is extended, never replaced) and a test send with a credential-free SMTP transcript.
 - **Free route first:** provider presets (Brevo 300/day, Mailjet, Resend, Gmail/Workspace SMTP, your own SMTP; Amazon SES, Mailgun and Microsoft 365 also listed) fill in host, port, TLS, SPF include and the plan's daily ceiling, and a five-step **free-setup wizard** (*E-mail → Envio gratuito*) takes you from choosing the service to the deliverability score. Provider DKIM/verification CNAME/TXT records can be pasted once; Keel checks them and creates them on Cloudflare (DNS-only). Any SMTP can be swapped in later without code changes. The docs say plainly that a residential IP cannot be made clean by software and describe the optional static-exit VPS over Tailscale/WireGuard.
 - Tests need `dkimpy` (`requirements-dev.txt`); the runtime dependencies do not change.
+
+**New: network connections with automatic failover** (*Server → Connections*; `server/netfailover.py`, `web/pages-netfo.js`)
+- **Cable, Wi-Fi and 4G/5G USB modem:** detected through NetworkManager (with `/sys/class/net` and `ip` as fallback), showing state, IP, gateway, signal, route metric and traffic. Configurable priority (for example cable > Wi-Fi > 4G/5G) applied with route metrics, without dropping existing connections.
+- **Failover in seconds:** a monitor tests real internet on each interface (ping per interface, several targets) and only switches after N consecutive failures; it goes back to the main one after M consecutive successes (hysteresis). The 4G/5G can be backup-only (probed once a minute) with a monthly data counter and a limit warning.
+- **Easy Wi-Fi:** list networks, connect with a password (sent to `nmcli` by stdin, never in arguments, logs or audit), save several with priority, forget; works as a backup while the cable is the main link.
+- **History and alerts:** each switch (from, to, reason, outage length) is logged and sent through the alert channels.
+- **Safe changes:** admin only, password + 2FA and audit like the restart; if a change may cut the connection you are using, the panel warns first and undoes it in 60 s if it stops responding.
 
 **Renamed to XDC Keel**
 - **The repository is now [`X-Delta-Core/xdc-keel.server`](https://github.com/X-Delta-Core/xdc-keel.server).** GitHub redirects the old `xdc-dash.server` name, and installations move their saved update address to the new one by themselves (`PANEL_REPOSITORY` and `official_repository` in `server/gitops.py`); forks and other repositories are left alone.
