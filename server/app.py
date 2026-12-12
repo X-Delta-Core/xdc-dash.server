@@ -26,7 +26,7 @@ from . import accounts, cfaccess, deploy, envfile, mailqueue, privatenet, proven
 provenance.enforce()  # assinatura do autor em cada ficheiro: sem ela o painel não arranca (ver LICENSE, secção 2e)
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-VERSION = '0.9.2'
+VERSION = '0.9.3'
 pool = ThreadPoolExecutor(max_workers=2)
 operation_lock = threading.Lock()
 latest = {}

@@ -17,7 +17,7 @@ XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use,
 
 | Version | Date | Highlight |
 |---|---|---|
-| [Unreleased](#unreleased) | — | New name in the repository and code headers, and pairing with the Vigil app |
+| [0.9.3](#unreleased) | 2026-12-12 | Safe restart with backup, network failover (cable, Wi-Fi, 4G/5G), automatic e-mail, new name and pairing with the Vigil app |
 | [0.9.1](#v0-9-1) | 2026-12-06 | Visits for every site, video calls that work on any network, and each site state with its own words |
 | [0.9.0](#v0-9-0) | 2026-12-06 | See the state and act without searching |
 | [0.8.18](#v0-8-18) | 2026-12-06 | Offline and «In preparation» pages that update live, the new DELTA CORE wordmark, and a better database explorer |
@@ -49,6 +49,10 @@ XDC Keel (formerly XDC Control) is in the **0.x** phase: it works and is in use,
 
 <a name="unreleased"></a>
 <img src="docs/assets/v1/cl-unreleased-en.svg" width="100%" alt="Unreleased — New name in the repository and code headers, and pairing with the Vigil app"/>
+
+## 0.9.3 · 2026-12-12
+
+**Fixed: ASP.NET check and deploys as an isolated user.** `dotnet publish` failed with `IOException … 'NuGet-Migrations'` when run by a user other than the one that first used the SDK (shared named mutex in `/tmp`). Each build user now gets its own `TMPDIR` and the SDK first-run step is skipped.
 
 **New (0.9.3): safe server restart** (*Settings → Restart and maintenance*; `server/restart.py`, `web/pages-restart.js`)
 - **Why a restart is pending:** reads `/var/run/reboot-required.pkgs`, classifies each package (kernel, libc, systemd, OpenSSL, firmware, other) with a plain-language reason, compares the running kernel with the newest installed one and shows uptime in days. When the kernel is not the reason it suggests restarting only the affected services (`needrestart`) instead of the whole server.

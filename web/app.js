@@ -7,12 +7,12 @@
 const NAV = [
   ['Estado', [['overview', 'Visão geral', 'grid'], ['monitoring', 'Monitorização', 'activity'], ['ready', 'Servidor pronto', 'shield-check'], ['server', 'Servidor', 'server']]],
   ['Aplicações', [['sites', 'Sites e aplicações', 'globe'], ['apis', 'APIs protegidas', 'plug'], ['databases', 'Bases de dados', 'database'], ['containers', 'Containers', 'box'], ['services', 'Serviços', 'layers']]],
-  ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield'], ['mail', 'E-mail', 'mail']]],
+  ['Rede', [['domains', 'Domínios e SSL', 'lock'], ['network', 'Rede e firewall', 'shield'], ['ligacoes', 'Ligações e failover', 'wifi'], ['mail', 'E-mail', 'mail']]],
   ['Sistema', [['backups', 'Backups', 'archive'], ['console', 'Consola', 'terminal'], ['settings', 'Definições', 'settings']]],
 ];
 const NAV_FLAT = NAV.flatMap(([, items]) => items);
-const ALIASES = { deploys: 'monitoring', logs: 'monitoring', alerts: 'monitoring', uptime: 'monitoring', audit: 'settings', install: 'settings', axon: 'overview' };
-const ALIAS_ID = { deploys: 'operacoes', logs: 'logs', alerts: 'alertas', uptime: 'disponibilidade', audit: 'auditoria', install: 'instalacao' };
+const ALIASES = { deploys: 'monitoring', logs: 'monitoring', alerts: 'monitoring', uptime: 'monitoring', audit: 'settings', install: 'settings', axon: 'overview', ligacoes: 'server' };
+const ALIAS_ID = { ligacoes: 'ligacoes', deploys: 'operacoes', logs: 'logs', alerts: 'alertas', uptime: 'disponibilidade', audit: 'auditoria', install: 'instalacao' };
 
 const App = {
   live: null, history: [], sites: [], page: 'overview', paused: false, connected: false,

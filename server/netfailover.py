@@ -91,7 +91,7 @@ def parse_devices(text):
     rows = []
     for line in text.splitlines():
         p = split_terse(line)
-        if len(p) < 4 or p[1] in ('loopback', 'bridge', 'tun', 'wireguard', 'veth', 'dummy', 'bond', 'vlan', 'wifi-p2p') or system.is_virtual_nic(p[0]):
+        if len(p) < 4 or p[0].startswith('t2_') or p[1] in ('loopback', 'bridge', 'tun', 'wireguard', 'veth', 'dummy', 'bond', 'vlan', 'wifi-p2p') or system.is_virtual_nic(p[0]):
             continue
         rows.append({'name': p[0], 'nm_type': p[1], 'state': p[2], 'connection': p[3]})
     return rows
