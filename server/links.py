@@ -1,7 +1,6 @@
 # XDC Keel - (c) 2026 X Delta Core - XDC-SIG:87ac97a942425199 - XDC Source-Available License 1.0: free to use, no modification, no resale - github.com/X-Delta-Core/xdc-keel.server
 """Ligações entre projetos e verificações reais: endereços de cada projeto para os outros, teste das ligações que estão no
 `.env` (sem nunca devolver os valores) e um ensaio completo do ASP.NET no próprio servidor."""
-import os
 import re
 import shutil
 import socket
@@ -119,18 +118,24 @@ def dotnet_trial(log):
     system.require_linux()
     runtimes.ensure_dotnet(log, PROJECT)
     dotnet = shutil.which('dotnet') or '/usr/bin/dotnet'
-    folder = Path(tempfile.mkdtemp(prefix='xdc-aspnet-', dir='/var/tmp'))
+    # Mesmo caminho de um deploy verdadeiro: utilizador isolado do painel, com pasta pessoal própria e TMPDIR dentro dela. Com «nobody» (sem pasta
+    # pessoal) o .NET não conseguia criar o mutex «NuGet-Migrations» e o ensaio falhava logo, mesmo com o SDK em ordem.
+    user = 'xdc-dotnet-trial'
+    deploy.ensure_user(user)
+    home = Path(deploy.user_home(user))
+    folder = Path(tempfile.mkdtemp(prefix='trial-', dir=home))
     process = None
     try:
         (folder / 'Trial.csproj').write_text(PROJECT)
         (folder / 'Program.cs').write_text(PROGRAM)
-        system.run(['chown', '-R', 'nobody', str(folder)])
-        env = {'HOME': str(folder), 'TMPDIR': str(folder), 'DOTNET_CLI_HOME': str(folder), 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1'}
+        system.run(['chown', '-R', f'{user}:{user}', str(folder)])
         log('A publicar uma aplicação ASP.NET de ensaio…')
-        log(deploy.as_user('nobody', [dotnet, 'publish', 'Trial.csproj', '-c', 'Release', '-o', str(folder / 'out'), '--nologo'], cwd=str(folder), timeout=900, env=env))
+        log(deploy.as_user(user, [dotnet, 'publish', 'Trial.csproj', '-c', 'Release', '-o', str(folder / 'out'), '--nologo'], cwd=str(folder), timeout=900,
+                           env={'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1'}))
         port = free_port()
-        process = subprocess.Popen(['runuser', '-u', 'nobody', '--', dotnet, str(folder / 'out' / 'Trial.dll')], cwd=str(folder / 'out'),
-                                   env={**os.environ, **env, 'ASPNETCORE_URLS': f'http://127.0.0.1:{port}'}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process = subprocess.Popen(deploy.clean_env({'HOME': str(home), 'TMPDIR': str(home / '.tmp'), 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
+                                                      'ASPNETCORE_URLS': f'http://127.0.0.1:{port}'}) + ['runuser', '-u', user, '--', dotnet, str(folder / 'out' / 'Trial.dll')],
+                                   cwd=str(folder / 'out'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         last = 'sem resposta'
         for _ in range(40):
             time.sleep(0.5)
